@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Interactive course",
+    "description": "Synchronized math board, code stage, sandboxed simulation, and spoken narration with isolated Q&A sessions.",
+    "detail": "docs/DETAIL.md"
+  }
+}

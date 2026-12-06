@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/course-bundle/README.md
+/:
+  en: 2ad7fe984b2a415a
+  zh: be737a8d2d1b8b50
+/deepseek-ai-dsh-course-bundle:
+  en: 562dc5c9c7063289
+  zh: 74271cada25f820b
+/deepseek-ai-dsh-course-bundle/summary:
+  en: a4296285185b17a6
+  zh: 9bc1e6cb51d22e60
+/deepseek-ai-dsh-course-bundle/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 364c80ee00a374ff
+/deepseek-ai-dsh-course-bundle/use-this-package:
+  en: 13983cd656f7a2d9
+  zh: 4bc221c81e4a2df2
+/deepseek-ai-dsh-course-bundle/understand-the-implementation:
+  en: 1bb8c4968ad5cd48
+  zh: 7c70fd201c4dcb3c
+/deepseek-ai-dsh-course-bundle/further-exploration:
+  en: 34e289c65718cb07
+  zh: 33602915c38716d5
+/deepseek-ai-dsh-course-bundle/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-course-bundle/model-experience/bundled-teaching-tools:
+  en: 03b159f96f9b612d
+  zh: 535ab567f11b465d
+/deepseek-ai-dsh-course-bundle/model-experience/bundled-teaching-tools/what-the-model-sees:
+  en: 03460c01109fbf80
+  zh: b05fbffa9a20e794
+/deepseek-ai-dsh-course-bundle/model-experience/bundled-teaching-tools/token-effect:
+  en: 9f2e14dddb11e281
+  zh: 33b4ee44c11edf59
+/deepseek-ai-dsh-course-bundle/model-experience/bundled-teaching-tools/kv-cache-effect:
+  en: b0c4dc9000c5871e
+  zh: 1b6abad017941c71
+/deepseek-ai-dsh-course-bundle/known-limitations-and-deferred-work:
+  en: 76ff375ec35c6a55
+  zh: b37508382b7d97f7
+/deepseek-ai-dsh-course-bundle/known-limitations-and-deferred-work/dev-note:
+  en: f1498d6a0d7dfad4
+  zh: 770c377b7140c294

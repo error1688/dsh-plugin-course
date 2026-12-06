@@ -252,3 +252,18 @@
 ### 决策 6：8 语言本地化与官方门禁的处理方式
 - **选项 A（推荐）**：Phase 4 即补齐全部 8 语言（`en/zh/ja/es/fr/de/ru/pt`）元数据与 UI 词典，并按仓库标准跑 `verify-package-meta`、`verify-client-ui-i18n` 与 `client-bundle-purity`，避免后期返工。
 - **选项 B**：若最终只发个人私有仓库不走上游 PR，可先维护中/英双语并在剩余 6 语言文件先以英文占位通过结构检查，节省早期文案维护成本。
+
+---
+
+## 五、已定决策
+
+以下 6 项决策已由用户确认，全部采纳推荐方案，作为 Phase 4 ～ Phase 9 实施基准：
+
+| 决策项 | 已定方案 | 结论要点 |
+| --- | --- | --- |
+| 决策 1：交付与发布目标 | **1-C** | 按上游官方可选包标准完成 Phase 4 ～ Phase 8（完整构建管线、8 语言、文档与门禁），Phase 9 再最终拍板提上游 PR 或导出独立包发布。 |
+| 决策 2：答疑浮层渲染形态 | **2-A** | 嵌入 DSH 原生会话组件（复用 `client-ui-sidechat` 的 `SessionProvider` + `conversation.content`，折叠继承历史，原生支持流式 Markdown/KaTeX/代码/多轮追问）。 |
+| 决策 3：真实语音默认后端 | **3-A** | 复用仓库 `ctx.textToSpeech` + `dsh-text-to-speech-deepseek` 作为主语音通道，浏览器 `speechSynthesis` 与静音计时器兜底；Edge-TTS 暂不做外网实现。 |
+| 决策 4：课程启动入口与隔离边界 | **4-A** | 提供 `/course <主题>` 斜杠命令 + 右侧栏 Guide 入口 + 按需 Skill 引导的 `course_start_planning` 工具；`IDLE` 阶段不注入冗长系统提示词，保持普通对话零 KV Cache 退化。 |
+| 决策 5：单 Turn 多拍视觉/语音同步 | **5-A** | 前端逐拍缓冲按语音完成节奏推进 + 提示词节奏引导双保险（每轮推荐 1～3 拍并在关键点用 `checkpoint_prompt` 互动停顿）。 |
+| 决策 6：8 语言本地化与官方门禁 | **6-A** | Phase 4 一次性补齐仓库 8 种出厂语言（`en/zh/ja/es/fr/de/ru/pt`）元数据与 UI 词典，对齐 `verify-package-meta`、`verify-client-ui-i18n` 与 `client-bundle-purity` 门禁。 |

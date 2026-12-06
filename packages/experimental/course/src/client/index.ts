@@ -11,7 +11,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 import { COURSE_STAGE_ID, courseStageTabDefinition } from './course-tab-definition.ts'
-import { en, NS, zh, type CourseLocaleKey } from './locales.ts'
+import { de, en, es, fr, ja, NS, pt, ru, zh, type CourseLocaleKey } from './locales.ts'
 import { CourseStageTab } from './stage/CourseStage.tsx'
 
 export {
@@ -20,7 +20,7 @@ export {
   COURSE_STAGE_KIND,
   courseStageTabDefinition,
 } from './course-tab-definition.ts'
-export { en, NS, zh } from './locales.ts'
+export { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 export type { CourseLocaleKey } from './locales.ts'
 export {
   applyCodeMirrorChangesToString,
@@ -161,7 +161,7 @@ export const inject = ['slots', 'locale', 'sidebarRightTabs']
  * @param ctx - client root Cordis context.
  */
 export function apply(ctx: ClientContext): void {
-  ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-course: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'dsh-course: dictionaries')
   const t = ctx.locale.bind(NS)
   ctx.effect(() => ctx.sidebarRightTabs.register(courseStageTabDefinition(t)), 'dsh-course: sidebar-right tab type')
   ctx.effect(

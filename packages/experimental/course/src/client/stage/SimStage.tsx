@@ -226,7 +226,7 @@ export function SimStage({
 
       const seq = outSeqRef.current
       outSeqRef.current += 1
-      const initMessage: OutgoingSimMessage = {
+      const initEnvelope: OutgoingSimMessage = {
         protocol: SIM_PROTOCOL,
         simId: activeSimId,
         nonce: mountNonce,
@@ -237,7 +237,7 @@ export function SimStage({
         locale: document.documentElement.lang || 'zh-CN',
         autoPlay,
       }
-      iframeWindow.postMessage(initMessage, '*', [channel.port2])
+      iframeWindow.postMessage(initEnvelope, '*', [channel.port2])
     }
 
     window.addEventListener('message', onWindowMessage)

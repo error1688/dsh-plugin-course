@@ -253,7 +253,7 @@ export function CodeStage({
             <div className={css.annotations}>
               {activeFile.lastAnnotations.map((note, idx) => (
                 <div key={`${note.line}-${idx}`} className={css.annotationItem}>
-                  L{note.line}: {note.text}
+                  {t('code.lineAnnotation', { line: String(note.line), text: note.text })}
                 </div>
               ))}
             </div>

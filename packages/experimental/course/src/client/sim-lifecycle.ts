@@ -113,6 +113,9 @@ export function reconcileSimMount(
  * @param source - origin of the parameter update.
  * @returns wire `PARAM_SET` envelope.
  */
+const PARAM_SET_TYPE = 'PARAM_SET' as const
+const SIM_CONTROL_TYPE = 'SIM_CONTROL' as const
+
 export function createSimParamSetMessage(
   mount: Pick<SimMountDescriptor, 'simId' | 'nonce'>,
   seq: number,
@@ -124,7 +127,7 @@ export function createSimParamSetMessage(
     simId: mount.simId,
     nonce: mount.nonce,
     seq,
-    type: 'PARAM_SET',
+    type: PARAM_SET_TYPE,
     params,
     source,
   }
@@ -147,7 +150,7 @@ export function createSimControlMessage(
     simId: mount.simId,
     nonce: mount.nonce,
     seq,
-    type: 'SIM_CONTROL',
+    type: SIM_CONTROL_TYPE,
     action,
   }
 }

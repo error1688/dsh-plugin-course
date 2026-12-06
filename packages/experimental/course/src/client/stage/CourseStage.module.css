@@ -1,0 +1,270 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+  padding: 12px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  background: var(--dsw-surface-base, #ffffff);
+  color: var(--dsw-ink-primary, #111827);
+}
+
+.topBar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--dsw-radius-md, 10px);
+  border: 1px solid var(--dsw-border-subtle, rgba(15, 23, 42, 0.1));
+  background: var(--dsw-surface-elevated, var(--dsw-surface-base, #ffffff));
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.courseTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--dsw-ink-primary, #111827);
+}
+
+.courseSubtitle {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dsw-ink-muted, #64748b);
+}
+
+.mockBadge {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--dsw-accent-primary, #2563eb);
+  background: var(--dsw-accent-surface, rgba(37, 99, 235, 0.1));
+}
+
+.liveBadge {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #047857;
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.phaseBadge {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--dsw-ink-secondary, #334155);
+  background: var(--dsw-surface-subtle, rgba(15, 23, 42, 0.06));
+}
+
+.badgeGroup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.infoBanner {
+  padding: 8px 12px;
+  border-radius: var(--dsw-radius-sm, 8px);
+  font-size: 12px;
+  color: var(--dsw-ink-primary, #111827);
+  background: var(--dsw-surface-subtle, rgba(15, 23, 42, 0.04));
+  border: 1px solid var(--dsw-border-subtle, rgba(15, 23, 42, 0.12));
+}
+
+.checkpointCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--dsw-radius-sm, 8px);
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.checkpointHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #b45309;
+}
+
+.checkpointQuestion {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dsw-ink-primary, #111827);
+}
+
+.checkpointOptions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checkpointOption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--dsw-radius-xs, 6px);
+  border: 1px solid var(--dsw-border-subtle, rgba(15, 23, 42, 0.12));
+  background: var(--dsw-surface-base, #ffffff);
+  font-size: 12px;
+}
+
+.checkpointOptionId {
+  font-weight: 500;
+  color: var(--dsw-accent-primary, #2563eb);
+}
+
+.checkpointFooter {
+  font-size: 11px;
+  color: var(--dsw-ink-muted, #64748b);
+}
+
+.playerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.playerControls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.btn {
+  padding: 4px 10px;
+  border-radius: var(--dsw-radius-xs, 6px);
+  border: 1px solid var(--dsw-border-subtle, rgba(15, 23, 42, 0.14));
+  background: var(--dsw-surface-base, #ffffff);
+  color: var(--dsw-ink-primary, #111827);
+  font-size: 12px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.btnPrimary {
+  border-color: var(--dsw-accent-primary, #2563eb);
+  color: var(--dsw-accent-primary, #2563eb);
+  background: var(--dsw-accent-surface, rgba(37, 99, 235, 0.08));
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.progressPill {
+  font-size: 12px;
+  color: var(--dsw-ink-secondary, #475569);
+  padding: 2px 6px;
+}
+
+.paneSwitcher {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.captionCard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 12px;
+  border-radius: var(--dsw-radius-sm, 8px);
+  border: 1px solid var(--dsw-border-subtle, rgba(15, 23, 42, 0.1));
+  background: var(--dsw-surface-subtle, rgba(15, 23, 42, 0.035));
+}
+
+.captionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dsw-ink-secondary, #334155);
+}
+
+.captionText {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--dsw-ink-primary, #111827);
+}
+
+.qaBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: var(--dsw-radius-sm, 8px);
+  border: 1px solid rgba(37, 99, 235, 0.35);
+  background: rgba(37, 99, 235, 0.08);
+  font-size: 12px;
+}
+
+.qaBannerBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.qaBannerTitle {
+  font-weight: 500;
+  color: var(--dsw-accent-primary, #2563eb);
+}
+
+.qaBannerDetail {
+  color: var(--dsw-ink-primary, #111827);
+  word-break: break-word;
+}
+
+.errorBanner {
+  padding: 8px 12px;
+  border-radius: var(--dsw-radius-sm, 8px);
+  font-size: 12px;
+  color: #b91c1c;
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+}
+
+.stageSplit {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+.stageFocused {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}

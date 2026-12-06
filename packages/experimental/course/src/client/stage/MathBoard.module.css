@@ -1,0 +1,121 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 10px 12px;
+  border-radius: var(--dsw-radius-md, 10px);
+  background: var(--dsw-surface-elevated, var(--dsw-surface-base, #ffffff));
+  border: 1px solid var(--dsw-border-subtle, rgba(15, 23, 42, 0.1));
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--dsw-ink-primary, #111827);
+}
+
+.empty {
+  padding: 20px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--dsw-ink-muted, #64748b);
+}
+
+.stepList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.stepCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--dsw-radius-sm, 8px);
+  border: 1px solid var(--dsw-border-subtle, rgba(15, 23, 42, 0.1));
+  background: var(--dsw-surface-base, #ffffff);
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.stepCard:hover {
+  border-color: var(--dsw-border-strong, rgba(37, 99, 235, 0.45));
+}
+
+.stepCardHighlighted {
+  border-color: var(--dsw-accent-primary, #2563eb);
+  background: var(--dsw-accent-surface, rgba(37, 99, 235, 0.06));
+}
+
+.stepMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.stepLeft {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.stepIndex {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--dsw-accent-primary, #2563eb);
+  background: var(--dsw-accent-surface, rgba(37, 99, 235, 0.1));
+}
+
+.stepLabel {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dsw-ink-primary, #111827);
+}
+
+.derivedTag {
+  font-size: 11px;
+  color: var(--dsw-ink-muted, #64748b);
+}
+
+.formulaBox {
+  overflow-x: auto;
+  padding: 4px 2px;
+  color: var(--dsw-ink-primary, #111827);
+}
+
+.askButton {
+  padding: 3px 8px;
+  border-radius: var(--dsw-radius-xs, 6px);
+  border: 1px solid var(--dsw-border-subtle, rgba(15, 23, 42, 0.14));
+  background: transparent;
+  color: var(--dsw-ink-secondary, #334155);
+  font-size: 12px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.askButton:hover {
+  border-color: var(--dsw-accent-primary, #2563eb);
+  color: var(--dsw-accent-primary, #2563eb);
+}

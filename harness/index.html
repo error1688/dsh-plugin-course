@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>@deepseek-ai/dsh-course · Phase 2 Stage Harness</title>
+  <style>
+    :root,
+    :root[data-theme="light"] {
+      --dsw-surface-base: #f8fafc;
+      --dsw-surface-elevated: #ffffff;
+      --dsw-surface-subtle: #f1f5f9;
+      --dsw-ink-primary: #0f172a;
+      --dsw-ink-secondary: #334155;
+      --dsw-ink-muted: #64748b;
+      --dsw-border-subtle: rgba(15, 23, 42, 0.12);
+      --dsw-border-strong: rgba(37, 99, 235, 0.45);
+      --dsw-accent-primary: #2563eb;
+      --dsw-accent-surface: rgba(37, 99, 235, 0.08);
+      --dsw-radius-xs: 6px;
+      --dsw-radius-sm: 8px;
+      --dsw-radius-md: 10px;
+      --dsw-font-sans: system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+      --dsw-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    :root[data-theme="dark"] {
+      --dsw-surface-base: #0f172a;
+      --dsw-surface-elevated: #1e293b;
+      --dsw-surface-subtle: #162033;
+      --dsw-ink-primary: #f1f5f9;
+      --dsw-ink-secondary: #cbd5e1;
+      --dsw-ink-muted: #94a3b8;
+      --dsw-border-subtle: rgba(148, 163, 184, 0.22);
+      --dsw-border-strong: rgba(96, 165, 250, 0.55);
+      --dsw-accent-primary: #60a5fa;
+      --dsw-accent-surface: rgba(96, 165, 250, 0.14);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body, #root {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      min-height: 100%;
+      font-family: var(--dsw-font-sans);
+      background: var(--dsw-surface-base);
+      color: var(--dsw-ink-primary);
+    }
+
+    .harness-shell {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    .harness-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 10px 14px;
+      background: var(--dsw-surface-elevated);
+      border-bottom: 1px solid var(--dsw-border-subtle);
+    }
+
+    .harness-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .harness-pill {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      color: var(--dsw-accent-primary);
+      background: var(--dsw-accent-surface);
+    }
+
+    .harness-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .harness-btn {
+      padding: 5px 10px;
+      border-radius: var(--dsw-radius-xs);
+      border: 1px solid var(--dsw-border-subtle);
+      background: var(--dsw-surface-base);
+      color: var(--dsw-ink-primary);
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .harness-btn:hover {
+      border-color: var(--dsw-accent-primary);
+      color: var(--dsw-accent-primary);
+    }
+
+    .harness-btn-active {
+      border-color: var(--dsw-accent-primary);
+      color: var(--dsw-accent-primary);
+      background: var(--dsw-accent-surface);
+    }
+
+    .harness-stage {
+      flex: 1;
+      min-height: 0;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module" src="/main.tsx"></script>
+</body>
+</html>

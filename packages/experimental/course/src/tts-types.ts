@@ -24,6 +24,12 @@ export interface TtsSynthesizeRequest {
   readonly lang?: string | undefined
 }
 
+/** One decoded chunk emitted by a streaming 16-bit mono PCM backend. */
+export interface PcmAudioChunk {
+  readonly pcmBytes: Uint8Array
+  readonly sampleRate: number
+}
+
 /** Playable speech artifact returned by {@link TtsBackend.synthesize}. */
 export type TtsPreparedAudio =
   | {
@@ -31,6 +37,14 @@ export type TtsPreparedAudio =
     readonly sampleRate: number
     readonly pcmBytes: Uint8Array
     readonly durationMs: number
+    readonly backend: TtsBackendKind
+  }
+  | {
+    readonly kind: 'pcm-stream'
+    readonly sampleRate: number
+    /** Ordered stream of decoded 16-bit signed little-endian mono PCM chunks. */
+    readonly chunks: AsyncIterable<PcmAudioChunk>
+    readonly estimatedDurationMs: number
     readonly backend: TtsBackendKind
   }
   | {

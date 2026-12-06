@@ -109,8 +109,15 @@ export {
   createEdgeTtsSynthesisProviderStub,
   createHostTextToSpeechBackend,
   EDGE_TTS_PROVIDER_ID,
+  followHostTtsStatus,
+  PCM_FRAME_MS,
+  PCM_SAMPLE_BYTES,
+  pcmFrameByteLength,
   pcmS16LeDurationMs,
+  streamHostBeatPcmFrames,
+  ttsStatusOfSnapshot,
 } from './tts-host.ts'
+export type { StreamHostBeatPcmOptions } from './tts-host.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {

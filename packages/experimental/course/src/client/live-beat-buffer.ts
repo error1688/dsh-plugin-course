@@ -30,6 +30,15 @@ export type LiveBeatPauseReason = 'qa-pending' | 'qa' | 'manual' | null
 export interface LiveBeatBufferState {
   /** Course identity key used to reset the cursor when a brand-new course begins. */
   readonly courseKey: string | null
+  /** Whether an initial projection baseline has been observed (distinguishes refresh/attach from live arrival). */
+  readonly attached: boolean
+  /**
+   * Highest `beatSeq` already considered historical or admitted for playback.
+   * On first attach to a populated Session (refresh/re-entry), initialized to the
+   * latest existing `beatSeq` so historical beats are skipped; only newly pushed
+   * beats with `beatSeq > committedBeatSeq` auto-play.
+   */
+  readonly committedBeatSeq: number
   /** Ordered beat frames observed from the Host `'course'` projection. */
   readonly frames: readonly CourseBeatFrame[]
   /** Index of the beat frame currently presented on screen (`-1` when none / legacy). */
@@ -40,6 +49,15 @@ export interface LiveBeatBufferState {
   readonly pauseReason: LiveBeatPauseReason
   /** True once playback finished the final known beat and is idle waiting for new beats. */
   readonly atTailIdle: boolean
+}
+
+/** Configuration options for {@link reconcileLiveBeatBuffer} and {@link LiveBeatBufferController}. */
+export interface LiveBeatBufferOptions {
+  /**
+   * Skip auto-playing historical beats already committed before the stage attached
+   * (e.g. browser refresh or switching back to an in-progress session). Defaults to `true`.
+   */
+  readonly skipHistoricalOnAttach?: boolean | undefined
 }
 
 /** Snapshot cache of historical code-file revisions and sim mounts observed on the client. */
@@ -64,6 +82,7 @@ export interface ReconcileLiveBeatBufferResult {
 export interface LiveBeatBufferSnapshot {
   readonly state: LiveBeatBufferState
   readonly activeFrame: CourseBeatFrame | null
+  readonly committedBeatSeq: number
   readonly totalFrames: number
   readonly displayIndex: number
   readonly bufferedBehindCount: number
@@ -78,6 +97,8 @@ export interface LiveBeatBufferSnapshot {
 export function createLiveBeatBufferState(): LiveBeatBufferState {
   return {
     courseKey: null,
+    attached: false,
+    committedBeatSeq: 0,
     frames: [],
     displayIndex: -1,
     paused: false,
@@ -138,7 +159,10 @@ export function beatFramesToTtsBeats(frames: readonly CourseBeatFrame[]): readon
 export function reconcileLiveBeatBuffer(
   prev: LiveBeatBufferState,
   projection: CourseState | null | undefined,
+  options: LiveBeatBufferOptions = {},
 ): ReconcileLiveBeatBufferResult {
+  const skipHistoricalOnAttach = options.skipHistoricalOnAttach ?? true
+
   if (projection === null || projection === undefined) {
     const reset = createLiveBeatBufferState()
     return { state: reset, action: prev.frames.length > 0 ? { kind: 'stop' } : { kind: 'none' } }
@@ -147,10 +171,13 @@ export function reconcileLiveBeatBuffer(
   const nextFrames = projection.beatFrames
   const nextCourseKey = courseKeyOf(projection)
 
-  // Legacy projection without beatFrames (or course before first speak_beat): pass through untouched.
+  // Legacy projection without beatFrames (or active course before first speak_beat):
+  // mark `attached: true` with `committedBeatSeq: 0` so future live beats auto-play.
   if (nextFrames.length === 0) {
     const reset: LiveBeatBufferState = {
       courseKey: nextCourseKey,
+      attached: true,
+      committedBeatSeq: 0,
       frames: [],
       displayIndex: -1,
       paused: false,
@@ -160,18 +187,39 @@ export function reconcileLiveBeatBuffer(
     return { state: reset, action: prev.frames.length > 0 ? { kind: 'stop' } : { kind: 'none' } }
   }
 
+  const latestBeatSeq = nextFrames[nextFrames.length - 1]!.beatSeq
   const sameCourse =
     prev.frames.length > 0 &&
     prev.courseKey === nextCourseKey &&
     isFramePrefix(prev.frames, nextFrames)
 
-  // Fresh course or diverged frame sequence.
+  // First attach to a Session that ALREADY has historical beats (page refresh / session re-entry):
+  // record `committedBeatSeq` to the latest existing beat and show the latest frame without auto-playing.
+  if (!prev.attached && skipHistoricalOnAttach) {
+    const startPausedQa = projection.phase === 'PAUSED_QA'
+    return {
+      state: {
+        courseKey: nextCourseKey,
+        attached: true,
+        committedBeatSeq: latestBeatSeq,
+        frames: nextFrames,
+        displayIndex: nextFrames.length - 1,
+        paused: startPausedQa,
+        pauseReason: startPausedQa ? 'qa' : null,
+        atTailIdle: true,
+      },
+      action: { kind: 'stop' },
+    }
+  }
+
+  // Fresh course or diverged frame sequence (stage was already attached live, or skipHistoricalOnAttach=false).
   if (!sameCourse) {
-    // Completed historical course in IDLE: settle directly at the final frame without auto-playing.
     if (projection.phase === 'IDLE') {
       return {
         state: {
           courseKey: nextCourseKey,
+          attached: true,
+          committedBeatSeq: latestBeatSeq,
           frames: nextFrames,
           displayIndex: nextFrames.length - 1,
           paused: false,
@@ -185,6 +233,8 @@ export function reconcileLiveBeatBuffer(
     return {
       state: {
         courseKey: nextCourseKey,
+        attached: true,
+        committedBeatSeq: latestBeatSeq,
         frames: nextFrames,
         displayIndex: 0,
         paused: startPausedQa,
@@ -195,13 +245,16 @@ export function reconcileLiveBeatBuffer(
     }
   }
 
-  const prevCount = prev.frames.length
-  const grew = nextFrames.length > prevCount
+  const firstNewIndex = nextFrames.findIndex(frame => frame.beatSeq > prev.committedBeatSeq)
+  const hasNewBeats = firstNewIndex >= 0
+  const nextCommittedBeatSeq = Math.max(prev.committedBeatSeq, latestBeatSeq)
 
   // Projection entered PAUSED_QA: pause in place at current displayIndex.
   if (projection.phase === 'PAUSED_QA') {
     const nextState: LiveBeatBufferState = {
       ...prev,
+      attached: true,
+      committedBeatSeq: nextCommittedBeatSeq,
       frames: nextFrames,
       paused: true,
       pauseReason: 'qa',
@@ -218,11 +271,16 @@ export function reconcileLiveBeatBuffer(
     const resumeIndex = Math.max(0, Math.min(nextFrames.length - 1, prev.displayIndex))
     const nextState: LiveBeatBufferState = {
       ...prev,
+      attached: true,
+      committedBeatSeq: nextCommittedBeatSeq,
       frames: nextFrames,
       displayIndex: resumeIndex,
       paused: false,
       pauseReason: null,
-      atTailIdle: false,
+      atTailIdle: prev.atTailIdle && !hasNewBeats,
+    }
+    if (nextState.atTailIdle) {
+      return { state: nextState, action: { kind: 'none' } }
     }
     return {
       state: nextState,
@@ -231,20 +289,21 @@ export function reconcileLiveBeatBuffer(
   }
 
   // Course completed to IDLE while already caught up at the tail.
-  if (projection.phase === 'IDLE' && !grew && prev.atTailIdle) {
+  if (projection.phase === 'IDLE' && !hasNewBeats && prev.atTailIdle) {
     return {
-      state: { ...prev, frames: nextFrames },
+      state: { ...prev, attached: true, committedBeatSeq: nextCommittedBeatSeq, frames: nextFrames },
       action: { kind: 'none' },
     }
   }
 
-  // New beats arrived after previous tail already finished playing -> start at first new beat.
-  if (grew && prev.atTailIdle) {
-    const firstNewIndex = prevCount
+  // New beats arrived after previous tail already finished (or after historical skip) -> start at first new beat.
+  if (hasNewBeats && prev.atTailIdle) {
     if (prev.paused) {
       return {
         state: {
           ...prev,
+          attached: true,
+          committedBeatSeq: nextCommittedBeatSeq,
           frames: nextFrames,
           displayIndex: firstNewIndex,
           atTailIdle: false,
@@ -255,6 +314,8 @@ export function reconcileLiveBeatBuffer(
     return {
       state: {
         ...prev,
+        attached: true,
+        committedBeatSeq: nextCommittedBeatSeq,
         frames: nextFrames,
         displayIndex: firstNewIndex,
         atTailIdle: false,
@@ -267,6 +328,8 @@ export function reconcileLiveBeatBuffer(
   return {
     state: {
       ...prev,
+      attached: true,
+      committedBeatSeq: nextCommittedBeatSeq,
       frames: nextFrames,
     },
     action: { kind: 'none' },
@@ -424,6 +487,7 @@ export function sliceProjectionToBeatFrame(
  */
 export class LiveBeatBufferController {
   private readonly ttsQueue: TtsQueue
+  private readonly options: LiveBeatBufferOptions
   private readonly codeCache = new Map<string, CodeFileState>()
   private readonly simCache = new Map<string, SimStageState>()
   private readonly listeners = new Set<() => void>()
@@ -435,9 +499,11 @@ export class LiveBeatBufferController {
 
   /**
    * @param ttsQueue - beat audio/timer queue whose `onBeatStart`/`onQueueComplete` drive advancement.
+   * @param options - optional historical-skip configuration (defaults to `{ skipHistoricalOnAttach: true }`).
    */
-  constructor(ttsQueue: TtsQueue) {
+  constructor(ttsQueue: TtsQueue, options: LiveBeatBufferOptions = {}) {
     this.ttsQueue = ttsQueue
+    this.options = options
   }
 
   /** Subscribe to snapshot updates. Returns an unsubscribe disposer. */
@@ -470,6 +536,7 @@ export class LiveBeatBufferController {
       this.snapshotCache = {
         state: this.state,
         activeFrame,
+        committedBeatSeq: this.state.committedBeatSeq,
         totalFrames,
         displayIndex: this.state.displayIndex,
         bufferedBehindCount,
@@ -502,7 +569,7 @@ export class LiveBeatBufferController {
     }
 
     const prevCourseKey = this.state.courseKey
-    const { state: nextState, action } = reconcileLiveBeatBuffer(this.state, nextRaw)
+    const { state: nextState, action } = reconcileLiveBeatBuffer(this.state, nextRaw, this.options)
     if (nextState.courseKey !== prevCourseKey && nextState.frames.length === 0) {
       this.codeCache.clear()
       this.simCache.clear()
@@ -620,6 +687,25 @@ export class LiveBeatBufferController {
     } else {
       this.ttsQueue.jumpTo(next.displayIndex)
     }
+    this.emit()
+  }
+
+  /**
+   * Replay the currently displayed beat on explicit user request ("Replay beat"),
+   * even when that beat was skipped as historical on attach or already completed.
+   */
+  replayCurrentBeat(): void {
+    if (this.disposed || this.state.frames.length === 0 || this.state.displayIndex < 0) return
+    const idx = Math.max(0, Math.min(this.state.frames.length - 1, this.state.displayIndex))
+    this.state = {
+      ...this.state,
+      displayIndex: idx,
+      paused: false,
+      pauseReason: null,
+      atTailIdle: false,
+    }
+    this.ttsQueue.syncBeats(beatFramesToTtsBeats(this.state.frames))
+    this.ttsQueue.jumpTo(idx)
     this.emit()
   }
 

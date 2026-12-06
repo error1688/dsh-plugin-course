@@ -8,11 +8,14 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import { SpeechSynthesisError } from '@deepseek-ai/dsh-text-to-speech'
-import type { SynthesisProviderView, SynthesisSnapshot } from '@deepseek-ai/dsh-text-to-speech/types'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { CourseError } from './errors.ts'
 import type {} from './index.ts'
-import { checkPureSpokenScript } from './tts-types.ts'
+import {
+  followHostTtsStatus,
+  pcmFrames,
+  streamHostBeatPcmFrames,
+} from './tts-host.ts'
 import type {
   CourseAbortRequest,
   CourseBeatAudioFrame,
@@ -28,66 +31,12 @@ import type {
   CourseTtsStatus,
 } from './types.ts'
 
+export { pcmFrames }
+
 declare module '@deepseek-ai/cordis' {
   interface Context {
     /** Host Typert Remote controller bound to the `course` wire namespace. */
     courseRemote: CourseRemoteController
-  }
-}
-
-/** Audio duration per streamed PCM frame sent to browser Clients, in milliseconds. */
-const FRAME_MS = 200
-/** Bytes per sample for 16-bit signed little-endian mono PCM (`pcm-s16le`). */
-const SAMPLE_BYTES = 2
-
-/**
- * Re-cut a 16-bit mono PCM byte stream whose chunks split arbitrarily into
- * whole-sample frames of `frameBytes` bytes (plus one final shorter frame of
- * whole samples; any trailing odd byte is dropped).
- * @param audio - 16-bit PCM byte chunks in playback order.
- * @param frameBytes - positive even byte size for each full frame.
- * @returns async generator of whole-sample PCM frames.
- */
-export async function* pcmFrames(
-  audio: AsyncIterable<Uint8Array>,
-  frameBytes: number,
-): AsyncGenerator<Uint8Array> {
-  let pending: Uint8Array = new Uint8Array(0)
-  for await (const chunk of audio) {
-    pending = pending.byteLength === 0 ? chunk : Buffer.concat([pending, chunk])
-    let offset = 0
-    for (; pending.byteLength - offset >= frameBytes; offset += frameBytes) {
-      yield pending.subarray(offset, offset + frameBytes)
-    }
-    pending = pending.subarray(offset)
-  }
-  const whole = pending.byteLength - (pending.byteLength % SAMPLE_BYTES)
-  if (whole > 0) {
-    yield pending.subarray(0, whole)
-  }
-}
-
-function selectedProvider(snapshot: SynthesisSnapshot): SynthesisProviderView | undefined {
-  return snapshot.providers.find(provider => provider.id === snapshot.selected)
-}
-
-function ttsStateOf(provider: SynthesisProviderView): CourseTtsStatus['state'] {
-  if (provider.availability.phase === 'ready') return 'ready'
-  return provider.availability.phase === 'unavailable' ? 'sign-in-required' : 'unavailable'
-}
-
-function ttsStatusOf(snapshot: SynthesisSnapshot): CourseTtsStatus {
-  const provider = selectedProvider(snapshot)
-  if (provider === undefined) {
-    return { state: 'unavailable' }
-  }
-  return {
-    state: ttsStateOf(provider),
-    synthesis: {
-      voices: [...provider.voices],
-      voice: provider.voice,
-      sampleRate: provider.audio.sampleRate,
-    },
   }
 }
 
@@ -283,20 +232,7 @@ export class CourseRemoteController extends TypertRemoteService {
    */
   @Remote({ mode: 'stream' })
   async *followTtsStatus(signal: AbortSignal): AsyncIterable<CourseTtsStatus> {
-    signal.throwIfAborted()
-    const tts = this.ctx.get('textToSpeech')
-    if (tts === undefined) {
-      yield { state: 'unavailable' }
-      return
-    }
-    let lastKey: string | undefined
-    for await (const snapshot of tts.follow(signal)) {
-      const status = ttsStatusOf(snapshot)
-      const key = JSON.stringify(status)
-      if (key === lastKey) continue
-      lastKey = key
-      yield status
-    }
+    yield* followHostTtsStatus(this.ctx, signal)
   }
 
   /**
@@ -324,50 +260,20 @@ export class CourseRemoteController extends TypertRemoteService {
       )
     }
 
-    const scriptCheck = checkPureSpokenScript(beat.spokenScript)
-    if (!scriptCheck.ok) {
-      throw new RemoteError('course/invalid-argument', scriptCheck.reason, {
-        code: 'COURSE_INVALID_SPOKEN_SCRIPT',
-        reason: scriptCheck.reason,
-      })
-    }
-
-    const tts = this.ctx.get('textToSpeech')
-    if (tts === undefined) {
-      throw synthesisFailure(new SpeechSynthesisError('service-unavailable', 'Host ctx.textToSpeech service is not mounted'))
-    }
-
-    const snapshot = tts.snapshot()
-    const provider = selectedProvider(snapshot)
-    if (provider === undefined) {
-      throw synthesisFailure(new SpeechSynthesisError('service-unavailable', `Speech synthesis provider is unavailable: ${snapshot.selected}`))
-    }
-
-    if (request.voice !== undefined && !provider.voices.includes(request.voice)) {
-      throw new RemoteError(
-        'course/invalid-argument',
-        `Speech synthesis provider "${provider.id}" does not offer voice "${request.voice}"`,
-        { code: 'COURSE_INVALID_INPUT', reason: 'voice-not-offered' },
-      )
-    }
-
-    const sampleRate = provider.audio.sampleRate
-    const frameBytes = Math.max(SAMPLE_BYTES, Math.round((sampleRate * FRAME_MS) / 1000) * SAMPLE_BYTES)
     try {
-      const spec = tts.resolve(
-        request.voice === undefined
-          ? { text: scriptCheck.text }
-          : { text: scriptCheck.text, voice: request.voice },
+      yield* streamHostBeatPcmFrames(
+        this.ctx,
+        {
+          text: beat.spokenScript,
+          ...(request.voice === undefined ? {} : { voice: request.voice }),
+        },
+        signal,
       )
-      for await (const frame of pcmFrames(tts.synthesize(spec, signal), frameBytes)) {
-        signal.throwIfAborted()
-        yield {
-          pcm: Buffer.from(frame.buffer, frame.byteOffset, frame.byteLength).toString('base64'),
-          sampleRate,
-        }
-      }
     } catch (error) {
       signal.throwIfAborted()
+      if (error instanceof CourseError) {
+        mapCourseFailure(error)
+      }
       throw synthesisFailure(error)
     }
   }

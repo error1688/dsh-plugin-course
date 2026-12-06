@@ -113,6 +113,7 @@ function createInstantTtsBackend(): {
  * simulating 1 model turn committing 4 beats across Math, Code, Sim, Math + Checkpoint.
  */
 function buildFourBeatTurnStates(): {
+  readonly afterOutline: CourseState
   readonly afterBeat1: CourseState
   readonly afterBeat2: CourseState
   readonly afterBeat3: CourseState
@@ -127,6 +128,7 @@ function buildFourBeatTurnStates(): {
     title: 'Simple Pendulum',
     beatsCount: 4,
   }).state
+  const afterOutline = state
 
   // Beat 1: Math Board step-1
   state = transitionCourseState(state, {
@@ -247,12 +249,12 @@ function buildFourBeatTurnStates(): {
     pauseAfterMs: 0,
   }).state
 
-  return { afterBeat1, afterBeat2, afterBeat3, afterBeat4WithCheckpoint, afterBeat5 }
+  return { afterOutline, afterBeat1, afterBeat2, afterBeat3, afterBeat4WithCheckpoint, afterBeat5 }
 }
 
 describe('LiveBeatBufferController ordered multi-beat buffering (Decision 5-A)', () => {
   it('advances Math, Code, Sim, and Checkpoint visuals strictly beat-by-beat when 4 beats arrive in one burst', async () => {
-    const { afterBeat4WithCheckpoint } = buildFourBeatTurnStates()
+    const { afterOutline, afterBeat4WithCheckpoint } = buildFourBeatTurnStates()
     const { items, player } = createControlledPlayback()
     const { backend } = createInstantTtsBackend()
 
@@ -268,7 +270,8 @@ describe('LiveBeatBufferController ordered multi-beat buffering (Decision 5-A)',
     })
     controller = new LiveBeatBufferController(queue)
 
-    // Entire 4-beat turn + checkpoint lands in a single projection snapshot
+    // Stage attached when course enters TEACHING (0 beats committed), then 4-beat turn lands
+    controller.ingestProjection(afterOutline)
     controller.ingestProjection(afterBeat4WithCheckpoint)
     await flushMicrotasks()
 
@@ -340,7 +343,7 @@ describe('LiveBeatBufferController ordered multi-beat buffering (Decision 5-A)',
   })
 
   it('pauses on raise-hand (staying paused if in-flight beats arrive before PAUSED_QA) and resumes from current beat', async () => {
-    const { afterBeat2, afterBeat3, afterBeat5 } = buildFourBeatTurnStates()
+    const { afterOutline, afterBeat2, afterBeat3, afterBeat5 } = buildFourBeatTurnStates()
     const { items, player } = createControlledPlayback()
     const { requests, backend } = createInstantTtsBackend()
 
@@ -356,7 +359,8 @@ describe('LiveBeatBufferController ordered multi-beat buffering (Decision 5-A)',
     })
     controller = new LiveBeatBufferController(queue)
 
-    // Streaming arrival: Beat 2 (2 frames) arrives, finishes Beat 1 -> now on Beat 2 (index 1)
+    // Streaming arrival: stage attaches at outline, then Beat 2 (2 frames) arrives
+    controller.ingestProjection(afterOutline)
     controller.ingestProjection(afterBeat2)
     await flushMicrotasks()
     controller.ingestProjection(afterBeat3)
@@ -486,11 +490,22 @@ describe('LiveBeatBufferController ordered multi-beat buffering (Decision 5-A)',
 
 describe('CourseStageView integration with live ordered beat buffering', () => {
   it('renders buffered progress, advances visuals beat-by-beat, and jumps to latest on click', async () => {
-    const { afterBeat4WithCheckpoint } = buildFourBeatTurnStates()
+    const { afterOutline, afterBeat4WithCheckpoint } = buildFourBeatTurnStates()
     const { items, player } = createControlledPlayback()
     const { backend } = createInstantTtsBackend()
 
     const view = render(
+      createElement(CourseStageView, {
+        projection: afterOutline,
+        ttsBackend: backend,
+        ttsPlayer: player,
+        initialVoiceEnabled: true,
+        t,
+      }),
+    )
+
+    // 4-beat turn arrives live after stage attached -> buffers and plays Beat 1..4 in order
+    view.rerender(
       createElement(CourseStageView, {
         projection: afterBeat4WithCheckpoint,
         ttsBackend: backend,

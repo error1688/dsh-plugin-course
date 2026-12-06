@@ -24,6 +24,7 @@ import type {
   CoursePhase,
   CourseRemoteQaAnchor,
   CourseState,
+  CourseTtsStatus,
   MathStep,
   QaAnchor,
   SimParamValue,
@@ -49,7 +50,17 @@ import {
 import type { MockCourseScript } from '../beat-player.ts'
 import { buildMockQaAnswerChunks } from '../../qa-context.ts'
 import type { SerializedQaContext } from '../../qa-context.ts'
-import { createHostRpcTtsBackend, type TtsPlaybackEngine } from '../audio/tts-backends.ts'
+import {
+  createBrowserAudioPlayer,
+  createHostRpcTtsBackend,
+  createHostStreamTtsBackend,
+  type TtsPlaybackEngine,
+} from '../audio/tts-backends.ts'
+import {
+  getSharedCourseAudioOutput,
+  type CourseAudioOutput,
+  type CourseAudioOutputSnapshot,
+} from '../audio/pcm-stream-player.ts'
 import { TtsQueue } from '../audio/tts-queue.ts'
 import type { TtsQueueSnapshot } from '../audio/tts-queue.ts'
 import type { TtsBackend, TtsBackendKind } from '../../tts-types.ts'
@@ -97,6 +108,17 @@ export interface CourseStageViewProps extends PropsLocale<typeof NS> {
   readonly ttsBackend?: TtsBackend | undefined
   /** Optional audio playback engine override for deterministic testing of beat queues. */
   readonly ttsPlayer?: TtsPlaybackEngine | undefined
+  /** Optional shared singleton `CourseAudioOutput` for Autoplay unlock and PCM streaming. */
+  readonly audioOutput?: CourseAudioOutput | undefined
+  /** Optional Host TTS availability status mirrored from `course.followTtsStatus`. */
+  readonly hostTtsStatus?: CourseTtsStatus | undefined
+  /** Optional callback opening the account sign-in / settings dialog on `sign-in-required`. */
+  readonly onSignInForTts?: (() => void) | undefined
+  /**
+   * Skip auto-playing historical beats already present in the first Live projection
+   * observed on mount (prevents spurious audio replay on page refresh). Defaults to `true`.
+   */
+  readonly skipHistoricalOnAttach?: boolean | undefined
   /** Optional external hook invoked whenever the learner clicks a math step, code line, or sim question button. */
   readonly onRaiseHand?: ((
     anchor: QaAnchor,
@@ -168,6 +190,36 @@ function audioBackendLocaleKey(kind: TtsBackendKind | null): CourseLocaleKey | n
 }
 
 /**
+ * Resolve which TTS backend badge to display in the Live top status bar
+ * (`'host-text-to-speech' | 'browser-speech-synthesis' | 'silent-timer'`).
+ * @param params - voice toggle, autoplay state, active queue backend, Host status, and local capabilities.
+ * @returns resolved backend kind for status-bar presentation.
+ */
+export function resolveDisplayedTtsBackend(params: {
+  readonly voiceEnabled: boolean
+  readonly autoplaySilentFallback: boolean
+  readonly activeBackend: TtsBackendKind | null
+  readonly hostTtsStatus: CourseTtsStatus | undefined
+  readonly primaryBackendAvailable: boolean
+  readonly browserSpeechAvailable: boolean
+}): TtsBackendKind {
+  if (!params.voiceEnabled || params.autoplaySilentFallback) {
+    return 'silent-timer'
+  }
+  if (params.activeBackend !== null) {
+    return params.activeBackend
+  }
+  if (params.hostTtsStatus !== undefined) {
+    if (params.hostTtsStatus.state === 'ready') return 'host-text-to-speech'
+    return params.browserSpeechAvailable ? 'browser-speech-synthesis' : 'silent-timer'
+  }
+  if (params.primaryBackendAvailable) {
+    return 'host-text-to-speech'
+  }
+  return params.browserSpeechAvailable ? 'browser-speech-synthesis' : 'silent-timer'
+}
+
+/**
  * Render the three-in-one course stage from either the live Host Session
  * Projection or the local Mock Course Beat Player fallback.
  * @param props - optional backend projection, mock script, localized translator, and ask callback.
@@ -182,6 +234,10 @@ export function CourseStageView({
   onVoiceEnabledChange,
   ttsBackend,
   ttsPlayer,
+  audioOutput,
+  hostTtsStatus,
+  onSignInForTts,
+  skipHistoricalOnAttach = true,
   onRaiseHand,
   onResumeFromQa,
   onSubmitCheckpoint,
@@ -200,14 +256,50 @@ export function CourseStageView({
   const [checkpointSubmitting, setCheckpointSubmitting] = useState(false)
   const checkpointOpenedAtRef = useRef<number>(Date.now())
 
+  const resolvedAudioOutput = useMemo(
+    () => audioOutput ?? getSharedCourseAudioOutput(),
+    [audioOutput],
+  )
+  const resolvedPlayer = useMemo<TtsPlaybackEngine>(
+    () => ttsPlayer ?? createBrowserAudioPlayer({ audioOutput: resolvedAudioOutput }),
+    [ttsPlayer, resolvedAudioOutput],
+  )
+  const [audioOutputSnapshot, setAudioOutputSnapshot] = useState<CourseAudioOutputSnapshot>(
+    () => resolvedAudioOutput.getSnapshot(),
+  )
+
+  useEffect(() => {
+    setAudioOutputSnapshot(resolvedAudioOutput.getSnapshot())
+    return resolvedAudioOutput.subscribe(() => {
+      setAudioOutputSnapshot(resolvedAudioOutput.getSnapshot())
+    })
+  }, [resolvedAudioOutput])
+
   const voiceEnabled = controlledVoiceEnabled ?? uncontrolledVoiceEnabled
   const handleToggleVoice = useCallback(() => {
     const next = !voiceEnabled
+    if (next) {
+      void resolvedAudioOutput.unlock()
+    }
     if (controlledVoiceEnabled === undefined) {
       setUncontrolledVoiceEnabled(next)
     }
     onVoiceEnabledChange?.(next)
-  }, [voiceEnabled, controlledVoiceEnabled, onVoiceEnabledChange])
+  }, [voiceEnabled, resolvedAudioOutput, controlledVoiceEnabled, onVoiceEnabledChange])
+
+  const handleUnlockAutoplay = useCallback(() => {
+    void resolvedAudioOutput.unlock()
+  }, [resolvedAudioOutput])
+
+  const handleChooseSilentAutoplay = useCallback(() => {
+    resolvedAudioOutput.chooseSilentFallback()
+    if (voiceEnabled) {
+      if (controlledVoiceEnabled === undefined) {
+        setUncontrolledVoiceEnabled(false)
+      }
+      onVoiceEnabledChange?.(false)
+    }
+  }, [resolvedAudioOutput, voiceEnabled, controlledVoiceEnabled, onVoiceEnabledChange])
 
   const prevProjectionRef = useRef<CourseState | null | undefined>(null)
 
@@ -226,9 +318,20 @@ export function CourseStageView({
     degraded: false,
     lastWarning: null,
   })
+  const [liveTtsSnapshot, setLiveTtsSnapshot] = useState<TtsQueueSnapshot>({
+    status: 'idle',
+    voiceEnabled,
+    currentIndex: -1,
+    prefetchedIndex: null,
+    prefetchStatus: 'idle',
+    activeBackend: null,
+    degraded: false,
+    lastWarning: null,
+  })
   const [liveBufferSnapshot, setLiveBufferSnapshot] = useState<LiveBeatBufferSnapshot>(() => ({
     state: createLiveBeatBufferState(),
     activeFrame: null,
+    committedBeatSeq: 0,
     totalFrames: 0,
     displayIndex: -1,
     bufferedBehindCount: 0,
@@ -241,7 +344,7 @@ export function CourseStageView({
   useEffect(() => {
     const queue = new TtsQueue({
       primaryBackend: ttsBackend ?? createHostRpcTtsBackend(),
-      ...(ttsPlayer === undefined ? {} : { player: ttsPlayer }),
+      player: resolvedPlayer,
       voiceEnabled: initialVoiceRef.current,
       callbacks: {
         onBeatStart(index) {
@@ -265,14 +368,15 @@ export function CourseStageView({
       queue.dispose()
       if (ttsQueueRef.current === queue) ttsQueueRef.current = null
     }
-  }, [ttsBackend, ttsPlayer])
+  }, [ttsBackend, resolvedPlayer])
 
-  // Dedicated Live-mode ordered beat visual buffer (Decision 5-A) backed by its own TtsQueue.
+  // Dedicated Live-mode ordered beat visual buffer (Decision 5-A + committedBeatSeq cursor)
+  // backed by its own TtsQueue so Live and Mock playback never collide or duplicate.
   useEffect(() => {
     let controller: LiveBeatBufferController | null = null
     const liveQueue = new TtsQueue({
       primaryBackend: ttsBackend ?? createHostRpcTtsBackend(),
-      ...(ttsPlayer === undefined ? {} : { player: ttsPlayer }),
+      player: resolvedPlayer,
       voiceEnabled: initialVoiceRef.current,
       callbacks: {
         onBeatStart(index) {
@@ -283,21 +387,26 @@ export function CourseStageView({
         },
       },
     })
-    controller = new LiveBeatBufferController(liveQueue)
+    controller = new LiveBeatBufferController(liveQueue, { skipHistoricalOnAttach })
     liveTtsQueueRef.current = liveQueue
     liveBufferRef.current = controller
+    setLiveTtsSnapshot(liveQueue.getSnapshot())
     setLiveBufferSnapshot(controller.getSnapshot())
-    const unsub = controller.subscribe(() => {
+    const unsubQueue = liveQueue.subscribe(() => {
+      setLiveTtsSnapshot(liveQueue.getSnapshot())
+    })
+    const unsubBuffer = controller.subscribe(() => {
       if (controller !== null) setLiveBufferSnapshot(controller.getSnapshot())
     })
     return () => {
-      unsub()
+      unsubQueue()
+      unsubBuffer()
       controller?.dispose()
       liveQueue.dispose()
       if (liveBufferRef.current === controller) liveBufferRef.current = null
       if (liveTtsQueueRef.current === liveQueue) liveTtsQueueRef.current = null
     }
-  }, [ttsBackend, ttsPlayer])
+  }, [ttsBackend, resolvedPlayer, skipHistoricalOnAttach])
 
   // Sync voice toggle into both Mock and Live TtsQueues.
   useEffect(() => {
@@ -325,16 +434,18 @@ export function CourseStageView({
   const effectiveSource = resolveEffectiveStageSource(projection, liveUi.sourcePreference)
   const isLive = effectiveSource === 'live' && projection !== null && projection !== undefined
 
-  // Feed incoming live Host projections into the ordered per-beat visual buffer (Decision 5-A).
+  // Feed incoming live Host projections into the ordered per-beat visual buffer.
+  // While Live mode is active, suspend the standalone Mock queue so only one queue speaks.
   useEffect(() => {
     const controller = liveBufferRef.current
     if (controller === null) return
-    if (!isLive) {
+    if (isLive) {
+      ttsQueueRef.current?.stop()
+      controller.ingestProjection(projection)
+    } else {
       controller.suspend()
-      return
     }
-    controller.ingestProjection(projection)
-  }, [isLive, projection, ttsBackend, ttsPlayer])
+  }, [isLive, projection, ttsBackend, resolvedPlayer, skipHistoricalOnAttach])
 
   const effectiveLiveProjection: CourseState | null = useMemo(() => {
     if (!isLive || projection === null || projection === undefined) return null
@@ -377,14 +488,11 @@ export function CourseStageView({
     effectiveLiveProjection?.beats.length,
   ])
 
-  // Align Mock playback with TtsQueue (plays beat N, prefetches N+1, advances only after N completes).
+  // Align Mock playback with the Mock TtsQueue exclusively when in Mock mode.
   useEffect(() => {
+    if (isLive) return
     const queue = ttsQueueRef.current
     if (queue === null) return
-    if (isLive) {
-      queue.stop()
-      return
-    }
     const snap = queue.getSnapshot()
     if (player.isPlaying) {
       const targetIndex = Math.max(0, player.currentBeatIndex)
@@ -517,6 +625,7 @@ export function CourseStageView({
 
   const handleBackToClass = useCallback(
     (summaryNote?: string) => {
+      void resolvedAudioOutput.unlock()
       cancelMockQaStream()
       if (isLive) {
         const qaId = projectedView?.qa?.qaSessionId
@@ -530,7 +639,7 @@ export function CourseStageView({
         setPlayer(prev => resumeFromMockQa(prev))
       }
     },
-    [cancelMockQaStream, isLive, projectedView?.qa?.qaSessionId, onResumeFromQa],
+    [resolvedAudioOutput, cancelMockQaStream, isLive, projectedView?.qa?.qaSessionId, onResumeFromQa],
   )
 
   const handleSimParamsChange = useCallback(
@@ -686,6 +795,25 @@ export function CourseStageView({
     ? (projectedView.latestBeat?.spokenScript ?? null)
     : (player.currentBeat?.spokenScript ?? null)
 
+  const browserSpeechAvailable = typeof globalThis.window !== 'undefined'
+    && globalThis.window.speechSynthesis !== undefined
+    && typeof globalThis.SpeechSynthesisUtterance !== 'undefined'
+
+  const liveDisplayedBackend = resolveDisplayedTtsBackend({
+    voiceEnabled,
+    autoplaySilentFallback: audioOutputSnapshot.autoplayState === 'silent-fallback',
+    activeBackend: liveTtsSnapshot.activeBackend,
+    hostTtsStatus,
+    primaryBackendAvailable: ttsBackend?.kind === 'host-text-to-speech' && ttsBackend.isAvailable(),
+    browserSpeechAvailable,
+  })
+  const liveBackendLabelKey = audioBackendLocaleKey(liveDisplayedBackend) ?? 'stage.audioBackendSilent'
+
+  const handleReplayCurrentBeat = useCallback(() => {
+    void resolvedAudioOutput.unlock()
+    liveBufferRef.current?.replayCurrentBeat()
+  }, [resolvedAudioOutput])
+
   return (
     <div
       className={css.root}
@@ -750,14 +878,24 @@ export function CourseStageView({
                     })}
               </span>
               {liveBufferSnapshot.totalFrames > 0 && liveBufferSnapshot.pauseReason !== 'qa' && liveBufferSnapshot.pauseReason !== 'qa-pending' && (
-                <button
-                  type="button"
-                  className={css.btn}
-                  data-testid="course-live-pause-toggle"
-                  onClick={() => liveBufferRef.current?.toggleManualPause()}
-                >
-                  {liveBufferSnapshot.paused ? t('stage.play') : t('stage.pause')}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className={css.btn}
+                    data-testid="course-live-pause-toggle"
+                    onClick={() => liveBufferRef.current?.toggleManualPause()}
+                  >
+                    {liveBufferSnapshot.paused ? t('stage.play') : t('stage.pause')}
+                  </button>
+                  <button
+                    type="button"
+                    className={css.btn}
+                    data-testid="course-replay-beat"
+                    onClick={handleReplayCurrentBeat}
+                  >
+                    {t('stage.replayBeat')}
+                  </button>
+                </>
               )}
               {liveBufferSnapshot.isBehindLatest && (
                 <>
@@ -782,6 +920,35 @@ export function CourseStageView({
               >
                 {voiceEnabled ? t('stage.voiceOn') : t('stage.voiceOff')}
               </button>
+              <span
+                className={css.phaseBadge}
+                data-testid="course-tts-backend-badge"
+                data-tts-backend={liveDisplayedBackend}
+              >
+                {t(liveBackendLabelKey)}
+              </span>
+              {voiceEnabled && hostTtsStatus?.state === 'sign-in-required' && (
+                <>
+                  <span className={css.phaseBadge} data-testid="course-tts-signin-notice">
+                    {t('stage.ttsSignInRequired')}
+                  </span>
+                  {onSignInForTts !== undefined && (
+                    <button
+                      type="button"
+                      className={`${css.btn} ${css.btnPrimary}`}
+                      data-testid="course-tts-signin-button"
+                      onClick={onSignInForTts}
+                    >
+                      {t('stage.ttsSignInAction')}
+                    </button>
+                  )}
+                </>
+              )}
+              {voiceEnabled && hostTtsStatus?.state === 'unavailable' && (
+                <span className={css.phaseBadge} data-testid="course-tts-unavailable-notice">
+                  {t('stage.ttsUnavailableFallback')}
+                </span>
+              )}
             </div>
           ) : (
             <div className={css.playerControls}>
@@ -800,7 +967,10 @@ export function CourseStageView({
                 type="button"
                 className={`${css.btn} ${css.btnPrimary}`}
                 disabled={totalMockBeats === 0}
-                onClick={() => setPlayer(prev => toggleBeatPlayback(prev))}
+                onClick={() => {
+                  if (!player.isPlaying) void resolvedAudioOutput.unlock()
+                  setPlayer(prev => toggleBeatPlayback(prev))
+                }}
               >
                 {player.isPlaying ? t('stage.pause') : t('stage.play')}
               </button>
@@ -912,6 +1082,30 @@ export function CourseStageView({
             {captionTitle.length > 0 && <span>{captionTitle}</span>}
           </div>
           <p className={css.captionText}>{captionScript}</p>
+        </div>
+      )}
+
+      {audioOutputSnapshot.autoplayState === 'blocked' && (
+        <div className={css.autoplayBanner} role="alert" data-testid="course-autoplay-banner">
+          <span>{t('stage.autoplayBlocked')}</span>
+          <div className={css.checkpointButtons}>
+            <button
+              type="button"
+              className={`${css.btn} ${css.btnPrimary}`}
+              data-testid="course-autoplay-unlock"
+              onClick={handleUnlockAutoplay}
+            >
+              {t('stage.autoplayUnlock')}
+            </button>
+            <button
+              type="button"
+              className={css.btn}
+              data-testid="course-autoplay-silent"
+              onClick={handleChooseSilentAutoplay}
+            >
+              {t('stage.autoplayUseSilent')}
+            </button>
+          </div>
         </div>
       )}
 
@@ -1136,11 +1330,43 @@ export function CourseStageTab({
   renderSlot,
   courseActions,
   retainQaSession,
+  audioOutput,
+  ttsStatus,
+  accountSignInAvailable,
+  openAccountSignIn,
   t,
 }: CourseStageTabProps): ReactNode {
   const projection = useProjection('course')
   const [remoteError, setRemoteError] = useState<string | null>(null)
+  const [hostTtsStatus, setHostTtsStatus] = useState<CourseTtsStatus | undefined>(
+    () => ttsStatus?.getSnapshot(),
+  )
+  const [canOpenSignIn, setCanOpenSignIn] = useState<boolean>(
+    () => accountSignInAvailable?.getSnapshot() ?? false,
+  )
   const raiseHandAbortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    if (ttsStatus === undefined) {
+      setHostTtsStatus(undefined)
+      return
+    }
+    setHostTtsStatus(ttsStatus.getSnapshot())
+    return ttsStatus.subscribe(() => {
+      setHostTtsStatus(ttsStatus.getSnapshot())
+    })
+  }, [ttsStatus])
+
+  useEffect(() => {
+    if (accountSignInAvailable === undefined) {
+      setCanOpenSignIn(false)
+      return
+    }
+    setCanOpenSignIn(accountSignInAvailable.getSnapshot())
+    return accountSignInAvailable.subscribe(() => {
+      setCanOpenSignIn(accountSignInAvailable.getSnapshot())
+    })
+  }, [accountSignInAvailable])
 
   useEffect(() => () => {
     raiseHandAbortRef.current?.abort()
@@ -1234,9 +1460,26 @@ export function CourseStageTab({
     }
   }, [retainQaSession, SessionProvider, renderSlot])
 
+  const liveTtsBackend = useMemo(() => {
+    const synthesizeBeat = courseActions?.synthesizeBeat
+    if (synthesizeBeat === undefined) return undefined
+    return createHostStreamTtsBackend((request, signal) => synthesizeBeat(
+      {
+        beatId: request.beatId,
+        ...(request.voice === undefined ? {} : { voice: request.voice }),
+        ...(request.speechRate === undefined ? {} : { speechRate: request.speechRate }),
+      },
+      signal,
+    ))
+  }, [courseActions?.synthesizeBeat])
+
   return (
     <CourseStageView
       projection={projection}
+      ttsBackend={liveTtsBackend}
+      audioOutput={audioOutput}
+      hostTtsStatus={hostTtsStatus}
+      onSignInForTts={canOpenSignIn ? openAccountSignIn : undefined}
       onRaiseHand={courseActions === undefined ? undefined : handleRaiseHand}
       onResumeFromQa={courseActions === undefined ? undefined : handleResumeFromQa}
       onSubmitCheckpoint={courseActions === undefined ? undefined : handleSubmitCheckpoint}

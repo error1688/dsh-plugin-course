@@ -11,8 +11,11 @@ import type {
   SynthesisInput,
   SynthesisProvider,
   SynthesisProviderId,
+  SynthesisProviderView,
+  SynthesisSnapshot,
 } from '@deepseek-ai/dsh-text-to-speech/types'
 import { CourseError } from './errors.ts'
+import type { CourseBeatAudioFrame, CourseTtsStatus } from './types.ts'
 import {
   checkPureSpokenScript,
   DEFAULT_EDGE_TTS_CONFIG,
@@ -35,6 +38,172 @@ function concatChunks(chunks: readonly Uint8Array[]): Uint8Array {
     offset += chunk.byteLength
   }
   return merged
+}
+
+/** Audio duration per streamed 16-bit mono PCM frame, in milliseconds (matches `read-aloud`). */
+export const PCM_FRAME_MS = 200
+
+/** Bytes per sample for headerless 16-bit signed little-endian mono PCM (`pcm-s16le`). */
+export const PCM_SAMPLE_BYTES = 2
+
+/**
+ * Compute whole-sample byte size for one PCM frame at `sampleRate`.
+ * @param sampleRate - audio samples per second.
+ * @param frameMs - target frame duration in milliseconds (default {@link PCM_FRAME_MS}).
+ * @returns positive even byte count.
+ */
+export function pcmFrameByteLength(sampleRate: number, frameMs = PCM_FRAME_MS): number {
+  return Math.max(PCM_SAMPLE_BYTES, Math.round((sampleRate * frameMs) / 1000) * PCM_SAMPLE_BYTES)
+}
+
+/**
+ * Re-cut an arbitrary 16-bit mono PCM byte stream into fixed-size whole-sample
+ * frames (plus one final shorter whole-sample frame; any trailing odd byte is dropped).
+ * Mirrors `packages/experimental/read-aloud/src/frames.ts`.
+ * @param audio - 16-bit PCM byte chunks in playback order.
+ * @param frameBytes - positive even byte size for each full frame.
+ * @returns async generator yielding whole-sample PCM frames.
+ */
+export async function* pcmFrames(
+  audio: AsyncIterable<Uint8Array>,
+  frameBytes: number,
+): AsyncGenerator<Uint8Array> {
+  let pending: Uint8Array = new Uint8Array(0)
+  for await (const chunk of audio) {
+    pending = pending.byteLength === 0 ? chunk : Buffer.concat([pending, chunk])
+    let offset = 0
+    for (; pending.byteLength - offset >= frameBytes; offset += frameBytes) {
+      yield pending.subarray(offset, offset + frameBytes)
+    }
+    pending = pending.subarray(offset)
+  }
+  const whole = pending.byteLength - (pending.byteLength % PCM_SAMPLE_BYTES)
+  if (whole > 0) {
+    yield pending.subarray(0, whole)
+  }
+}
+
+function selectedProviderOf(snapshot: SynthesisSnapshot): SynthesisProviderView | undefined {
+  return snapshot.providers.find(provider => provider.id === snapshot.selected)
+}
+
+/**
+ * Project a Host `ctx.textToSpeech` snapshot into the public wire {@link CourseTtsStatus}
+ * (`'ready' | 'sign-in-required' | 'unavailable'` plus voices and sample rate).
+ * @param snapshot - Host synthesis provider snapshot.
+ * @returns wire-safe TTS availability and voice metadata.
+ */
+export function ttsStatusOfSnapshot(snapshot: SynthesisSnapshot): CourseTtsStatus {
+  const provider = selectedProviderOf(snapshot)
+  if (provider === undefined) {
+    return { state: 'unavailable' }
+  }
+  const state: CourseTtsStatus['state'] = provider.availability.phase === 'ready'
+    ? 'ready'
+    : provider.availability.phase === 'unavailable'
+      ? 'sign-in-required'
+      : 'unavailable'
+  return {
+    state,
+    synthesis: {
+      voices: [...provider.voices],
+      voice: provider.voice,
+      sampleRate: provider.audio.sampleRate,
+    },
+  }
+}
+
+/**
+ * Follow Host `ctx.textToSpeech` availability and voice list, emitting the initial
+ * status followed only by distinct changes (mirrors `ReadAloudController.follow`).
+ * Yields `{ state: 'unavailable' }` when `ctx.textToSpeech` is unmounted.
+ * @param ctx - Host Cordis context.
+ * @param signal - observation cancellation signal.
+ * @returns deduplicated {@link CourseTtsStatus} stream.
+ */
+export async function* followHostTtsStatus(
+  ctx: Context,
+  signal: AbortSignal,
+): AsyncGenerator<CourseTtsStatus> {
+  signal.throwIfAborted()
+  const tts = ctx.get('textToSpeech')
+  if (tts === undefined) {
+    yield { state: 'unavailable' }
+    return
+  }
+  let lastKey: string | undefined
+  for await (const snapshot of tts.follow(signal)) {
+    const status = ttsStatusOfSnapshot(snapshot)
+    const key = JSON.stringify(status)
+    if (key === lastKey) continue
+    lastKey = key
+    yield status
+  }
+}
+
+/** Options for {@link streamHostBeatPcmFrames}. */
+export interface StreamHostBeatPcmOptions {
+  readonly text: string
+  readonly voice?: string | undefined
+  readonly maxSpokenChars?: number | undefined
+  readonly frameMs?: number | undefined
+}
+
+/**
+ * Synthesize one validated spoken beat script into 200ms base64-encoded 16-bit
+ * mono PCM frames via `ctx.textToSpeech`. Aborts upstream synthesis immediately
+ * when `signal` aborts.
+ * @param ctx - Host Cordis context.
+ * @param options - pure spoken script, optional provider voice, and frame size.
+ * @param signal - cancellation signal.
+ * @returns stream of {@link CourseBeatAudioFrame} frames carrying server `sampleRate`.
+ */
+export async function* streamHostBeatPcmFrames(
+  ctx: Context,
+  options: StreamHostBeatPcmOptions,
+  signal: AbortSignal,
+): AsyncGenerator<CourseBeatAudioFrame> {
+  signal.throwIfAborted()
+  const guard = checkPureSpokenScript(options.text, options.maxSpokenChars ?? 600)
+  if (!guard.ok) {
+    throw new CourseError(guard.reason, 'COURSE_INVALID_SPOKEN_SCRIPT')
+  }
+
+  const tts = ctx.get('textToSpeech')
+  if (tts === undefined) {
+    throw new SpeechSynthesisError('service-unavailable', 'Host ctx.textToSpeech service is not mounted')
+  }
+
+  const snapshot = tts.snapshot()
+  const provider = selectedProviderOf(snapshot)
+  if (provider === undefined) {
+    throw new SpeechSynthesisError(
+      'service-unavailable',
+      `Speech synthesis provider is unavailable: ${snapshot.selected}`,
+    )
+  }
+
+  if (options.voice !== undefined && !provider.voices.includes(options.voice)) {
+    throw new CourseError(
+      `Speech synthesis provider "${provider.id}" does not offer voice "${options.voice}"`,
+      'COURSE_INVALID_INPUT',
+    )
+  }
+
+  const sampleRate = provider.audio.sampleRate
+  const frameBytes = pcmFrameByteLength(sampleRate, options.frameMs ?? PCM_FRAME_MS)
+  const spec = tts.resolve(
+    options.voice === undefined
+      ? { text: guard.text }
+      : { text: guard.text, voice: options.voice },
+  )
+  for await (const frame of pcmFrames(tts.synthesize(spec, signal), frameBytes)) {
+    signal.throwIfAborted()
+    yield {
+      pcm: Buffer.from(frame.buffer, frame.byteOffset, frame.byteLength).toString('base64'),
+      sampleRate,
+    }
+  }
 }
 
 /**

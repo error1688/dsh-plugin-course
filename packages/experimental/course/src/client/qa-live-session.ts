@@ -11,16 +11,21 @@ import type {
   SessionReference,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { UiConversation } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { SessionProviderComponent } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AssistantMessage } from '@deepseek-ai/dsh-llm/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
+import type { RemoteResult, RemoteStreamHandle } from '@deepseek-ai/dsh-typert-protocol'
 import type {
+  CourseBeatAudioFrame,
   CourseRaiseHandRequest,
   CourseRaiseHandValue,
   CourseRemoteTransitionValue,
   CourseStartRequest,
+  CourseSynthesizeBeatRequest,
+  CourseTtsStatus,
 } from '../types.ts'
+import type { CourseAudioOutput } from './audio/pcm-stream-player.ts'
 
 /** Child slot name rendered inside `<SessionProvider>` to mount the native Conversation UI. */
 export const COURSE_QA_CONVERSATION_SLOT = 'course.qa.conversation'
@@ -65,6 +70,10 @@ export interface CourseStageRemoteActions {
     checkpointId: string,
     reason?: string,
   ) => Promise<RemoteResult<CourseRemoteTransitionValue>>
+  readonly synthesizeBeat?: (
+    request: Omit<CourseSynthesizeBeatRequest, 'sessionId'>,
+    signal?: AbortSignal,
+  ) => RemoteStreamHandle<CourseBeatAudioFrame, never>
 }
 
 /** Live embedded-session host wiring supplied by `CourseStageTab` to {@link QaOverlay}. */
@@ -81,6 +90,13 @@ export interface LiveQaHost {
 export interface CourseStageTabInjected {
   readonly courseActions: CourseStageRemoteActions
   readonly retainQaSession: (qaSessionId: SessionId, signal: AbortSignal) => Promise<SessionReference>
+  readonly audioOutput?: CourseAudioOutput | undefined
+  /** Observable Host TTS availability & voice status mirrored from `course.followTtsStatus`. */
+  readonly ttsStatus?: ObservableSnapshot<CourseTtsStatus> | undefined
+  /** Whether the account sign-in dialog service (`ctx.accountSignIn`) is currently available. */
+  readonly accountSignInAvailable?: ObservableSnapshot<boolean> | undefined
+  /** Open the account sign-in / settings dialog synchronously from a user click. */
+  readonly openAccountSignIn?: (() => void) | undefined
 }
 
 /**

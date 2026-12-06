@@ -11,10 +11,17 @@ import {
   estimateSpokenDurationMs,
 } from '../../tts-types.ts'
 import type {
+  PcmAudioChunk,
   TtsBackend,
   TtsPreparedAudio,
   TtsSynthesizeRequest,
 } from '../../tts-types.ts'
+import type { CourseBeatAudioFrame } from '../../types.ts'
+import {
+  decodeBase64Pcm,
+  getSharedCourseAudioOutput,
+  type CourseAudioOutput,
+} from './pcm-stream-player.ts'
 
 /** Control handle for one actively playing speech beat. */
 export interface TtsPlaybackHandle {
@@ -35,6 +42,159 @@ export type HostTtsTransport = (
   request: TtsSynthesizeRequest,
   signal: AbortSignal,
 ) => Promise<TtsPreparedAudio>
+
+/** Streaming handle returned by `remote.course.synthesizeBeat` (or a test double). */
+export type HostBeatPcmStream = AsyncIterable<CourseBeatAudioFrame> & {
+  dispose?(): void
+}
+
+/** Factory opening one Host PCM frame stream for a committed beat. */
+export type HostStreamTtsTransport = (
+  request: TtsSynthesizeRequest,
+  signal: AbortSignal,
+) => HostBeatPcmStream
+
+/**
+ * Create a streaming Host TTS backend backed by `remote.course.synthesizeBeat`.
+ * Starts pulling frames immediately (so `N+1` prefetch buffers ahead of playback),
+ * validates that at least one PCM frame arrives before resolving (so auth/provider
+ * errors degrade immediately to `speechSynthesis` / silent timer), and disposes the
+ * upstream RPC stream promptly on `signal.abort()` or consumer teardown.
+ * @param streamTransport - callback opening the Host PCM stream for one beat.
+ * @returns streaming {@link TtsBackend}.
+ */
+export function createHostStreamTtsBackend(
+  streamTransport: HostStreamTtsTransport,
+): TtsBackend {
+  return {
+    kind: 'host-text-to-speech',
+    isAvailable(): boolean {
+      return true
+    },
+    async synthesize(request: TtsSynthesizeRequest, signal: AbortSignal): Promise<TtsPreparedAudio> {
+      signal.throwIfAborted()
+      const guard = checkPureSpokenScript(request.text)
+      if (!guard.ok) {
+        throw new Error(guard.reason)
+      }
+
+      const stream = streamTransport({ ...request, text: guard.text }, signal)
+      const queue: PcmAudioChunk[] = []
+      let done = false
+      let streamError: unknown = null
+      let hasError = false
+      let disposed = false
+      let waiter: PromiseWithResolvers<void> | null = null
+
+      const wake = (): void => {
+        if (waiter !== null) {
+          const w = waiter
+          waiter = null
+          w.resolve()
+        }
+      }
+
+      const disposeStream = (): void => {
+        if (disposed) return
+        disposed = true
+        done = true
+        signal.removeEventListener('abort', onAbort)
+        try {
+          stream.dispose?.()
+        } catch (_disposeErr) {
+          // Ignore double-disposal errors on already terminated RemoteStreamHandle.
+        }
+        wake()
+      }
+
+      const onAbort = (): void => {
+        disposeStream()
+      }
+      signal.addEventListener('abort', onAbort, { once: true })
+
+      const pump = (async (): Promise<void> => {
+        try {
+          for await (const frame of stream) {
+            if (disposed || signal.aborted) break
+            const pcmBytes = decodeBase64Pcm(frame.pcm)
+            if (pcmBytes.byteLength >= 2) {
+              queue.push({ pcmBytes, sampleRate: frame.sampleRate })
+              wake()
+            }
+          }
+        } catch (error) {
+          if (!disposed && !signal.aborted) {
+            hasError = true
+            streamError = error
+          }
+        } finally {
+          done = true
+          signal.removeEventListener('abort', onAbort)
+          wake()
+        }
+      })()
+      // Suppress unhandled rejection when consumer aborts before draining.
+      void pump.catch(() => {})
+
+      // Wait for frame 0 (low TTFA) or early stream error so TtsQueue falls back cleanly.
+      while (queue.length === 0 && !done && !signal.aborted) {
+        waiter ??= Promise.withResolvers<void>()
+        await waiter.promise
+      }
+
+      if (signal.aborted) {
+        disposeStream()
+        throw signal.reason instanceof Error ? signal.reason : new Error('aborted')
+      }
+      if (hasError) {
+        disposeStream()
+        throw streamError instanceof Error ? streamError : new Error(String(streamError))
+      }
+      const first = queue[0]
+      if (first === undefined) {
+        disposeStream()
+        throw new Error('Host TTS stream returned no audio frames')
+      }
+
+      const chunks: AsyncIterable<PcmAudioChunk> = {
+        [Symbol.asyncIterator](): AsyncIterator<PcmAudioChunk> {
+          return {
+            async next(): Promise<IteratorResult<PcmAudioChunk>> {
+              while (true) {
+                const item = queue.shift()
+                if (item !== undefined) {
+                  return { value: item, done: false }
+                }
+                if (hasError) {
+                  const err = streamError
+                  hasError = false
+                  throw err instanceof Error ? err : new Error(String(err))
+                }
+                if (done || disposed) {
+                  return { value: undefined, done: true }
+                }
+                waiter ??= Promise.withResolvers<void>()
+                await waiter.promise
+              }
+            },
+            return(): Promise<IteratorResult<PcmAudioChunk>> {
+              disposeStream()
+              return Promise.resolve({ value: undefined, done: true })
+            },
+          }
+        },
+      }
+
+      return {
+        kind: 'pcm-stream',
+        sampleRate: first.sampleRate,
+        chunks,
+        estimatedDurationMs: estimateSpokenDurationMs(guard.text, request.speechRate),
+        backend: 'host-text-to-speech',
+      }
+    },
+  }
+}
 
 /**
  * Create a client-side Host TTS backend that delegates synthesis to an injected
@@ -228,81 +388,6 @@ export function createPausableTimerHandle(
   }
 }
 
-/** Play 16-bit signed little-endian mono PCM via Web Audio API, falling back to a silent timer if unavailable. */
-function playPcmAudio(
-  audio: Extract<TtsPreparedAudio, { readonly kind: 'pcm-s16le' }>,
-  signal: AbortSignal,
-): TtsPlaybackHandle {
-  const AudioCtx = typeof globalThis.window !== 'undefined' ? globalThis.window.AudioContext : undefined
-  if (AudioCtx === undefined || audio.pcmBytes.byteLength < 2) {
-    return createPausableTimerHandle(audio.durationMs, signal)
-  }
-
-  const sampleCount = Math.floor(audio.pcmBytes.byteLength / 2)
-  const audioCtx = new AudioCtx({ sampleRate: audio.sampleRate })
-  const buffer = audioCtx.createBuffer(1, sampleCount, audio.sampleRate)
-  const channel = buffer.getChannelData(0)
-  const view = new DataView(
-    audio.pcmBytes.buffer,
-    audio.pcmBytes.byteOffset,
-    sampleCount * 2,
-  )
-  for (let i = 0; i < sampleCount; i += 1) {
-    channel[i] = view.getInt16(i * 2, true) / 32768
-  }
-
-  const source = audioCtx.createBufferSource()
-  source.buffer = buffer
-  source.connect(audioCtx.destination)
-
-  const deferred = Promise.withResolvers<void>()
-  let settled = false
-
-  const closeCtx = () => {
-    void audioCtx.close().catch(() => {
-      // Ignore close errors on an already closed AudioContext
-    })
-  }
-
-  const finish = (err?: unknown) => {
-    if (settled) return
-    settled = true
-    signal.removeEventListener('abort', onAbort)
-    source.onended = null
-    try {
-      source.stop()
-    } catch {
-      // Source may have already finished
-    }
-    closeCtx()
-    if (err !== undefined) deferred.reject(err)
-    else deferred.resolve()
-  }
-
-  const onAbort = () => finish()
-  signal.addEventListener('abort', onAbort, { once: true })
-  source.onended = () => finish()
-
-  try {
-    source.start()
-  } catch (err) {
-    finish(err)
-  }
-
-  return {
-    finished: deferred.promise,
-    pause() {
-      if (!settled) void audioCtx.suspend().catch(() => {})
-    },
-    resume() {
-      if (!settled) void audioCtx.resume().catch(() => {})
-    },
-    cancel() {
-      finish()
-    },
-  }
-}
-
 /** Play one browser `SpeechSynthesisUtterance` with pause/resume/cancel and safety watchdog. */
 function playBrowserUtterance(
   audio: Extract<TtsPreparedAudio, { readonly kind: 'browser-utterance' }>,
@@ -321,7 +406,6 @@ function playBrowserUtterance(
   const deferred = Promise.withResolvers<void>()
   let settled = false
   let cancelled = false
-  // Safety watchdog prevents silent/blocked browser speechSynthesis from stalling visual advancement.
   let watchdogMs = Math.max(audio.estimatedDurationMs + 4000, 8000)
   let watchdogStartedAt = Date.now()
   let watchdogId: ReturnType<typeof setTimeout> | null = null
@@ -352,8 +436,8 @@ function playBrowserUtterance(
     watchdogId = setTimeout(() => {
       try {
         synth.cancel()
-      } catch {
-        // Ignore browser speechSynthesis cancel error on watchdog expiry
+      } catch (_cancelErr) {
+        // Ignore browser speechSynthesis cancel error on watchdog expiry.
       }
       settle()
     }, watchdogMs)
@@ -363,8 +447,8 @@ function playBrowserUtterance(
     cancelled = true
     try {
       synth.cancel()
-    } catch {
-      // Ignore cancel errors during teardown
+    } catch (_cancelErr) {
+      // Ignore cancel errors during teardown.
     }
     settle()
   }
@@ -400,8 +484,8 @@ function playBrowserUtterance(
       watchdogMs = Math.max(1000, watchdogMs - (Date.now() - watchdogStartedAt))
       try {
         synth.pause()
-      } catch {
-        // Some browsers do not support pause(); watchdog pause still holds cadence
+      } catch (_pauseErr) {
+        // Some browsers do not support pause(); watchdog pause still holds cadence.
       }
     },
     resume() {
@@ -409,8 +493,8 @@ function playBrowserUtterance(
       paused = false
       try {
         synth.resume()
-      } catch {
-        // Ignore resume errors on browsers without speechSynthesis.resume
+      } catch (_resumeErr) {
+        // Ignore resume errors on browsers without speechSynthesis.resume.
       }
       armWatchdog()
     },
@@ -421,17 +505,28 @@ function playBrowserUtterance(
 }
 
 /**
- * Create the default browser audio playback engine supporting `pcm-s16le`,
+ * Create the default browser audio playback engine supporting streaming `pcm-stream`,
+ * buffered `pcm-s16le` (via the shared singleton {@link CourseAudioOutput}),
  * `browser-utterance`, and `silent` timer artifacts.
- * @param options - optional injected `speechSynthesis` handle for tests.
+ * @param options - optional injected `speechSynthesis` handle or `CourseAudioOutput` for tests.
  * @returns {@link TtsPlaybackEngine}.
  */
 export function createBrowserAudioPlayer(
-  options: { readonly speechSynthesis?: SpeechSynthesisLike | undefined } = {},
+  options: {
+    readonly speechSynthesis?: SpeechSynthesisLike | undefined
+    readonly audioOutput?: CourseAudioOutput | undefined
+  } = {},
 ): TtsPlaybackEngine {
   return {
     play(audio: TtsPreparedAudio, signal: AbortSignal): TtsPlaybackHandle {
-      if (audio.kind === 'pcm-s16le') return playPcmAudio(audio, signal)
+      if (audio.kind === 'pcm-stream') {
+        const output = options.audioOutput ?? getSharedCourseAudioOutput()
+        return output.playPcmStream(audio.chunks, audio.estimatedDurationMs, signal)
+      }
+      if (audio.kind === 'pcm-s16le') {
+        const output = options.audioOutput ?? getSharedCourseAudioOutput()
+        return output.playPcmBuffer(audio.pcmBytes, audio.sampleRate, audio.durationMs, signal)
+      }
       if (audio.kind === 'browser-utterance') return playBrowserUtterance(audio, signal, options.speechSynthesis)
       return createPausableTimerHandle(audio.durationMs, signal)
     },

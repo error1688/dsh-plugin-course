@@ -13,7 +13,13 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { CourseLocaleKey } from './locales.ts'
 import { mountCourse } from './mount.ts'
-export { inject, isCourseAutoOpenPhase, mountCourse, observeCourseAutoOpen } from './mount.ts'
+export {
+  inject,
+  isCourseAutoOpenPhase,
+  mountCourse,
+  observeCourseAutoOpen,
+  observeCourseTtsStatus,
+} from './mount.ts'
 export {
   COURSE_QA_CONVERSATION_SLOT,
   extractAssistantMessageText,
@@ -100,6 +106,7 @@ export {
   sliceProjectionToBeatFrame,
 } from './live-beat-buffer.ts'
 export type {
+  LiveBeatBufferOptions,
   LiveBeatBufferSnapshot,
   LiveBeatBufferState,
   LiveBeatPauseReason,
@@ -142,6 +149,7 @@ export {
 } from '../tts-types.ts'
 export type {
   EdgeTtsConfig,
+  PcmAudioChunk,
   SpokenScriptCheckResult,
   TtsBackend,
   TtsBackendKind,
@@ -149,14 +157,33 @@ export type {
   TtsSynthesizeRequest,
 } from '../tts-types.ts'
 export {
+  CourseAudioOutput,
+  decodeBase64Pcm,
+  getSharedCourseAudioOutput,
+  PCM_INT16_RANGE,
+  PCM_LEAD_SECONDS,
+  resetSharedCourseAudioOutput,
+} from './audio/pcm-stream-player.ts'
+export type {
+  AudioBufferLike,
+  AudioBufferSourceNodeLike,
+  AudioContextLike,
+  AutoplayGateState,
+  CourseAudioOutputOptions,
+  CourseAudioOutputSnapshot,
+} from './audio/pcm-stream-player.ts'
+export {
   createBrowserAudioPlayer,
   createBrowserSpeechSynthesisBackend,
   createHostRpcTtsBackend,
+  createHostStreamTtsBackend,
   createPausableTimerHandle,
   createSilentTimerBackend,
 } from './audio/tts-backends.ts'
 export type {
   BrowserSpeechBackendOptions,
+  HostBeatPcmStream,
+  HostStreamTtsTransport,
   HostTtsTransport,
   SpeechSynthesisLike,
   TtsPlaybackEngine,
@@ -179,7 +206,7 @@ export { SimStage } from './stage/SimStage.tsx'
 export type { SimStageProps } from './stage/SimStage.tsx'
 export { QaOverlay } from './stage/QaOverlay.tsx'
 export type { QaOverlayProps } from './stage/QaOverlay.tsx'
-export { CourseStageTab, CourseStageView } from './stage/CourseStage.tsx'
+export { CourseStageTab, CourseStageView, resolveDisplayedTtsBackend } from './stage/CourseStage.tsx'
 export type { CourseStageTabProps, CourseStageViewProps } from './stage/CourseStage.tsx'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {

@@ -19,4 +19,4 @@ git apply <this-repo>/repo-patches/deepseek-harness-da0d9842.patch
 pnpm install
 ```
 
-Status: Phases 0–5 done (Typert remote wiring, /course, native QA conversation, beat buffer); 66/66 unit tests, tsc clean. Next: Phase 6 streaming audio + autoplay.
+Status: Phases 0–6 done (Typert remote wiring, /course, native QA conversation, beat buffer, streaming PCM audio + autoplay unlock, committedBeatSeq live cursor, replay-beat, TTS backend status bar); 73/73 unit tests, tsc clean. Next: Phase 7 real LLM prompts + lifecycle tools.

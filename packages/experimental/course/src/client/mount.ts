@@ -12,6 +12,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
+import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-ui-commands/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { IconSparkleRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -22,8 +23,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-course/remote'
-import type { CoursePhase, CourseState } from '../types.ts'
+import type { CoursePhase, CourseState, CourseTtsStatus } from '../types.ts'
 import { COURSE_STAGE_ID, COURSE_STAGE_KIND, courseStageTabDefinition } from './course-tab-definition.ts'
+import { getSharedCourseAudioOutput } from './audio/pcm-stream-player.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import {
   COURSE_QA_CONVERSATION_SLOT,
@@ -148,15 +150,22 @@ export function observeCourseAutoOpen(ctx: Context): () => void {
 }
 
 function createCourseStageActions(ctx: Context, sessionId: SessionId): CourseStageRemoteActions {
+  const audioOutput = getSharedCourseAudioOutput()
   return {
-    startCourse: request => ctx.remote.course.startCourse({ sessionId, ...request }),
+    startCourse: (request) => {
+      void audioOutput.unlock()
+      return ctx.remote.course.startCourse({ sessionId, ...request })
+    },
     abortCourse: reason => ctx.remote.course.abortCourse({ sessionId, reason }),
     raiseHand: (request, signal) => ctx.remote.course.raiseHand({ sessionId, ...request }, signal),
-    resumeFromQa: (qaSessionId, summaryNote) => ctx.remote.course.resumeFromQa({
-      sessionId,
-      qaSessionId,
-      ...(summaryNote === undefined ? {} : { summaryNote }),
-    }),
+    resumeFromQa: (qaSessionId, summaryNote) => {
+      void audioOutput.unlock()
+      return ctx.remote.course.resumeFromQa({
+        sessionId,
+        qaSessionId,
+        ...(summaryNote === undefined ? {} : { summaryNote }),
+      })
+    },
     submitCheckpoint: (checkpointId, answer, elapsedMs) => ctx.remote.course.submitCheckpoint({
       sessionId,
       checkpointId,
@@ -168,10 +177,78 @@ function createCourseStageActions(ctx: Context, sessionId: SessionId): CourseSta
       checkpointId,
       ...(reason === undefined ? {} : { reason }),
     }),
+    ...(typeof ctx.remote.course.synthesizeBeat === 'function'
+      ? {
+          synthesizeBeat: (request, signal) => ctx.remote.course.synthesizeBeat({
+            sessionId,
+            ...request,
+          }, signal),
+        }
+      : {}),
   }
 }
 
-function createCourseStageTabInjected(ctx: Context, sessionId: SessionId): CourseStageTabInjected {
+/**
+ * Mirror Host `course.followTtsStatus` into a shared observable snapshot store
+ * (mirrors `packages/experimental/client-ui-read-aloud/src/client/status.ts`).
+ * Falls back cleanly to `{ state: 'unavailable' }` if the stream ends or is absent.
+ * @param ctx - Client Cordis context owning `remote.course`.
+ * @returns observable status store and disposer cancelling the stream.
+ */
+export function observeCourseTtsStatus(ctx: Context): {
+  readonly state: ObservableSnapshot<CourseTtsStatus>
+  readonly dispose: () => void
+} {
+  const store = createSnapshotStore<CourseTtsStatus>({ state: 'unavailable' })
+  if (typeof ctx.remote.course.followTtsStatus !== 'function') {
+    return { state: store, dispose: () => {} }
+  }
+  const abort = new AbortController()
+  let handle: { dispose?(): void } | undefined
+  void (async () => {
+    try {
+      const stream = ctx.remote.course.followTtsStatus(abort.signal)
+      handle = stream
+      for await (const status of stream) {
+        if (abort.signal.aborted) break
+        store.set(status)
+      }
+    } catch (_streamErr) {
+      // Stream error or cancellation falls back to unavailable status until next connection.
+      if (!abort.signal.aborted) store.set({ state: 'unavailable' })
+    }
+  })()
+  return {
+    state: store,
+    dispose: () => {
+      abort.abort()
+      try {
+        handle?.dispose?.()
+      } catch (_disposeErr) {
+        // Ignore already-closed stream handle on plugin teardown.
+      }
+    },
+  }
+}
+
+interface AccountSignInFace {
+  open(): void
+}
+
+function resolveAccountSignIn(ctx: Context): AccountSignInFace | undefined {
+  const candidate = ctx.get('accountSignIn' as never) as Partial<AccountSignInFace> | undefined
+  if (candidate !== undefined && candidate !== null && typeof candidate.open === 'function') {
+    return candidate as AccountSignInFace
+  }
+  return undefined
+}
+
+function createCourseStageTabInjected(
+  ctx: Context,
+  sessionId: SessionId,
+  ttsStatus: ObservableSnapshot<CourseTtsStatus>,
+  accountSignInAvailable: ObservableSnapshot<boolean>,
+): CourseStageTabInjected {
   return {
     courseActions: createCourseStageActions(ctx, sessionId),
     retainQaSession: (qaSessionId, signal) => retainCourseQaSession(
@@ -180,6 +257,12 @@ function createCourseStageTabInjected(ctx: Context, sessionId: SessionId): Cours
       qaSessionId,
       signal,
     ),
+    audioOutput: getSharedCourseAudioOutput(),
+    ttsStatus,
+    accountSignInAvailable,
+    openAccountSignIn: () => {
+      resolveAccountSignIn(ctx)?.open()
+    },
   }
 }
 
@@ -216,6 +299,19 @@ function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'dsh-course: dictionaries')
   const t = ctx.locale.bind(NS)
 
+  const ttsStatus = observeCourseTtsStatus(ctx)
+  ctx.effect(() => () => { ttsStatus.dispose() }, 'dsh-course: tts status stream')
+
+  // Mirror `client-ui-read-aloud/src/client/mount.ts`: observe optional `accountSignIn`
+  // presence without requiring it as a hard plugin dependency.
+  const accountSignInAvailable = createSnapshotStore(false)
+  ctx.inject(['accountSignIn'], (scope: Context) => {
+    scope.effect(() => {
+      accountSignInAvailable.set(true)
+      return () => { accountSignInAvailable.set(false) }
+    }, 'dsh-course: account sign-in presence')
+  })
+
   ctx.effect(() => ctx.commandUi.register({
     name: 'course',
     label: () => t('command.course'),
@@ -225,6 +321,7 @@ function registerUi(ctx: Context): void {
     ui: {
       kind: 'action',
       run: (session) => {
+        void getSharedCourseAudioOutput().unlock()
         ctx.sidebarRight.openTabIn(session.sessionId, COURSE_STAGE_KIND)
       },
     },
@@ -238,7 +335,12 @@ function registerUi(ctx: Context): void {
       key: COURSE_STAGE_ID,
       locale: NS,
       children: { [COURSE_QA_CONVERSATION_SLOT]: { kind: 'single', scope: 'session' } },
-      inject: (sessionId): CourseStageTabInjected => createCourseStageTabInjected(ctx, sessionId),
+      inject: (sessionId): CourseStageTabInjected => createCourseStageTabInjected(
+        ctx,
+        sessionId,
+        ttsStatus.state,
+        accountSignInAvailable,
+      ),
     }, CourseStageTab)),
     'dsh-course: sidebar-right tab body',
   )

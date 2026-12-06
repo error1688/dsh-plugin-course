@@ -85,6 +85,21 @@
   border: 1px solid var(--dsw-border-subtle, rgba(15, 23, 42, 0.12));
 }
 
+.autoplayBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: var(--dsw-radius-sm, 8px);
+  font-size: 12px;
+  font-weight: 500;
+  color: #92400e;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(217, 119, 6, 0.45);
+}
+
 .checkpointCard {
   display: flex;
   flex-direction: column;

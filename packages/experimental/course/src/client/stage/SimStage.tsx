@@ -33,6 +33,7 @@ export interface SimStageProps extends PropsLocale<typeof NS> {
   readonly params: Readonly<Record<string, SimParamValue>>
   readonly onParamsChange: (patch: Readonly<Record<string, SimParamValue>>) => void
   readonly onAskSim: (sim: SimStageState, readouts: Readonly<Record<string, number | string>>) => void
+  readonly onReadoutsChange?: ((readouts: Readonly<Record<string, number | string>>) => void) | undefined
 }
 
 type SimConnectionStatus = 'connecting' | 'running' | 'timeout' | 'error'
@@ -71,6 +72,7 @@ export function SimStage({
   params,
   onParamsChange,
   onAskSim,
+  onReadoutsChange,
   t,
 }: SimStageProps): ReactNode {
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
@@ -91,6 +93,8 @@ export function SimStage({
   paramsRef.current = params
   const onParamsChangeRef = useRef(onParamsChange)
   onParamsChangeRef.current = onParamsChange
+  const onReadoutsChangeRef = useRef(onReadoutsChange)
+  onReadoutsChangeRef.current = onReadoutsChange
   const mountDescriptorRef = useRef<SimMountDescriptor | null>(null)
 
   const mountKey = computeSimMountKey(sim, reloadCount)
@@ -128,6 +132,7 @@ export function SimStage({
     setErrorMessage(null)
     setIsPaused(!autoPlay)
     setReadouts({})
+    onReadoutsChangeRef.current?.({})
     outSeqRef.current = 0
     inSeqRef.current = -1
     errorTimestampsRef.current = []
@@ -158,6 +163,7 @@ export function SimStage({
 
       if (msg.type === 'TELEMETRY_SNAPSHOT') {
         setReadouts(msg.readouts)
+        onReadoutsChangeRef.current?.(msg.readouts)
         return
       }
 

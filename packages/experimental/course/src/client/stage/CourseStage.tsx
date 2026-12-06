@@ -9,13 +9,20 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type {
+  InjectFace,
+  PropsLocale,
+  PropsRenderSlots,
+  PropsRuntime,
+} from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
   CheckpointKind,
   CoursePane,
   CoursePhase,
+  CourseRemoteQaAnchor,
   CourseState,
   MathStep,
   QaAnchor,
@@ -42,10 +49,15 @@ import {
 import type { MockCourseScript } from '../beat-player.ts'
 import { buildMockQaAnswerChunks } from '../../qa-context.ts'
 import type { SerializedQaContext } from '../../qa-context.ts'
-import { createHostRpcTtsBackend } from '../audio/tts-backends.ts'
+import { createHostRpcTtsBackend, type TtsPlaybackEngine } from '../audio/tts-backends.ts'
 import { TtsQueue } from '../audio/tts-queue.ts'
 import type { TtsQueueSnapshot } from '../audio/tts-queue.ts'
 import type { TtsBackend, TtsBackendKind } from '../../tts-types.ts'
+import {
+  createLiveBeatBufferState,
+  LiveBeatBufferController,
+  type LiveBeatBufferSnapshot,
+} from '../live-beat-buffer.ts'
 import {
   createLiveStageUiState,
   hasActiveCourseProjection,
@@ -56,6 +68,11 @@ import {
 import type { StageSourcePreference } from '../projection-stage.ts'
 import { MOCK_PENDULUM_COURSE_SCRIPT } from '../mock-course.ts'
 import type { CourseLocaleKey, NS } from '../locales.ts'
+import {
+  COURSE_QA_CONVERSATION_SLOT,
+  type CourseStageTabInjected,
+  type LiveQaHost,
+} from '../qa-live-session.ts'
 import { MathBoard } from './MathBoard.tsx'
 import { CodeStage } from './CodeStage.tsx'
 import { SimStage } from './SimStage.tsx'
@@ -78,14 +95,49 @@ export interface CourseStageViewProps extends PropsLocale<typeof NS> {
   readonly onVoiceEnabledChange?: ((enabled: boolean) => void) | undefined
   /** Optional primary TTS backend (e.g. Host `ctx.textToSpeech` transport); falls back to browser `speechSynthesis`. */
   readonly ttsBackend?: TtsBackend | undefined
+  /** Optional audio playback engine override for deterministic testing of beat queues. */
+  readonly ttsPlayer?: TtsPlaybackEngine | undefined
   /** Optional external hook invoked whenever the learner clicks a math step, code line, or sim question button. */
-  readonly onRaiseHand?: ((anchor: QaAnchor) => void) | undefined
+  readonly onRaiseHand?: ((
+    anchor: QaAnchor,
+    detail?: {
+      readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>
+      readonly audioOffsetMs: number
+    },
+  ) => void | Promise<void>) | undefined
   /** Optional external hook invoked when the learner clicks Back to class in Live mode. */
-  readonly onResumeFromQa?: ((qaSessionId: string) => void) | undefined
+  readonly onResumeFromQa?: ((qaSessionId: string, summaryNote?: string) => void | Promise<void>) | undefined
+  /** Optional external hook invoked when the learner submits an answer on an active checkpoint. */
+  readonly onSubmitCheckpoint?: ((
+    checkpointId: string,
+    answer: string,
+    elapsedMs: number,
+  ) => void | Promise<void>) | undefined
+  /** Optional external hook invoked when the learner skips an active skippable checkpoint. */
+  readonly onSkipCheckpoint?: ((checkpointId: string) => void | Promise<void>) | undefined
+  /** Optional live Q&A embedded conversation host (`SessionProvider` + `retainSession` + slot renderer). */
+  readonly liveQaHost?: LiveQaHost | undefined
+  /** Optional remote action error message displayed above the stage. */
+  readonly remoteError?: string | null | undefined
+  /** Optional callback to clear `remoteError`. */
+  readonly onDismissRemoteError?: (() => void) | undefined
 }
 
 /** Composed right-Sidebar tab props for {@link CourseStageTab}. */
-export type CourseStageTabProps = PropsRuntime<'sidebar.right.pane.tab'> & PropsLocale<typeof NS>
+export type CourseStageTabProps =
+  & PropsRuntime<'sidebar.right.pane.tab'>
+  & PropsRenderSlots<'course.qa.conversation'>
+  & Partial<InjectFace<CourseStageTabInjected>>
+  & PropsLocale<typeof NS>
+
+function toRemoteQaAnchor(anchor: QaAnchor): CourseRemoteQaAnchor {
+  return {
+    pane: anchor.pane,
+    ...(anchor.refId === undefined ? {} : { refId: anchor.refId }),
+    ...(anchor.lines === undefined ? {} : { lines: anchor.lines }),
+    ...(anchor.excerpt === undefined ? {} : { excerpt: anchor.excerpt }),
+  }
+}
 
 function phaseLocaleKey(phase: CoursePhase): CourseLocaleKey {
   switch (phase) {
@@ -129,13 +181,24 @@ export function CourseStageView({
   initialVoiceEnabled = true,
   onVoiceEnabledChange,
   ttsBackend,
+  ttsPlayer,
   onRaiseHand,
   onResumeFromQa,
+  onSubmitCheckpoint,
+  onSkipCheckpoint,
+  liveQaHost,
+  remoteError = null,
+  onDismissRemoteError,
   t,
 }: CourseStageViewProps): ReactNode {
   const [player, setPlayer] = useState(() => createBeatPlayerState(script, true))
   const [liveUi, setLiveUi] = useState(() => createLiveStageUiState(initialSourcePreference))
   const [uncontrolledVoiceEnabled, setUncontrolledVoiceEnabled] = useState(initialVoiceEnabled)
+  const [liveSimReadouts, setLiveSimReadouts] = useState<Readonly<Record<string, number | string>>>({})
+  const [selectedCheckpointOption, setSelectedCheckpointOption] = useState<string | null>(null)
+  const [checkpointDraft, setCheckpointDraft] = useState('')
+  const [checkpointSubmitting, setCheckpointSubmitting] = useState(false)
+  const checkpointOpenedAtRef = useRef<number>(Date.now())
 
   const voiceEnabled = controlledVoiceEnabled ?? uncontrolledVoiceEnabled
   const handleToggleVoice = useCallback(() => {
@@ -149,6 +212,8 @@ export function CourseStageView({
   const prevProjectionRef = useRef<CourseState | null | undefined>(null)
 
   const ttsQueueRef = useRef<TtsQueue | null>(null)
+  const liveTtsQueueRef = useRef<TtsQueue | null>(null)
+  const liveBufferRef = useRef<LiveBeatBufferController | null>(null)
   const initialVoiceRef = useRef(voiceEnabled)
   initialVoiceRef.current = voiceEnabled
   const [ttsSnapshot, setTtsSnapshot] = useState<TtsQueueSnapshot>({
@@ -161,10 +226,22 @@ export function CourseStageView({
     degraded: false,
     lastWarning: null,
   })
+  const [liveBufferSnapshot, setLiveBufferSnapshot] = useState<LiveBeatBufferSnapshot>(() => ({
+    state: createLiveBeatBufferState(),
+    activeFrame: null,
+    totalFrames: 0,
+    displayIndex: -1,
+    bufferedBehindCount: 0,
+    isBehindLatest: false,
+    paused: false,
+    pauseReason: null,
+    effectiveProjection: null,
+  }))
 
   useEffect(() => {
     const queue = new TtsQueue({
       primaryBackend: ttsBackend ?? createHostRpcTtsBackend(),
+      ...(ttsPlayer === undefined ? {} : { player: ttsPlayer }),
       voiceEnabled: initialVoiceRef.current,
       callbacks: {
         onBeatStart(index) {
@@ -188,11 +265,44 @@ export function CourseStageView({
       queue.dispose()
       if (ttsQueueRef.current === queue) ttsQueueRef.current = null
     }
-  }, [ttsBackend])
+  }, [ttsBackend, ttsPlayer])
 
-  // Sync voice toggle into TtsQueue.
+  // Dedicated Live-mode ordered beat visual buffer (Decision 5-A) backed by its own TtsQueue.
+  useEffect(() => {
+    let controller: LiveBeatBufferController | null = null
+    const liveQueue = new TtsQueue({
+      primaryBackend: ttsBackend ?? createHostRpcTtsBackend(),
+      ...(ttsPlayer === undefined ? {} : { player: ttsPlayer }),
+      voiceEnabled: initialVoiceRef.current,
+      callbacks: {
+        onBeatStart(index) {
+          controller?.handleQueueBeatStart(index)
+        },
+        onQueueComplete() {
+          controller?.handleQueueComplete()
+        },
+      },
+    })
+    controller = new LiveBeatBufferController(liveQueue)
+    liveTtsQueueRef.current = liveQueue
+    liveBufferRef.current = controller
+    setLiveBufferSnapshot(controller.getSnapshot())
+    const unsub = controller.subscribe(() => {
+      if (controller !== null) setLiveBufferSnapshot(controller.getSnapshot())
+    })
+    return () => {
+      unsub()
+      controller?.dispose()
+      liveQueue.dispose()
+      if (liveBufferRef.current === controller) liveBufferRef.current = null
+      if (liveTtsQueueRef.current === liveQueue) liveTtsQueueRef.current = null
+    }
+  }, [ttsBackend, ttsPlayer])
+
+  // Sync voice toggle into both Mock and Live TtsQueues.
   useEffect(() => {
     ttsQueueRef.current?.setVoiceEnabled(voiceEnabled)
+    liveTtsQueueRef.current?.setVoiceEnabled(voiceEnabled)
   }, [voiceEnabled])
 
   // Sync Mock script playlist into TtsQueue and reset player on script change.
@@ -215,19 +325,46 @@ export function CourseStageView({
   const effectiveSource = resolveEffectiveStageSource(projection, liveUi.sourcePreference)
   const isLive = effectiveSource === 'live' && projection !== null && projection !== undefined
 
-  // Track previous projection for +1 revision incremental CodeMirror diffing.
-  const projectedView = useMemo(() => {
+  // Feed incoming live Host projections into the ordered per-beat visual buffer (Decision 5-A).
+  useEffect(() => {
+    const controller = liveBufferRef.current
+    if (controller === null) return
+    if (!isLive) {
+      controller.suspend()
+      return
+    }
+    controller.ingestProjection(projection)
+  }, [isLive, projection, ttsBackend, ttsPlayer])
+
+  const effectiveLiveProjection: CourseState | null = useMemo(() => {
     if (!isLive || projection === null || projection === undefined) return null
-    return projectCourseStateToStage(projection, liveUi, prevProjectionRef.current)
-  }, [isLive, projection, liveUi])
+    if (liveBufferSnapshot.effectiveProjection !== null) {
+      return liveBufferSnapshot.effectiveProjection
+    }
+    return projection
+  }, [isLive, projection, liveBufferSnapshot.effectiveProjection])
+
+  // Track previous effective projection for +1 revision incremental CodeMirror diffing.
+  const projectedView = useMemo(() => {
+    if (!isLive || effectiveLiveProjection === null) return null
+    return projectCourseStateToStage(effectiveLiveProjection, liveUi, prevProjectionRef.current)
+  }, [isLive, effectiveLiveProjection, liveUi])
 
   useEffect(() => {
-    prevProjectionRef.current = projection
-  }, [projection])
+    prevProjectionRef.current = effectiveLiveProjection
+  }, [effectiveLiveProjection])
 
-  // Clear ephemeral pane/step overrides when backend advances to a new pane or math step.
+  const activeCheckpointId = projectedView?.activeCheckpoint?.checkpointId ?? null
   useEffect(() => {
-    if (!isLive || projection === null || projection === undefined) return
+    setSelectedCheckpointOption(null)
+    setCheckpointDraft('')
+    setCheckpointSubmitting(false)
+    checkpointOpenedAtRef.current = Date.now()
+  }, [activeCheckpointId])
+
+  // Clear ephemeral pane/step overrides when buffered live stage advances to a new pane or math step.
+  useEffect(() => {
+    if (!isLive || effectiveLiveProjection === null) return
     setLiveUi(prev => ({
       ...prev,
       paneOverride: null,
@@ -235,9 +372,9 @@ export function CourseStageView({
     }))
   }, [
     isLive,
-    projection?.activePane,
-    projection?.math.highlightedStepId,
-    projection?.beats.length,
+    effectiveLiveProjection?.activePane,
+    effectiveLiveProjection?.math.highlightedStepId,
+    effectiveLiveProjection?.beats.length,
   ])
 
   // Align Mock playback with TtsQueue (plays beat N, prefetches N+1, advances only after N completes).
@@ -301,6 +438,7 @@ export function CourseStageView({
       // Immediately pause active voice playback AND abort any in-flight N+1 prefetch
       ttsQueueRef.current?.pause({ abortPrefetch: true })
       if (isLive) {
+        liveBufferRef.current?.pauseForQa()
         setLiveUi(prev => ({
           ...prev,
           raisedQuestion: { anchor, beatId: projectedView?.latestBeat?.beatId ?? null, label },
@@ -314,9 +452,13 @@ export function CourseStageView({
           return paused
         })
       }
-      onRaiseHand?.(anchor)
+      const simSnapshot = isLive && projectedView !== null ? projectedView.simParams : undefined
+      void onRaiseHand?.(anchor, {
+        ...(simSnapshot !== undefined && Object.keys(simSnapshot).length > 0 ? { simParamsSnapshot: simSnapshot } : {}),
+        audioOffsetMs: 0,
+      })
     },
-    [isLive, projectedView?.latestBeat?.beatId, startMockQaStream, onRaiseHand],
+    [isLive, projectedView, startMockQaStream, onRaiseHand],
   )
 
   const handleAskStep = useCallback(
@@ -373,16 +515,23 @@ export function CourseStageView({
     [player.activeQa, startMockQaStream],
   )
 
-  const handleBackToClass = useCallback(() => {
-    cancelMockQaStream()
-    if (isLive) {
-      const qaId = projectedView?.qa?.qaSessionId
-      setLiveUi(prev => ({ ...prev, raisedQuestion: null }))
-      if (qaId !== undefined) onResumeFromQa?.(qaId)
-    } else {
-      setPlayer(prev => resumeFromMockQa(prev))
-    }
-  }, [cancelMockQaStream, isLive, projectedView?.qa?.qaSessionId, onResumeFromQa])
+  const handleBackToClass = useCallback(
+    (summaryNote?: string) => {
+      cancelMockQaStream()
+      if (isLive) {
+        const qaId = projectedView?.qa?.qaSessionId
+        setLiveUi(prev => ({ ...prev, raisedQuestion: null }))
+        if (qaId !== undefined) {
+          void onResumeFromQa?.(qaId, summaryNote)
+        } else {
+          liveBufferRef.current?.resumeFromQa()
+        }
+      } else {
+        setPlayer(prev => resumeFromMockQa(prev))
+      }
+    },
+    [cancelMockQaStream, isLive, projectedView?.qa?.qaSessionId, onResumeFromQa],
+  )
 
   const handleSimParamsChange = useCallback(
     (patch: Readonly<Record<string, SimParamValue>>) => {
@@ -476,6 +625,60 @@ export function CourseStageView({
   const sim = isLive && projectedView !== null ? projectedView.sim : player.sim
   const simParams = isLive && projectedView !== null ? projectedView.simParams : player.simParams
 
+  const simSnapshotSummary = useMemo(() => {
+    const entries: string[] = []
+    for (const [key, value] of Object.entries(simParams)) {
+      entries.push(`${key}=${String(value)}`)
+    }
+    for (const [key, value] of Object.entries(liveSimReadouts)) {
+      if (!(key in simParams)) entries.push(`${key}=${String(value)}`)
+    }
+    return entries.join(', ')
+  }, [simParams, liveSimReadouts])
+
+  const activeCheckpoint = isLive ? (projectedView?.activeCheckpoint ?? null) : null
+  const checkpointCanSubmit = activeCheckpoint !== null && onSubmitCheckpoint !== undefined && !checkpointSubmitting && (
+    activeCheckpoint.kind === 'single_choice'
+      ? selectedCheckpointOption !== null
+      : checkpointDraft.trim().length > 0
+  )
+
+  const handleCheckpointSubmit = useCallback(
+    async (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault()
+      if (activeCheckpoint === null || onSubmitCheckpoint === undefined || checkpointSubmitting) return
+      const rawAnswer = activeCheckpoint.kind === 'single_choice'
+        ? (selectedCheckpointOption ?? '')
+        : checkpointDraft.trim()
+      if (rawAnswer.length === 0) return
+      const elapsedMs = Math.max(0, Date.now() - checkpointOpenedAtRef.current)
+      setCheckpointSubmitting(true)
+      try {
+        await onSubmitCheckpoint(activeCheckpoint.checkpointId, rawAnswer, elapsedMs)
+      } finally {
+        setCheckpointSubmitting(false)
+      }
+    },
+    [activeCheckpoint, onSubmitCheckpoint, checkpointSubmitting, selectedCheckpointOption, checkpointDraft],
+  )
+
+  const handleCheckpointSkip = useCallback(async () => {
+    if (activeCheckpoint === null || !activeCheckpoint.allowSkip || onSkipCheckpoint === undefined || checkpointSubmitting) {
+      return
+    }
+    setCheckpointSubmitting(true)
+    try {
+      await onSkipCheckpoint(activeCheckpoint.checkpointId)
+    } finally {
+      setCheckpointSubmitting(false)
+    }
+  }, [activeCheckpoint, onSkipCheckpoint, checkpointSubmitting])
+
+  const handleAttachSimSnapshot = useCallback(() => {
+    if (simSnapshotSummary.length === 0) return
+    setCheckpointDraft(prev => (prev.trim().length > 0 ? `${prev.trim()} (${simSnapshotSummary})` : simSnapshotSummary))
+  }, [simSnapshotSummary])
+
   const captionTitle = isLive && projectedView !== null
     ? (projectedView.latestBeat?.prefetchHint ?? projectedView.latestBeat?.beatId ?? '')
     : (player.currentBeat?.title ?? '')
@@ -528,14 +731,57 @@ export function CourseStageView({
         <div className={css.playerRow}>
           {isLive && projectedView !== null ? (
             <div className={css.playerControls}>
-              <span className={css.progressPill}>
+              <span className={css.progressPill} data-testid="course-live-beat-progress">
                 {projectedView.plannedBeatsCount !== null
                   ? t('stage.liveBeatProgress', {
-                      count: String(projectedView.beats.length),
+                      count: String(
+                        liveBufferSnapshot.totalFrames > 0
+                          ? liveBufferSnapshot.displayIndex + 1
+                          : projectedView.beats.length,
+                      ),
                       total: String(projectedView.plannedBeatsCount),
                     })
-                  : t('stage.liveBeatCount', { count: String(projectedView.beats.length) })}
+                  : t('stage.liveBeatCount', {
+                      count: String(
+                        liveBufferSnapshot.totalFrames > 0
+                          ? liveBufferSnapshot.displayIndex + 1
+                          : projectedView.beats.length,
+                      ),
+                    })}
               </span>
+              {liveBufferSnapshot.totalFrames > 0 && liveBufferSnapshot.pauseReason !== 'qa' && liveBufferSnapshot.pauseReason !== 'qa-pending' && (
+                <button
+                  type="button"
+                  className={css.btn}
+                  data-testid="course-live-pause-toggle"
+                  onClick={() => liveBufferRef.current?.toggleManualPause()}
+                >
+                  {liveBufferSnapshot.paused ? t('stage.play') : t('stage.pause')}
+                </button>
+              )}
+              {liveBufferSnapshot.isBehindLatest && (
+                <>
+                  <span className={css.phaseBadge} data-testid="course-live-buffered-badge">
+                    {t('stage.liveBufferedBehind', { count: String(liveBufferSnapshot.bufferedBehindCount) })}
+                  </span>
+                  <button
+                    type="button"
+                    className={`${css.btn} ${css.btnPrimary}`}
+                    data-testid="course-jump-to-latest"
+                    onClick={() => liveBufferRef.current?.jumpToLatest()}
+                  >
+                    {t('stage.jumpToLatest')}
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                className={voiceEnabled ? `${css.btn} ${css.btnPrimary}` : css.btn}
+                aria-pressed={voiceEnabled}
+                onClick={handleToggleVoice}
+              >
+                {voiceEnabled ? t('stage.voiceOn') : t('stage.voiceOff')}
+              </button>
             </div>
           ) : (
             <div className={css.playerControls}>
@@ -669,32 +915,115 @@ export function CourseStageView({
         </div>
       )}
 
-      {isLive && projectedView?.activeCheckpoint !== null && projectedView?.activeCheckpoint !== undefined && (
-        <section className={css.checkpointCard} aria-label={t('stage.phaseCheckpoint')}>
+      {remoteError !== null && remoteError.length > 0 && (
+        <div className={css.errorBanner} role="alert" data-testid="course-remote-error">
+          <span>{t('stage.remoteActionError', { message: remoteError })}</span>
+          {onDismissRemoteError !== undefined && (
+            <button type="button" className={css.btn} onClick={onDismissRemoteError}>
+              {t('stage.qaDismiss')}
+            </button>
+          )}
+        </div>
+      )}
+
+      {activeCheckpoint !== null && (
+        <section
+          className={css.checkpointCard}
+          aria-label={t('stage.phaseCheckpoint')}
+          data-testid="course-checkpoint-card"
+          data-checkpoint-kind={activeCheckpoint.kind}
+        >
           <div className={css.checkpointHeader}>
             <span>
               {t('stage.checkpointTitle', {
-                kind: t(checkpointKindLocaleKey(projectedView.activeCheckpoint.kind)),
+                kind: t(checkpointKindLocaleKey(activeCheckpoint.kind)),
               })}
             </span>
             <span>
-              {projectedView.activeCheckpoint.allowSkip
+              {activeCheckpoint.allowSkip
                 ? t('stage.checkpointAllowSkip')
                 : t('stage.checkpointNoSkip')}
             </span>
           </div>
-          <p className={css.checkpointQuestion}>{projectedView.activeCheckpoint.question}</p>
-          {projectedView.activeCheckpoint.options !== undefined && projectedView.activeCheckpoint.options.length > 0 && (
-            <ul className={css.checkpointOptions}>
-              {projectedView.activeCheckpoint.options.map(option => (
-                <li key={option.id} className={css.checkpointOption}>
-                  <span className={css.checkpointOptionId}>{option.id}.</span>
-                  <span>{option.label}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className={css.checkpointFooter}>{t('stage.checkpointWaiting')}</div>
+          <p className={css.checkpointQuestion}>{activeCheckpoint.question}</p>
+          <form onSubmit={event => { void handleCheckpointSubmit(event) }}>
+            {activeCheckpoint.kind === 'single_choice' && activeCheckpoint.options !== undefined && activeCheckpoint.options.length > 0 && (
+              <div className={css.checkpointOptions} role="radiogroup" aria-label={t('stage.checkpointAnswerLabel')}>
+                {activeCheckpoint.options.map((option) => {
+                  const selected = selectedCheckpointOption === option.id
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      disabled={checkpointSubmitting || onSubmitCheckpoint === undefined}
+                      className={selected ? `${css.checkpointOption} ${css.checkpointOptionSelected}` : css.checkpointOption}
+                      onClick={() => setSelectedCheckpointOption(option.id)}
+                    >
+                      <span className={css.checkpointOptionId}>{option.id}.</span>
+                      <span>{option.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+
+            {activeCheckpoint.kind === 'predict_sim' && simSnapshotSummary.length > 0 && (
+              <div className={css.checkpointSimBar}>
+                <span>{t('stage.checkpointSimSnapshot', { snapshot: simSnapshotSummary })}</span>
+                <button
+                  type="button"
+                  className={css.btn}
+                  disabled={checkpointSubmitting}
+                  onClick={handleAttachSimSnapshot}
+                >
+                  {t('stage.checkpointAttachSimSnapshot')}
+                </button>
+              </div>
+            )}
+
+            {(activeCheckpoint.kind === 'short_answer' || activeCheckpoint.kind === 'predict_sim') && (
+              <textarea
+                className={css.checkpointInput}
+                rows={2}
+                aria-label={t('stage.checkpointAnswerLabel')}
+                placeholder={activeCheckpoint.kind === 'predict_sim'
+                  ? t('stage.checkpointPredictPlaceholder')
+                  : t('stage.checkpointShortAnswerPlaceholder')}
+                value={checkpointDraft}
+                disabled={checkpointSubmitting || onSubmitCheckpoint === undefined}
+                onChange={event => setCheckpointDraft(event.target.value)}
+              />
+            )}
+
+            <div className={css.checkpointActions}>
+              <span className={css.checkpointFooter}>{t('stage.checkpointWaiting')}</span>
+              {(onSubmitCheckpoint !== undefined || (activeCheckpoint.allowSkip && onSkipCheckpoint !== undefined)) && (
+                <div className={css.checkpointButtons}>
+                  {activeCheckpoint.allowSkip && onSkipCheckpoint !== undefined && (
+                    <button
+                      type="button"
+                      className={css.btn}
+                      disabled={checkpointSubmitting}
+                      onClick={() => { void handleCheckpointSkip() }}
+                    >
+                      {t('stage.checkpointSkip')}
+                    </button>
+                  )}
+                  {onSubmitCheckpoint !== undefined && (
+                    <button
+                      type="submit"
+                      className={`${css.btn} ${css.btnPrimary}`}
+                      disabled={!checkpointCanSubmit}
+                    >
+                      {checkpointSubmitting ? t('stage.checkpointSubmitting') : t('stage.checkpointSubmit')}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </form>
         </section>
       )}
 
@@ -707,6 +1036,7 @@ export function CourseStageView({
           answerStatus={projectedView.qa.answerStatus}
           answerText={projectedView.qa.answerText}
           resumeBeatLabel={projectedView.qa.resumeCursor.beatId ?? t('stage.phaseTeaching')}
+          liveSession={liveQaHost}
           onBackToClass={handleBackToClass}
           t={t}
         />
@@ -782,6 +1112,7 @@ export function CourseStageView({
             params={simParams}
             onParamsChange={handleSimParamsChange}
             onAskSim={handleAskSim}
+            onReadoutsChange={setLiveSimReadouts}
             t={t}
           />
         )}
@@ -793,12 +1124,127 @@ export function CourseStageView({
 /**
  * Right-Sidebar tab body registered under `sidebar.right.pane.tab` with key
  * `@deepseek-ai/dsh-course`. Subscribes to the Session's `'course'` projection
- * via `useProjection('course')` and falls back to the local Mock Beat Player
- * whenever no backend course is active.
- * @param props - composed slot runtime, Session projection hook, and locale props.
+ * via `useProjection('course')`, wires live `course` Remote actions and the
+ * embedded native Q&A child-session host when mounted inside DSH, and falls
+ * back to the local Mock Beat Player whenever no backend course is active.
+ * @param props - composed slot runtime, Session projection hook, injected remote actions, and locale props.
  * @returns three-in-one course stage tab body.
  */
-export function CourseStageTab({ useProjection, t }: CourseStageTabProps): ReactNode {
+export function CourseStageTab({
+  useProjection,
+  SessionProvider,
+  renderSlot,
+  courseActions,
+  retainQaSession,
+  t,
+}: CourseStageTabProps): ReactNode {
   const projection = useProjection('course')
-  return <CourseStageView projection={projection} t={t} />
+  const [remoteError, setRemoteError] = useState<string | null>(null)
+  const raiseHandAbortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => () => {
+    raiseHandAbortRef.current?.abort()
+    raiseHandAbortRef.current = null
+  }, [])
+
+  const handleRaiseHand = useCallback(
+    async (
+      anchor: QaAnchor,
+      detail?: {
+        readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>
+        readonly audioOffsetMs: number
+      },
+    ) => {
+      if (courseActions === undefined) return
+      setRemoteError(null)
+      raiseHandAbortRef.current?.abort()
+      const controller = new AbortController()
+      raiseHandAbortRef.current = controller
+      try {
+        const result = await courseActions.raiseHand(
+          {
+            anchor: toRemoteQaAnchor(anchor),
+            ...(detail?.simParamsSnapshot === undefined ? {} : { simParamsSnapshot: detail.simParamsSnapshot }),
+            audioOffsetMs: detail?.audioOffsetMs ?? 0,
+          },
+          controller.signal,
+        )
+        if (!controller.signal.aborted && !result.ok) {
+          setRemoteError(result.error.message)
+        }
+      } catch (error: unknown) {
+        if (!controller.signal.aborted) {
+          setRemoteError(error instanceof Error ? error.message : String(error))
+        }
+      }
+    },
+    [courseActions],
+  )
+
+  const handleResumeFromQa = useCallback(
+    async (qaSessionId: string, summaryNote?: string) => {
+      if (courseActions === undefined) return
+      setRemoteError(null)
+      try {
+        const result = await courseActions.resumeFromQa(qaSessionId as SessionId, summaryNote)
+        if (!result.ok) setRemoteError(result.error.message)
+      } catch (error: unknown) {
+        setRemoteError(error instanceof Error ? error.message : String(error))
+      }
+    },
+    [courseActions],
+  )
+
+  const handleSubmitCheckpoint = useCallback(
+    async (checkpointId: string, answer: string, elapsedMs: number) => {
+      if (courseActions === undefined) return
+      setRemoteError(null)
+      try {
+        const result = await courseActions.submitCheckpoint(checkpointId, answer, elapsedMs)
+        if (!result.ok) setRemoteError(result.error.message)
+      } catch (error: unknown) {
+        setRemoteError(error instanceof Error ? error.message : String(error))
+      }
+    },
+    [courseActions],
+  )
+
+  const handleSkipCheckpoint = useCallback(
+    async (checkpointId: string) => {
+      if (courseActions === undefined) return
+      setRemoteError(null)
+      try {
+        const result = await courseActions.skipCheckpoint(checkpointId)
+        if (!result.ok) setRemoteError(result.error.message)
+      } catch (error: unknown) {
+        setRemoteError(error instanceof Error ? error.message : String(error))
+      }
+    },
+    [courseActions],
+  )
+
+  const liveQaHost = useMemo<LiveQaHost | undefined>(() => {
+    if (retainQaSession === undefined || SessionProvider === undefined || renderSlot === undefined) {
+      return undefined
+    }
+    return {
+      retainSession: retainQaSession,
+      SessionProvider,
+      renderConversation: () => renderSlot(COURSE_QA_CONVERSATION_SLOT, {}),
+    }
+  }, [retainQaSession, SessionProvider, renderSlot])
+
+  return (
+    <CourseStageView
+      projection={projection}
+      onRaiseHand={courseActions === undefined ? undefined : handleRaiseHand}
+      onResumeFromQa={courseActions === undefined ? undefined : handleResumeFromQa}
+      onSubmitCheckpoint={courseActions === undefined ? undefined : handleSubmitCheckpoint}
+      onSkipCheckpoint={courseActions === undefined ? undefined : handleSkipCheckpoint}
+      liveQaHost={liveQaHost}
+      remoteError={remoteError}
+      onDismissRemoteError={() => setRemoteError(null)}
+      t={t}
+    />
+  )
 }

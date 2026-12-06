@@ -23,6 +23,7 @@ import {
 } from './state-machine.ts'
 import { CourseError } from './errors.ts'
 import { forkCourseQaSession, serializeHostQaContext } from './qa-fork.ts'
+import { CourseRemoteController } from './remote.ts'
 import { registerCourseTools } from './tools.ts'
 import { createHostTextToSpeechBackend } from './tts-host.ts'
 import type { TtsBackend, TtsPreparedAudio, TtsSynthesizeRequest } from './tts-types.ts'
@@ -103,6 +104,7 @@ export type {
   ForkCourseQaOptions,
   ForkCourseQaResult,
 } from './qa-fork.ts'
+export { CourseRemoteController, pcmFrames } from './remote.ts'
 export {
   createEdgeTtsSynthesisProviderStub,
   createHostTextToSpeechBackend,
@@ -239,6 +241,7 @@ export class CourseService extends Service {
     this.projectionHandle = await this.ctx.sessionProjections.register(createCourseProjection())
     this.ctx.fiber.assertActive()
     registerCourseTools(this.ctx, this)
+    new CourseRemoteController(this.ctx)
   }
 
   /**

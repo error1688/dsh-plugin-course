@@ -1,8 +1,8 @@
 diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
-index 2e32b012..fc4b0704 100644
+index 2e32b012..5114e0ef 100644
 --- a/pnpm-lock.yaml
 +++ b/pnpm-lock.yaml
-@@ -11943,6 +11943,146 @@ importers:
+@@ -11943,6 +11943,167 @@ importers:
          specifier: ^4.3.2
          version: 4.3.2
  
@@ -11,6 +11,9 @@ index 2e32b012..fc4b0704 100644
 +      '@deepseek-ai/dsh-brand':
 +        specifier: workspace:*
 +        version: link:../../util/brand
++      '@deepseek-ai/dsh-typert-protocol':
++        specifier: workspace:*
++        version: link:../../typert/protocol
 +      '@deepseek-ai/schemastery':
 +        specifier: link:../../../vendor/schemastery
 +        version: link:../../../vendor/schemastery
@@ -45,12 +48,27 @@ index 2e32b012..fc4b0704 100644
 +      '@deepseek-ai/dsh-agent':
 +        specifier: workspace:*
 +        version: link:../../core/agent
++      '@deepseek-ai/dsh-api-remotes':
++        specifier: workspace:*
++        version: link:../../api/remotes
++      '@deepseek-ai/dsh-api-session-controller':
++        specifier: workspace:*
++        version: link:../../api/session-controller
 +      '@deepseek-ai/dsh-client-locale':
 +        specifier: workspace:*
 +        version: link:../../client/locale
++      '@deepseek-ai/dsh-client-resources':
++        specifier: workspace:*
++        version: link:../../client/resources
 +      '@deepseek-ai/dsh-client-store':
 +        specifier: workspace:*
 +        version: link:../../client/store
++      '@deepseek-ai/dsh-client-ui-commands':
++        specifier: workspace:*
++        version: link:../../client/ui-commands
++      '@deepseek-ai/dsh-client-ui-conversation':
++        specifier: workspace:*
++        version: link:../../client/ui-conversation
 +      '@deepseek-ai/dsh-client-ui-primitives':
 +        specifier: workspace:*
 +        version: link:../../client/ui-primitives
@@ -102,6 +120,9 @@ index 2e32b012..fc4b0704 100644
 +      '@lezer/highlight':
 +        specifier: ^1.2.1
 +        version: 1.2.5
++      '@testing-library/react':
++        specifier: ^16.3.3
++        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
 +      '@types/node':
 +        specifier: ^22.20.1
 +        version: 22.20.1
@@ -149,7 +170,7 @@ index 2e32b012..fc4b0704 100644
    packages/experimental/cua:
      dependencies:
        '@deepseek-ai/dsh-atomic-write':
-@@ -25026,6 +25166,30 @@ packages:
+@@ -25026,6 +25187,30 @@ packages:
      resolution: {integrity: sha512-tEj8X2No2A1c9NDnZECxiiJ8TP3vmFlN9tLlLeSaMqVW4tUmVG2R4qpv/eP4zymWxnymYLkLcIYVV0VcWj3RCQ==}
      engines: {node: '>= 20.12.0'}
  
@@ -180,7 +201,7 @@ index 2e32b012..fc4b0704 100644
    '@csstools/color-helpers@6.1.0':
      resolution: {integrity: sha512-064IFJdjTfUqnjpCVpMOdbr8FLQBhinbZj6yRv2An2E41O/pLEXqfFRWqGq/SxlE5PEUYTlvWsG2r8MswAVvkg==}
      engines: {node: '>=20.19.0'}
-@@ -26325,6 +26489,21 @@ packages:
+@@ -26325,6 +26510,21 @@ packages:
        typescript:
          optional: true
  
@@ -202,7 +223,7 @@ index 2e32b012..fc4b0704 100644
    '@malept/cross-spawn-promise@2.0.0':
      resolution: {integrity: sha512-1DpKU0Z5ThltBwjNySMC14g0CkbyhCaz9FkhxqNsZI6uAPJXFS8cMXlBKo26FJ8ZuW6S9GCMcR9IO5k2X5/9Fg==}
      engines: {node: '>= 12.13.0'}
-@@ -26333,6 +26512,9 @@ packages:
+@@ -26333,6 +26533,9 @@ packages:
      resolution: {integrity: sha512-9QOtNffcOF/c1seMCDnjckb3R9WHcG34tky+FHpNKKCW0wc/scYLwMtO+ptyGUfMW0/b/n4qRiALlaFHc9Oj7Q==}
      engines: {node: '>= 10.0.0'}
  
@@ -212,7 +233,7 @@ index 2e32b012..fc4b0704 100644
    '@mermaid-js/mermaid-mindmap@9.3.0':
      resolution: {integrity: sha512-IhtYSVBBRYviH1Ehu8gk69pMDF8DSRqXBRDMWrEfHoaMruHeaP2DXA3PBnuwsMaCdPQhlUUcy/7DBLAEIXvCAw==}
  
-@@ -26372,10 +26554,12 @@ packages:
+@@ -26372,10 +26575,12 @@ packages:
  
    '@modelcontextprotocol/server-everything@2026.8.31':
      resolution: {integrity: sha512-5U3OZh8Xq0Li4nA26l6uNvV9/1suMDuWSn+NjLZIhzinhMY6N3A4DCrxVecBGPf2PsNFKTEv5krxGPRwzxc7jQ==}
@@ -225,7 +246,7 @@ index 2e32b012..fc4b0704 100644
      hasBin: true
  
    '@modelcontextprotocol/server@2.2.0':
-@@ -28856,6 +29040,9 @@ packages:
+@@ -28856,6 +29061,9 @@ packages:
      resolution: {integrity: sha512-NT7w2JVU7DFroFdYkeq8cywxrgjPHWkdX1wjpRQXPX5Asews3tA+Ght6lddQO5Mkumffp3X7GEqku3epj2toIw==}
      engines: {node: '>= 10'}
  
@@ -235,7 +256,7 @@ index 2e32b012..fc4b0704 100644
    cross-dirname@0.1.0:
      resolution: {integrity: sha512-+R08/oI0nl3vfPcqftZRpytksBXDzOUveBq/NBVx0sUp1axwzPQrKinNx5yd5sxPu8j1wIy8AfnVQ+5eFdha6Q==}
  
-@@ -31845,6 +32032,9 @@ packages:
+@@ -31845,6 +32053,9 @@ packages:
      resolution: {integrity: sha512-iAqrCpp7UXD2FZiHWhLXqdJ6CmNeVzRkkHAyyhhKMVtbVm2KtPX3D/bJNonvtcyLTHS4rwqP2pz9fsjK1K4z0Q==}
      engines: {node: '>=18'}
  
@@ -245,7 +266,7 @@ index 2e32b012..fc4b0704 100644
    stylis@4.4.0:
      resolution: {integrity: sha512-5Z9ZpRzfuH6l/UAvCPAPUo3665Nk2wLaZU3x+TLHKVzIz33+sbJqbtrYoC3KD4/uVOr2Zp+L0LySezP9OHV9yA==}
  
-@@ -32453,6 +32643,9 @@ packages:
+@@ -32453,6 +32664,9 @@ packages:
        typescript:
          optional: true
  
@@ -255,7 +276,7 @@ index 2e32b012..fc4b0704 100644
    w3c-xmlserializer@5.0.0:
      resolution: {integrity: sha512-o8qghlI8NZHU1lLPrpi2+Uq7abh4GGPpYANlalzWxyWteJOCsr/P+oPBA49TOLu5FTZO4d3F9MnWJfiMo4BkmA==}
      engines: {node: '>=18'}
-@@ -33217,6 +33410,60 @@ snapshots:
+@@ -33217,6 +33431,60 @@ snapshots:
        fast-wrap-ansi: 0.2.2
        sisteransi: 2.0.0
  
@@ -316,7 +337,7 @@ index 2e32b012..fc4b0704 100644
    '@csstools/color-helpers@6.1.0': {}
  
    '@csstools/css-calc@3.2.1(@csstools/css-parser-algorithms@4.0.0(@csstools/css-tokenizer@4.0.0))(@csstools/css-tokenizer@4.0.0)':
-@@ -34294,6 +34541,28 @@ snapshots:
+@@ -34294,6 +34562,28 @@ snapshots:
      optionalDependencies:
        typescript: 6.0.3
  
@@ -345,7 +366,7 @@ index 2e32b012..fc4b0704 100644
    '@malept/cross-spawn-promise@2.0.0':
      dependencies:
        cross-spawn: 7.0.6
-@@ -34307,6 +34576,8 @@ snapshots:
+@@ -34307,6 +34597,8 @@ snapshots:
      transitivePeerDependencies:
        - supports-color
  
@@ -354,7 +375,7 @@ index 2e32b012..fc4b0704 100644
    '@mermaid-js/mermaid-mindmap@9.3.0':
      dependencies:
        '@braintree/sanitize-url': 6.0.4
-@@ -35226,7 +35497,7 @@ snapshots:
+@@ -35226,7 +35518,7 @@ snapshots:
    '@types/body-parser@1.19.6':
      dependencies:
        '@types/connect': 3.4.38
@@ -363,7 +384,7 @@ index 2e32b012..fc4b0704 100644
  
    '@types/cacheable-request@6.0.3':
      dependencies:
-@@ -35243,11 +35514,11 @@ snapshots:
+@@ -35243,11 +35535,11 @@ snapshots:
    '@types/compression@1.8.1':
      dependencies:
        '@types/express': 5.0.6
@@ -377,7 +398,7 @@ index 2e32b012..fc4b0704 100644
  
    '@types/d3-array@3.2.2': {}
  
-@@ -35380,7 +35651,7 @@ snapshots:
+@@ -35380,7 +35672,7 @@ snapshots:
  
    '@types/express-serve-static-core@5.1.3':
      dependencies:
@@ -386,7 +407,7 @@ index 2e32b012..fc4b0704 100644
        '@types/qs': 6.15.1
        '@types/range-parser': 1.2.7
        '@types/send': 1.2.1
-@@ -35447,7 +35718,7 @@ snapshots:
+@@ -35447,7 +35739,7 @@ snapshots:
  
    '@types/node-fetch@2.6.13':
      dependencies:
@@ -395,7 +416,7 @@ index 2e32b012..fc4b0704 100644
        form-data: 4.0.6
  
    '@types/node@14.18.63': {}
-@@ -35474,7 +35745,7 @@ snapshots:
+@@ -35474,7 +35766,7 @@ snapshots:
  
    '@types/papaparse@5.5.2':
      dependencies:
@@ -404,7 +425,7 @@ index 2e32b012..fc4b0704 100644
  
    '@types/picomatch@3.0.2': {}
  
-@@ -35503,7 +35774,7 @@ snapshots:
+@@ -35503,7 +35795,7 @@ snapshots:
  
    '@types/readable-stream@4.0.24':
      dependencies:
@@ -413,7 +434,7 @@ index 2e32b012..fc4b0704 100644
  
    '@types/regenerator-runtime@0.13.8': {}
  
-@@ -35517,12 +35788,12 @@ snapshots:
+@@ -35517,12 +35809,12 @@ snapshots:
  
    '@types/send@1.2.1':
      dependencies:
@@ -428,7 +449,7 @@ index 2e32b012..fc4b0704 100644
  
    '@types/spdx-expression-parse@4.0.0': {}
  
-@@ -35542,7 +35813,7 @@ snapshots:
+@@ -35542,7 +35834,7 @@ snapshots:
  
    '@types/ws@8.18.1':
      dependencies:
@@ -437,7 +458,7 @@ index 2e32b012..fc4b0704 100644
  
    '@types/yauzl@2.10.3':
      dependencies:
-@@ -36582,6 +36853,8 @@ snapshots:
+@@ -36582,6 +36874,8 @@ snapshots:
        crc-32: 1.2.2
        readable-stream: 3.6.2
  
@@ -446,7 +467,7 @@ index 2e32b012..fc4b0704 100644
    cross-dirname@0.1.0:
      optional: true
  
-@@ -39442,7 +39715,7 @@ snapshots:
+@@ -39442,7 +39736,7 @@ snapshots:
        '@protobufjs/path': 1.1.2
        '@protobufjs/pool': 1.1.0
        '@protobufjs/utf8': 1.1.1
@@ -455,7 +476,7 @@ index 2e32b012..fc4b0704 100644
        long: 5.3.2
  
    protobufjs@8.8.1:
-@@ -40103,6 +40376,8 @@ snapshots:
+@@ -40103,6 +40397,8 @@ snapshots:
      dependencies:
        '@tokenizer/token': 0.3.0
  
@@ -464,7 +485,7 @@ index 2e32b012..fc4b0704 100644
    stylis@4.4.0: {}
  
    sumchecker@3.0.1(supports-color@9.4.0):
-@@ -40744,6 +41019,8 @@ snapshots:
+@@ -40744,6 +41040,8 @@ snapshots:
      optionalDependencies:
        typescript: 6.0.3
  

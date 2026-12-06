@@ -9,6 +9,7 @@ import type {
   ActiveCheckpoint,
   BeatEntry,
   CodeFileState,
+  CourseBeatFrame,
   CourseConfig,
   CourseEvent,
   CoursePhase,
@@ -99,6 +100,7 @@ export function createInitialCourseState(lastSummary: string | null = null): Cou
     code: { activeFilePath: null, files: {} },
     sim: null,
     beats: [],
+    beatFrames: [],
     activeCheckpoint: null,
     settledCheckpoints: [],
     activeQa: null,
@@ -410,10 +412,35 @@ export function transitionCourseState(
         ...(event.prefetchHint === undefined ? {} : { prefetchHint: event.prefetchHint }),
       }
       const activePane = event.syncTarget?.pane ?? state.activePane
+      const codeFileRevisions: Record<string, number> = {}
+      for (const [path, file] of Object.entries(state.code.files)) {
+        codeFileRevisions[path] = file.revision
+      }
+      const activeCodeFile = state.code.activeFilePath === null
+        ? undefined
+        : state.code.files[state.code.activeFilePath]
+      const nextFrame: CourseBeatFrame = {
+        beatSeq: nextBeat.beatSeq,
+        beatId: nextBeat.beatId,
+        spokenScript: nextBeat.spokenScript,
+        speechRate: nextBeat.speechRate,
+        pauseAfterMs: nextBeat.pauseAfterMs,
+        activePane,
+        mathStepIds: state.math.steps.map(step => step.stepId),
+        highlightedMathStepId: normalizedSyncTarget?.mathStepId ?? state.math.highlightedStepId,
+        codeActiveFilePath: state.code.activeFilePath,
+        codeFileRevisions,
+        codeHighlightLines: normalizedSyncTarget?.codeLines ?? activeCodeFile?.highlightLines ?? [],
+        simId: state.sim?.simId ?? null,
+        simMountRevision: state.sim?.mountRevision ?? null,
+        simParams: state.sim === null ? {} : { ...state.sim.params },
+        ...(normalizedSyncTarget === undefined ? {} : { syncTarget: normalizedSyncTarget }),
+      }
       const next: CourseState = {
         ...state,
         activePane,
         beats: [...state.beats, nextBeat],
+        beatFrames: [...state.beatFrames, nextFrame],
       }
       return { state: next, previousPhase, nextPhase: next.phase, eventType: event.type }
     }

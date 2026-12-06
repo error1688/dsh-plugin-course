@@ -178,6 +178,35 @@ export class TtsQueue {
     this.beats = [...beats]
   }
 
+  /**
+   * Synchronize a growing live beat list without interrupting active playback when
+   * existing beats are an exact prefix of `beats`. Arms `N+1` prefetch immediately
+   * if playback is active and a new successor beat just arrived. Falls back to
+   * {@link setBeats} if the prefix diverged or shrank.
+   * @param beats - latest ordered beat list from the live projection.
+   */
+  syncBeats(beats: readonly TtsQueueBeat[]): void {
+    if (this.disposed) return
+    const same =
+      this.beats.length === beats.length &&
+      this.beats.every((b, idx) => b.beatId === beats[idx]?.beatId && b.spokenScript === beats[idx]?.spokenScript)
+    if (same) return
+    const isAppend =
+      beats.length > this.beats.length &&
+      this.beats.every((b, idx) => b.beatId === beats[idx]?.beatId && b.spokenScript === beats[idx]?.spokenScript)
+    if (!isAppend) {
+      this.stop()
+      this.beats = [...beats]
+      return
+    }
+    this.beats = [...beats]
+    if (this.status === 'playing' && this.currentIndex >= 0 && this.currentIndex + 1 < this.beats.length) {
+      if (!this.prefetches.has(this.currentIndex + 1)) {
+        this.ensurePrefetch(this.currentIndex + 1)
+      }
+    }
+  }
+
   /** Toggle audible voice vs silent word-count timer; drops prefetches synthesized under the opposite mode. */
   setVoiceEnabled(enabled: boolean): void {
     if (this.disposed || this.voiceEnabled === enabled) return

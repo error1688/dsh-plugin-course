@@ -5,6 +5,8 @@
 
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionProjectionSummaryExcluded } from '@deepseek-ai/dsh-session-projection/types'
+import type { SynthesisFailureCode } from '@deepseek-ai/dsh-text-to-speech/types'
+import type {} from '@deepseek-ai/dsh-typert-protocol'
 
 /** Explicit lifecycle phases of a course session. */
 export type CoursePhase = 'IDLE' | 'PLANNING' | 'TEACHING' | 'PAUSED_QA' | 'CHECKPOINT'
@@ -164,6 +166,29 @@ export interface BeatEntry {
   readonly prefetchHint?: string | undefined
 }
 
+/**
+ * Ordered visual + audio frame recorded when a `SPEAK_BEAT` commits so the Client
+ * can buffer and advance visual stage state in lockstep with `TtsQueue` when one
+ * model turn emits multiple beats.
+ */
+export interface CourseBeatFrame {
+  readonly beatSeq: number
+  readonly beatId: string
+  readonly spokenScript: string
+  readonly speechRate: number
+  readonly pauseAfterMs: number
+  readonly activePane: CoursePane
+  readonly mathStepIds: readonly string[]
+  readonly highlightedMathStepId: string | null
+  readonly codeActiveFilePath: string | null
+  readonly codeFileRevisions: Readonly<Record<string, number>>
+  readonly codeHighlightLines: readonly number[]
+  readonly simId: string | null
+  readonly simMountRevision: number | null
+  readonly simParams: Readonly<Record<string, SimParamValue>>
+  readonly syncTarget?: BeatSyncTarget | undefined
+}
+
 /** Checkpoint question kinds supported by `checkpoint_prompt`. */
 export type CheckpointKind = 'single_choice' | 'short_answer' | 'predict_sim'
 
@@ -247,6 +272,7 @@ export interface CourseState {
   readonly code: CodeStageState
   readonly sim: SimStageState | null
   readonly beats: readonly BeatEntry[]
+  readonly beatFrames: readonly CourseBeatFrame[]
   readonly activeCheckpoint: ActiveCheckpoint | null
   readonly settledCheckpoints: readonly SettledCheckpoint[]
   readonly activeQa: ActiveQaState | null
@@ -401,6 +427,121 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionMap {
     /** Projected course stage and state machine view for the active Session. */
     course: SessionProjectionSummaryExcluded<CourseState> | null
+  }
+}
+
+/** Pure JSON-safe stage anchor sent over `course.raiseHand`. */
+export interface CourseRemoteQaAnchor {
+  readonly pane: CoursePane
+  readonly refId?: string
+  readonly excerpt?: string
+  readonly lines?: readonly number[]
+}
+
+/** Wire request for `course.startCourse`. */
+export interface CourseStartRequest {
+  readonly sessionId: SessionId
+  readonly topic: string
+  readonly outlineGoal?: string
+  readonly targetLevel?: string
+}
+
+/** Wire request for `course.abortCourse`. */
+export interface CourseAbortRequest {
+  readonly sessionId: SessionId
+  readonly reason: string
+}
+
+/** Wire request for `course.submitCheckpoint`. */
+export interface CourseSubmitCheckpointRequest {
+  readonly sessionId: SessionId
+  readonly checkpointId: string
+  readonly answer: string
+  readonly elapsedMs: number
+}
+
+/** Wire request for `course.skipCheckpoint`. */
+export interface CourseSkipCheckpointRequest {
+  readonly sessionId: SessionId
+  readonly checkpointId: string
+  readonly reason?: string
+}
+
+/** Wire request for `course.raiseHand`. */
+export interface CourseRaiseHandRequest {
+  readonly sessionId: SessionId
+  readonly anchor: CourseRemoteQaAnchor
+  readonly question?: string
+  readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>
+  readonly audioOffsetMs: number
+}
+
+/** Wire response for `course.raiseHand`. */
+export interface CourseRaiseHandValue {
+  readonly qaSessionId: SessionId
+  readonly phase: CoursePhase
+  readonly serializedContext: string
+}
+
+/** Wire request for `course.resumeFromQa`. */
+export interface CourseResumeFromQaRequest {
+  readonly sessionId: SessionId
+  readonly qaSessionId: SessionId
+  readonly summaryNote?: string
+}
+
+/** Compact JSON-safe summary returned by course Remote transition methods. */
+export interface CourseRemoteTransitionValue {
+  readonly previousPhase: CoursePhase
+  readonly nextPhase: CoursePhase
+  readonly eventType: CourseEvent['type']
+}
+
+/** Voices and audio facts reported by Host `ctx.textToSpeech` to the Course Client. */
+export interface CourseTtsSynthesisFacts {
+  readonly voices: readonly string[]
+  readonly voice: string
+  readonly sampleRate: number
+}
+
+/**
+ * Host speech synthesis availability for interactive courses.
+ * `sign-in-required` indicates neither a DeepSeek account sign-in nor API key is ready;
+ * `unavailable` indicates no speech synthesis service or configured provider is mounted.
+ */
+export interface CourseTtsStatus {
+  readonly state: 'ready' | 'sign-in-required' | 'unavailable'
+  readonly synthesis?: CourseTtsSynthesisFacts
+}
+
+/** Wire request for `course.synthesizeBeat` (streamed 16-bit mono PCM). */
+export interface CourseSynthesizeBeatRequest {
+  readonly sessionId: SessionId
+  readonly beatId: string
+  readonly voice?: string
+  readonly speechRate?: number
+}
+
+/** One whole-sample 16-bit little-endian mono PCM frame streamed by `course.synthesizeBeat`. */
+export interface CourseBeatAudioFrame {
+  /** Base64-encoded 16-bit signed little-endian mono PCM samples. */
+  readonly pcm: string
+  /** Samples per second of the encoded PCM frame. */
+  readonly sampleRate: number
+}
+
+declare module '@deepseek-ai/dsh-typert-protocol' {
+  interface RemoteErrorDetailsMap {
+    /** The requested course transition or action is not allowed in the Session's current course phase. */
+    'course/invalid-transition': { readonly code: string; readonly reason: string }
+    /** The requested beat identity does not exist in the Session's committed course beats. */
+    'course/beat-not-found': { readonly beatId: string; readonly reason: string }
+    /** A course Remote argument or spoken script failed domain validation. */
+    'course/invalid-argument': { readonly code: string; readonly reason: string }
+    /** Forking or starting the isolated Q&A child Session failed. */
+    'course/fork-failed': { readonly reason: string }
+    /** Speech synthesis failed or no synthesis provider is available on the Host. */
+    'course/synthesis-failed': { readonly reason: string; readonly code?: SynthesisFailureCode }
   }
 }
 

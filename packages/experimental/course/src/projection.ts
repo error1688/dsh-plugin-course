@@ -126,6 +126,24 @@ const beatEntrySchema = z.object({
   prefetchHint: z.string().optional(),
 }).strict()
 
+const courseBeatFrameSchema = z.object({
+  beatSeq: z.number().int().positive(),
+  beatId: z.string(),
+  spokenScript: z.string(),
+  speechRate: z.number(),
+  pauseAfterMs: z.number().int().nonnegative(),
+  activePane: coursePaneSchema,
+  mathStepIds: z.array(z.string()),
+  highlightedMathStepId: z.string().nullable(),
+  codeActiveFilePath: z.string().nullable(),
+  codeFileRevisions: z.record(z.string(), z.number().int().nonnegative()),
+  codeHighlightLines: z.array(z.number().int().positive()),
+  simId: z.string().nullable(),
+  simMountRevision: z.number().int().positive().nullable(),
+  simParams: z.record(z.string(), simParamValueSchema),
+  syncTarget: beatSyncTargetSchema.optional(),
+}).strict()
+
 const checkpointOptionSchema = z.object({
   id: z.string(),
   label: z.string(),
@@ -198,6 +216,7 @@ export const courseStateSchema: z.ZodType<CourseState> = z.object({
   code: codeStageStateSchema,
   sim: simStageStateSchema.nullable(),
   beats: z.array(beatEntrySchema),
+  beatFrames: z.array(courseBeatFrameSchema).default([]),
   activeCheckpoint: activeCheckpointSchema.nullable(),
   settledCheckpoints: z.array(settledCheckpointSchema),
   activeQa: activeQaStateSchema.nullable(),

@@ -6,13 +6,29 @@
  */
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import remote from '@deepseek-ai/dsh-course/remote'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
-import { COURSE_STAGE_ID, courseStageTabDefinition } from './course-tab-definition.ts'
-import { de, en, es, fr, ja, NS, pt, ru, zh, type CourseLocaleKey } from './locales.ts'
-import { CourseStageTab } from './stage/CourseStage.tsx'
+import type { CourseLocaleKey } from './locales.ts'
+import { mountCourse } from './mount.ts'
+export { inject, isCourseAutoOpenPhase, mountCourse, observeCourseAutoOpen } from './mount.ts'
+export {
+  COURSE_QA_CONVERSATION_SLOT,
+  extractAssistantMessageText,
+  extractQaSummaryCandidate,
+  hasQaTurnEnded,
+  QA_SUMMARY_MAX_CHARS,
+  retainCourseQaSession,
+  waitForSessionListed,
+} from './qa-live-session.ts'
+export type {
+  CourseStageRemoteActions,
+  CourseStageTabInjected,
+  LiveQaHost,
+} from './qa-live-session.ts'
+export { CourseQaConversation, CourseStageTabTitle } from './stage/CourseSlotViews.tsx'
 
 export {
   COURSE_STAGE_DEMO_ADDRESS,
@@ -69,6 +85,27 @@ export type {
   SerializedQaContext,
 } from '../qa-context.ts'
 export { MOCK_PENDULUM_COURSE_SCRIPT, PENDULUM_SIM_HTML_BUNDLE } from './mock-course.ts'
+export {
+  advanceLiveBeatBufferTo,
+  beatFramesToTtsBeats,
+  codeSnapshotKey,
+  createLiveBeatBufferState,
+  jumpLiveBeatBufferToLatest,
+  LiveBeatBufferController,
+  markLiveBeatBufferTailIdle,
+  pauseLiveBeatBuffer,
+  reconcileLiveBeatBuffer,
+  resumeLiveBeatBuffer,
+  simSnapshotKey,
+  sliceProjectionToBeatFrame,
+} from './live-beat-buffer.ts'
+export type {
+  LiveBeatBufferSnapshot,
+  LiveBeatBufferState,
+  LiveBeatPauseReason,
+  LiveVisualSnapshotCache,
+  ReconcileLiveBeatBufferResult,
+} from './live-beat-buffer.ts'
 export {
   computeIncrementalCodePatchFromProjections,
   computeMinimalTextChange,
@@ -152,23 +189,13 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   }
 }
 
-/** Required client services for locale, right-Sidebar tab registry, and slot mounting. */
-export const inject = ['slots', 'locale', 'sidebarRightTabs']
-
 /**
- * Client plugin body: register dictionaries, the `course-stage` right-Sidebar tab
- * type (`keepMounted: true`), and its `sidebar.right.pane.tab` body component.
+ * Client plugin body: mount the generated `course` Remote and register the
+ * dictionaries, `/course` command, right-Sidebar tab type/body/title, embedded
+ * Q&A conversation slot, hot-enable projection refresh, and auto-open observer.
  * @param ctx - client root Cordis context.
+ * @returns disposer withdrawing the UI and then the Remote.
  */
-export function apply(ctx: ClientContext): void {
-  ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'dsh-course: dictionaries')
-  const t = ctx.locale.bind(NS)
-  ctx.effect(() => ctx.sidebarRightTabs.register(courseStageTabDefinition(t)), 'dsh-course: sidebar-right tab type')
-  ctx.effect(
-    () => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register(
-      { name: 'sidebar.right.pane.tab', key: COURSE_STAGE_ID, locale: NS },
-      CourseStageTab,
-    )),
-    'dsh-course: sidebar-right tab body',
-  )
+export async function apply(ctx: ClientContext): Promise<() => Promise<void>> {
+  return await mountCourse(ctx, remote)
 }

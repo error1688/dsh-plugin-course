@@ -23,6 +23,7 @@ function makeIdleState(): CourseState {
     code: { activeFilePath: null, files: {} },
     sim: null,
     beats: [],
+    beatFrames: [],
     activeCheckpoint: null,
     settledCheckpoints: [],
     activeQa: null,

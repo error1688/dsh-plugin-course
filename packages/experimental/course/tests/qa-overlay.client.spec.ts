@@ -180,6 +180,7 @@ describe('Client raise-hand Q&A flow, TTS pause/prefetch-cancel/resume, and proj
       code: { activeFilePath: null, files: {} },
       sim: null,
       beats: [],
+      beatFrames: [],
       activeCheckpoint: null,
       settledCheckpoints: [],
       activeQa: {

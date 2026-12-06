@@ -125,16 +125,71 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 8px;
+  width: 100%;
+  text-align: left;
+  padding: 6px 10px;
   border-radius: var(--dsw-radius-xs, 6px);
   border: 1px solid var(--dsw-border-subtle, rgba(15, 23, 42, 0.12));
   background: var(--dsw-surface-base, #ffffff);
+  color: var(--dsw-ink-primary, #111827);
   font-size: 12px;
+  cursor: pointer;
+}
+
+.checkpointOption:hover:not(:disabled) {
+  border-color: var(--dsw-accent-primary, #2563eb);
+}
+
+.checkpointOptionSelected {
+  border-color: var(--dsw-accent-primary, #2563eb);
+  background: var(--dsw-accent-surface, rgba(37, 99, 235, 0.1));
 }
 
 .checkpointOptionId {
   font-weight: 500;
   color: var(--dsw-accent-primary, #2563eb);
+}
+
+.checkpointSimBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border-radius: var(--dsw-radius-xs, 6px);
+  border: 1px dashed rgba(217, 119, 6, 0.45);
+  background: var(--dsw-surface-base, #ffffff);
+  font-size: 11.5px;
+  color: var(--dsw-ink-secondary, #334155);
+}
+
+.checkpointInput {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 6px 9px;
+  border-radius: var(--dsw-radius-xs, 6px);
+  border: 1px solid var(--dsw-border-subtle, rgba(15, 23, 42, 0.18));
+  background: var(--dsw-surface-base, #ffffff);
+  color: var(--dsw-ink-primary, #111827);
+  font-size: 12.5px;
+  font-family: inherit;
+  line-height: 1.45;
+}
+
+.checkpointActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.checkpointButtons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .checkpointFooter {

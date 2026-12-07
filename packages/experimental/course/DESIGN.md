@@ -16,7 +16,7 @@
 ### 1.1 插件选址与命名规范核实
 
 - **选定插件目录**：`packages/experimental/course/`
-- **选定 npm 包名**：`@deepseek-ai/dsh-course`（对应 `COURSE_TASK.md:1` 中的概念名 `dsh-plugin-course`）
+- **选定 npm 包名**：`@deepseek-ai/dsh-course`（概念名 `dsh-plugin-course`）
 - **选址依据（全部经源码核实）**：
   1. `packages/extensions/` 仅用于「Agent 运行时自省与动态 Cordis Runner」子系统（`tool-cordis`、`cordis-host-runner`、`cordis-client-runner`、`ui-cordis`、`creation-recommendations`、`plugin-recommendations`），不承接业务特性插件（`packages/extensions/README.md:10-33`）。
   2. 非实验组的运行时包必须具有默认产品挂载或在 `PRODUCT_PACKAGE_POLICY` 中登记产品分类（`packages/README.md:93`、`scripts/product-package-policy.ts:18-64`）；新孵化、可选启用的端到端能力均归属 `packages/experimental/`（`packages/experimental/README.md:24-30`、`packages/experimental/AGENTS.md:5`）。

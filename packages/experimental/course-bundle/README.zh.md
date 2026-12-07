@@ -81,6 +81,6 @@ kind: "package-bundle"
 <details>
 <summary>维护者细节 — 点击展开</summary>
 
-完整 Web 端到端测试与发布打包计划见 [`../course/PLAN-NEXT.md`](../course/PLAN-NEXT.md)。
+架构与设计说明见 [`../course/DESIGN.md`](../course/DESIGN.md)。
 
 </details>

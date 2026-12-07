@@ -81,6 +81,6 @@ Matches [`@deepseek-ai/dsh-course`](../course/README.md#model-experience); the s
 <details>
 <summary>Maintainer details — click to expand</summary>
 
-See [`../course/PLAN-NEXT.md`](../course/PLAN-NEXT.md) for the phased roadmap toward full Web E2E coverage and release packaging.
+See [`../course/DESIGN.md`](../course/DESIGN.md) for the architecture and design notes.
 
 </details>

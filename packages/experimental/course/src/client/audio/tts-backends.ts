@@ -80,10 +80,17 @@ export function createHostStreamTtsBackend(
 
       const stream = streamTransport({ ...request, text: guard.text }, signal)
       const queue: PcmAudioChunk[] = []
-      let done = false
-      let streamError: unknown = null
-      let hasError = false
-      let disposed = false
+      const state: {
+        done: boolean
+        streamError: unknown
+        hasError: boolean
+        disposed: boolean
+      } = {
+        done: false,
+        streamError: null,
+        hasError: false,
+        disposed: false,
+      }
       let waiter: PromiseWithResolvers<void> | null = null
 
       const wake = (): void => {
@@ -95,9 +102,9 @@ export function createHostStreamTtsBackend(
       }
 
       const disposeStream = (): void => {
-        if (disposed) return
-        disposed = true
-        done = true
+        if (state.disposed) return
+        state.disposed = true
+        state.done = true
         signal.removeEventListener('abort', onAbort)
         try {
           stream.dispose?.()
@@ -115,7 +122,7 @@ export function createHostStreamTtsBackend(
       const pump = (async (): Promise<void> => {
         try {
           for await (const frame of stream) {
-            if (disposed || signal.aborted) break
+            if (state.disposed || signal.aborted) break
             const pcmBytes = decodeBase64Pcm(frame.pcm)
             if (pcmBytes.byteLength >= 2) {
               queue.push({ pcmBytes, sampleRate: frame.sampleRate })
@@ -123,12 +130,12 @@ export function createHostStreamTtsBackend(
             }
           }
         } catch (error) {
-          if (!disposed && !signal.aborted) {
-            hasError = true
-            streamError = error
+          if (!state.disposed && !signal.aborted) {
+            state.hasError = true
+            state.streamError = error
           }
         } finally {
-          done = true
+          state.done = true
           signal.removeEventListener('abort', onAbort)
           wake()
         }
@@ -137,7 +144,7 @@ export function createHostStreamTtsBackend(
       void pump.catch(() => {})
 
       // Wait for frame 0 (low TTFA) or early stream error so TtsQueue falls back cleanly.
-      while (queue.length === 0 && !done && !signal.aborted) {
+      while (queue.length === 0 && !state.done && !signal.aborted) {
         waiter ??= Promise.withResolvers<void>()
         await waiter.promise
       }
@@ -146,9 +153,9 @@ export function createHostStreamTtsBackend(
         disposeStream()
         throw signal.reason instanceof Error ? signal.reason : new Error('aborted')
       }
-      if (hasError) {
+      if (state.hasError) {
         disposeStream()
-        throw streamError instanceof Error ? streamError : new Error(String(streamError))
+        throw state.streamError instanceof Error ? state.streamError : new Error(String(state.streamError))
       }
       const first = queue[0]
       if (first === undefined) {
@@ -165,12 +172,12 @@ export function createHostStreamTtsBackend(
                 if (item !== undefined) {
                   return { value: item, done: false }
                 }
-                if (hasError) {
-                  const err = streamError
-                  hasError = false
+                if (state.hasError) {
+                  const err = state.streamError
+                  state.hasError = false
                   throw err instanceof Error ? err : new Error(String(err))
                 }
-                if (done || disposed) {
+                if (state.done || state.disposed) {
                   return { value: undefined, done: true }
                 }
                 waiter ??= Promise.withResolvers<void>()
@@ -203,7 +210,7 @@ export function createHostStreamTtsBackend(
  * @returns pluggable {@link TtsBackend}.
  */
 export function createHostRpcTtsBackend(
-  transport?: HostTtsTransport | undefined,
+  transport?: HostTtsTransport,
 ): TtsBackend {
   return {
     kind: 'host-text-to-speech',
@@ -252,7 +259,8 @@ export function createBrowserSpeechSynthesisBackend(
   const resolveSynth = (): SpeechSynthesisLike | undefined => {
     if (options.speechSynthesis !== undefined) return options.speechSynthesis
     if (typeof globalThis.window === 'undefined') return undefined
-    const synth = globalThis.window.speechSynthesis
+    const win = globalThis.window as { speechSynthesis?: SpeechSynthesis }
+    const synth = win.speechSynthesis
     if (synth === undefined || typeof globalThis.SpeechSynthesisUtterance === 'undefined') {
       return undefined
     }
@@ -264,24 +272,28 @@ export function createBrowserSpeechSynthesisBackend(
     isAvailable(): boolean {
       return resolveSynth() !== undefined
     },
-    async synthesize(request: TtsSynthesizeRequest, signal: AbortSignal): Promise<TtsPreparedAudio> {
-      signal.throwIfAborted()
-      const guard = checkPureSpokenScript(request.text)
-      if (!guard.ok) {
-        throw new Error(guard.reason)
-      }
-      if (resolveSynth() === undefined) {
-        throw new Error('Browser speechSynthesis is unavailable in this runtime')
-      }
-      const speechRate = clampSpeechRate(request.speechRate)
-      return {
-        kind: 'browser-utterance',
-        text: guard.text,
-        speechRate,
-        lang: request.lang ?? defaultLang,
-        ...(request.voice === undefined ? {} : { voice: request.voice }),
-        estimatedDurationMs: estimateSpokenDurationMs(guard.text, speechRate),
-        backend: 'browser-speech-synthesis',
+    synthesize(request: TtsSynthesizeRequest, signal: AbortSignal): Promise<TtsPreparedAudio> {
+      try {
+        signal.throwIfAborted()
+        const guard = checkPureSpokenScript(request.text)
+        if (!guard.ok) {
+          throw new Error(guard.reason)
+        }
+        if (resolveSynth() === undefined) {
+          throw new Error('Browser speechSynthesis is unavailable in this runtime')
+        }
+        const speechRate = clampSpeechRate(request.speechRate)
+        return Promise.resolve({
+          kind: 'browser-utterance',
+          text: guard.text,
+          speechRate,
+          lang: request.lang ?? defaultLang,
+          ...(request.voice === undefined ? {} : { voice: request.voice }),
+          estimatedDurationMs: estimateSpokenDurationMs(guard.text, speechRate),
+          backend: 'browser-speech-synthesis',
+        })
+      } catch (error) {
+        return Promise.reject(error instanceof Error ? error : new Error(String(error)))
       }
     },
   }
@@ -298,13 +310,17 @@ export function createSilentTimerBackend(): TtsBackend {
     isAvailable(): boolean {
       return true
     },
-    async synthesize(request: TtsSynthesizeRequest, signal: AbortSignal): Promise<TtsPreparedAudio> {
-      signal.throwIfAborted()
-      const durationMs = estimateSpokenDurationMs(request.text, request.speechRate)
-      return {
-        kind: 'silent',
-        durationMs,
-        backend: 'silent-timer',
+    synthesize(request: TtsSynthesizeRequest, signal: AbortSignal): Promise<TtsPreparedAudio> {
+      try {
+        signal.throwIfAborted()
+        const durationMs = estimateSpokenDurationMs(request.text, request.speechRate)
+        return Promise.resolve({
+          kind: 'silent',
+          durationMs,
+          backend: 'silent-timer',
+        })
+      } catch (error) {
+        return Promise.reject(error instanceof Error ? error : new Error(String(error)))
       }
     },
   }
@@ -392,7 +408,7 @@ export function createPausableTimerHandle(
 function playBrowserUtterance(
   audio: Extract<TtsPreparedAudio, { readonly kind: 'browser-utterance' }>,
   signal: AbortSignal,
-  injectedSynth?: SpeechSynthesisLike | undefined,
+  injectedSynth?: SpeechSynthesisLike,
 ): TtsPlaybackHandle {
   const synth = injectedSynth ?? (typeof globalThis.window !== 'undefined' ? globalThis.window.speechSynthesis : undefined)
   if (synth === undefined || typeof globalThis.SpeechSynthesisUtterance === 'undefined') {
@@ -458,7 +474,7 @@ function playBrowserUtterance(
     deferred.resolve()
   } else {
     signal.addEventListener('abort', onAbort, { once: true })
-    utterance.onend = () => settle()
+    utterance.onend = () => { settle() }
     utterance.onerror = (event: SpeechSynthesisErrorEvent) => {
       if (cancelled || event.error === 'canceled' || event.error === 'interrupted') {
         settle()

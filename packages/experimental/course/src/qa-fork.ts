@@ -53,7 +53,7 @@ export interface ForkCourseQaResult {
  */
 export function selectCourseForkBoundary(
   events: readonly SessionEvent[],
-  persistedEventCount?: number | undefined,
+  persistedEventCount?: number,
 ): SessionSeq | undefined {
   if (events.length === 0) return undefined
   const limit = persistedEventCount !== undefined && persistedEventCount > 0
@@ -99,8 +99,8 @@ export function buildCourseQaForkSeed(
 export function serializeHostQaContext(
   state: CourseState,
   anchor: QaAnchor,
-  question?: string | undefined,
-  simParamsSnapshot?: Readonly<Record<string, SimParamValue>> | undefined,
+  question?: string,
+  simParamsSnapshot?: Readonly<Record<string, SimParamValue>>,
 ): SerializedQaContext {
   const latestBeat = state.beats.at(-1)
   return serializeQaAnchorContext(

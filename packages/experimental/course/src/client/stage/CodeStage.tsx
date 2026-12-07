@@ -161,7 +161,6 @@ export function CodeStage({
       mountedFileRef.current = null
     }
     // Only recreate editor when transitioning between empty <-> non-empty state.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeFile !== undefined])
 
   // Synchronize document content incrementally (via ChangeSpecs when revision advances by +1)
@@ -182,7 +181,7 @@ export function CodeStage({
     const langEffect = languageCompartmentRef.current.reconfigure(languageExtensionFor(activeFile.language))
     const highlightEffect = setHighlightedLinesEffect.of(activeFile.highlightLines)
 
-    if (canApplyIncremental && latestPatch !== null) {
+    if (canApplyIncremental) {
       view.dispatch({
         changes: latestPatch.changes.map(c => ({ from: c.from, to: c.to, insert: c.insert })),
         effects: [langEffect, highlightEffect],
@@ -219,14 +218,14 @@ export function CodeStage({
         <>
           <div className={css.fileBar}>
             <div className={css.fileTabs} role="tablist">
-              {filePaths.map((path) => (
+              {filePaths.map(path => (
                 <button
                   key={path}
                   type="button"
                   role="tab"
                   aria-selected={path === activeFile.filePath}
                   className={path === activeFile.filePath ? `${css.fileTab} ${css.fileTabActive}` : css.fileTab}
-                  onClick={() => onSelectFile(path)}
+                  onClick={() => { onSelectFile(path) }}
                 >
                   {path}
                 </button>
@@ -237,7 +236,7 @@ export function CodeStage({
                 <button
                   type="button"
                   className={css.askButton}
-                  onClick={() => onAskLine(activeFile.filePath, selectedLine.line, selectedLine.text)}
+                  onClick={() => { onAskLine(activeFile.filePath, selectedLine.line, selectedLine.text) }}
                 >
                   {t('code.askLine', { line: String(selectedLine.line) })}
                 </button>

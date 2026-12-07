@@ -156,7 +156,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       }),
     },
     isConcurrencySafe: () => false,
-    async execute(args, exec) {
+    execute(args, exec) {
       const session = requireSession('course_start_planning', exec)
       assertAllowedPhase('course_start_planning', service, session, 'IDLE')
       const result = service.startPlanning(session, {
@@ -167,12 +167,12 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       })
       resetUnspokenVisualCount(session)
       const plannedBeats = result.state.planningBeatsCount
-      return {
+      return Promise.resolve({
         ok: true,
         state: 'PLANNING' as const,
         topic: result.state.planningTopic ?? args.topic.trim(),
         ...(plannedBeats === null || plannedBeats === undefined ? {} : { planned_beats_count: plannedBeats }),
-      }
+      })
     },
     presentCall: args => ({
       card: 'generic',
@@ -257,7 +257,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       }),
     },
     isConcurrencySafe: () => false,
-    async execute(args, exec) {
+    execute(args, exec) {
       const session = requireSession('course_commit_outline', exec)
       assertAllowedPhase('course_commit_outline', service, session, 'PLANNING')
       const verifiedArtifacts: readonly VerifiedArtifact[] | undefined = args.verified_artifacts?.map(
@@ -281,14 +281,14 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       })
       resetUnspokenVisualCount(session)
       const outline = result.state.outline
-      return {
+      return Promise.resolve({
         ok: true,
         state: 'TEACHING' as const,
         course_id: outline?.courseId ?? courseId.trim(),
         title: outline?.title ?? args.title.trim(),
         beats_count: outline?.beatsCount ?? args.beats_count,
         verified_artifacts_count: outline?.verifiedArtifacts.length ?? 0,
-      }
+      })
     },
     presentCall: args => ({
       card: 'generic',
@@ -329,17 +329,17 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       }),
     },
     isConcurrencySafe: () => false,
-    async execute(args, exec) {
+    execute(args, exec) {
       const session = requireSession('course_complete', exec)
       assertAllowedPhase('course_complete', service, session, 'TEACHING')
       const summary = requireNonEmptyString(args.summary, 'summary')
       const result = service.completeCourse(session, summary)
       resetUnspokenVisualCount(session)
-      return {
+      return Promise.resolve({
         ok: true,
         state: 'IDLE' as const,
         summary: result.state.lastSummary ?? summary,
-      }
+      })
     },
     presentCall: args => ({
       card: 'generic',
@@ -423,7 +423,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       }),
     },
     isConcurrencySafe: () => false,
-    async execute(args, exec) {
+    execute(args, exec) {
       const session = requireSession('math_append_step', exec)
       assertAllowedPhase('math_append_step', service, session, 'TEACHING')
       const result = service.applyMathStep(session, {
@@ -438,13 +438,13 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       })
       const steps = result.state.math.steps
       const advisories = recordVisualAndCollectAdvisories(session)
-      return {
+      return Promise.resolve({
         ok: true,
         step_id: args.step_id.trim(),
         step_index: steps.length - 1,
         total_steps: steps.length,
         ...(advisories.length === 0 ? {} : { advisories: [...advisories] }),
-      }
+      })
     },
     presentCall: args => ({
       card: 'generic',
@@ -565,7 +565,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       }),
     },
     isConcurrencySafe: () => false,
-    async execute(args, exec) {
+    execute(args, exec) {
       const session = requireSession('code_apply_patch', exec)
       assertAllowedPhase('code_apply_patch', service, session, 'TEACHING')
       const hunks: readonly CodeHunk[] | undefined = args.hunks?.map(hunk => ({
@@ -599,14 +599,14 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       const file = result.state.code.files[normalizedPath]
       const lineCount = file === undefined || file.content.length === 0 ? 0 : file.content.split('\n').length
       const advisories = recordVisualAndCollectAdvisories(session)
-      return {
+      return Promise.resolve({
         ok: true,
         file_path: normalizedPath,
         revision: file?.revision ?? 1,
         line_count: lineCount,
         changed_lines: [...(result.changedLines ?? [])],
         ...(advisories.length === 0 ? {} : { advisories: [...advisories] }),
-      }
+      })
     },
     presentCall: args => ({
       card: 'generic',
@@ -732,7 +732,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       }),
     },
     isConcurrencySafe: () => false,
-    async execute(args, exec) {
+    execute(args, exec) {
       const session = requireSession('stage_mount_sim', exec)
       assertAllowedPhase('stage_mount_sim', service, session, 'TEACHING')
       const protocolCheck = validateSimHtmlBundleProtocol(args.html_bundle)
@@ -782,13 +782,13 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
 
       const bundleBytes = result.bundleBytes ?? Buffer.byteLength(args.html_bundle, 'utf8')
       const advisories = recordVisualAndCollectAdvisories(session, collectSimBundleAdvisories(bundleBytes))
-      return {
+      return Promise.resolve({
         ok: true,
         sim_id: args.sim_id.trim(),
         control_names: controls.map(control => control.name.trim()),
         bundle_bytes: bundleBytes,
         ...(advisories.length === 0 ? {} : { advisories: [...advisories] }),
-      }
+      })
     },
     presentCall: args => ({
       card: 'generic',
@@ -876,7 +876,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       }),
     },
     isConcurrencySafe: () => false,
-    async execute(args, exec) {
+    execute(args, exec) {
       const session = requireSession('speak_beat', exec)
       assertAllowedPhase('speak_beat', service, session, 'TEACHING')
       const syncTarget: BeatSyncTarget | undefined = args.sync_target === undefined
@@ -901,13 +901,13 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       resetUnspokenVisualCount(session)
       const spokenText = committed?.spokenScript ?? args.spoken_script.trim()
       const advisories = collectSpokenScriptAdvisories(spokenText)
-      return {
+      return Promise.resolve({
         ok: true,
         beat_id: committed?.beatId ?? args.beat_id.trim(),
         beat_seq: committed?.beatSeq ?? result.state.beats.length,
         char_count: spokenText.length,
         ...(advisories.length === 0 ? {} : { advisories: [...advisories] }),
-      }
+      })
     },
     presentCall: args => ({
       card: 'generic',
@@ -997,7 +997,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       }),
     },
     isConcurrencySafe: () => false,
-    async execute(args, exec) {
+    execute(args, exec) {
       const session = requireSession('checkpoint_prompt', exec)
       assertAllowedPhase('checkpoint_prompt', service, session, 'TEACHING')
       const anchor: CheckpointAnchor | undefined = args.anchor === undefined
@@ -1020,11 +1020,11 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
 
       resetUnspokenVisualCount(session)
       exec.concludeTurn()
-      return {
+      return Promise.resolve({
         ok: true,
         checkpoint_id: args.checkpoint_id.trim(),
         state: 'CHECKPOINT' as const,
-      }
+      })
     },
     presentCall: args => ({
       card: 'generic',

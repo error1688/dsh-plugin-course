@@ -71,7 +71,12 @@ interface FakeScheduledSource {
 
 interface FakeAudioContextHarness {
   readonly ctx: AudioContextLike
-  readonly createdBuffers: { readonly channels: number; readonly length: number; readonly sampleRate: number; readonly data: Float32Array }[]
+  readonly createdBuffers: {
+    readonly channels: number
+    readonly length: number
+    readonly sampleRate: number
+    readonly data: Float32Array
+  }[]
   readonly sources: FakeScheduledSource[]
   currentTime: number
   state: AudioContextState
@@ -335,12 +340,12 @@ describe('CourseAudioOutput seamless PCM streaming and Autoplay unlock state mac
     const hostStreamBackend = createHostStreamTtsBackend((req, signal): HostBeatPcmStream => {
       const pending: CourseBeatAudioFrame[] = []
       let closed = false
-      let waiter: PromiseWithResolvers<void> | null = null
+      let waiter: PromiseWithResolvers<undefined> | null = null
       const wake = () => {
         if (waiter !== null) {
           const w = waiter
           waiter = null
-          w.resolve()
+          w.resolve(undefined)
         }
       }
       const record = {
@@ -368,7 +373,7 @@ describe('CourseAudioOutput seamless PCM streaming and Autoplay unlock state mac
           return {
             async next() {
               while (pending.length === 0 && !closed && !signal.aborted) {
-                waiter ??= Promise.withResolvers<void>()
+                waiter ??= Promise.withResolvers<undefined>()
                 await waiter.promise
               }
               const frame = pending.shift()
@@ -445,7 +450,7 @@ describe('CourseAudioOutput seamless PCM streaming and Autoplay unlock state mac
       const fakeSynth = {
         speak(u: SpeechSynthesisUtterance) {
           spokenTexts.push(u.text)
-          queueMicrotask(() => u.onend?.(new Event('end') as SpeechSynthesisEvent))
+          queueMicrotask(() => { u.onend?.(new Event('end') as SpeechSynthesisEvent) })
         },
         pause: vi.fn(),
         resume: vi.fn(),
@@ -645,7 +650,7 @@ describe('CourseAudioOutput seamless PCM streaming and Autoplay unlock state mac
     const origSynth = globalThis.window.speechSynthesis
     const origUtt = globalThis.SpeechSynthesisUtterance
     Object.defineProperty(globalThis.window, 'speechSynthesis', { value: { speak: vi.fn(), cancel: vi.fn() }, configurable: true })
-    Object.assign(globalThis, { SpeechSynthesisUtterance: class {} })
+    Object.assign(globalThis, { SpeechSynthesisUtterance: function FakeSpeechSynthesisUtterance() {} })
 
     try {
       // 1. Host PCM ready

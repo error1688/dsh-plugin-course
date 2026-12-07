@@ -287,6 +287,7 @@ export function validateSimParamMap(
         validated[key] = value
         break
       }
+      /* v8 ignore next 2 -- exhaustive switch; TypeScript narrows all SimControl variants */
       default:
         assertNever(control)
     }
@@ -376,13 +377,7 @@ export function validateIncomingSimMessage(
  */
 export function generateSimMountNonce(): string {
   const bytes = new Uint8Array(16)
-  if (typeof globalThis.crypto?.getRandomValues === 'function') {
-    globalThis.crypto.getRandomValues(bytes)
-  } else {
-    for (let i = 0; i < bytes.length; i += 1) {
-      bytes[i] = Math.floor(Math.random() * 256)
-    }
-  }
+  globalThis.crypto.getRandomValues(bytes)
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
 }
 

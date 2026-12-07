@@ -90,7 +90,7 @@ export const CONSECUTIVE_VISUAL_ADVISORY_THRESHOLD = 2
 
 const CJK_CHARACTER_PATTERN = /[\u4e00-\u9fff]/
 const BARE_VARIABLE_OR_GREEK_PATTERN =
-  /(?<![A-Za-z0-9_])([A-Za-z]|omega|alpha|beta|gamma|delta|theta|lambda|sigma|phi|psi|pi|tau|rho|mu|nu|epsilon|eta|zeta)(?![A-Za-z0-9_])/gi
+  /(?<!\w)([a-z]|omega|alpha|beta|gamma|delta|theta|lambda|sigma|phi|psi|pi|tau|rho|mu|nu|epsilon|eta|zeta)(?!\w)/gi
 
 /**
  * Collect non-blocking quality advisories for an already-valid `speak_beat.spoken_script`.
@@ -319,6 +319,7 @@ export function validateSimControls(controls: readonly SimControl[]): ValidatedS
         initialParams[name] = control.default_value
         break
       }
+      /* v8 ignore next 2 -- exhaustive switch; TypeScript narrows all SimControl variants */
       default:
         assertNever(control, 'SimControl')
     }

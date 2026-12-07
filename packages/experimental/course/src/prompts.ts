@@ -159,7 +159,7 @@ export function renderCoursePhasePrompt(
       const cp = state.activeCheckpoint
       const label = cp === null ? 'active checkpoint' : `checkpoint "${cp.checkpointId}"`
       return [
-        `[Course Phase: CHECKPOINT]`,
+        '[Course Phase: CHECKPOINT]',
         `Waiting for the learner to submit or skip ${label}. Do not call course stage or lifecycle tools until the checkpoint is settled.`,
       ].join('\n')
     }
@@ -170,6 +170,7 @@ export function renderCoursePhasePrompt(
         'The main lesson is paused while the learner asks a question in a forked Q&A side session. Wait until the learner returns to class before continuing.',
       ].join('\n')
 
+    /* v8 ignore next 2 -- exhaustive switch; TypeScript narrows all CoursePhase variants */
     default:
       return assertNever(state.phase, 'CoursePhase')
   }

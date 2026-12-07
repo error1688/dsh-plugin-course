@@ -325,12 +325,24 @@ export function createEdgeTtsSynthesisProviderStub(
         return () => {}
       },
     },
-    async *synthesize(_input: SynthesisInput, signal: AbortSignal): AsyncIterable<Uint8Array> {
-      signal.throwIfAborted()
-      throw new SpeechSynthesisError(
-        'service-unavailable',
-        `Edge-TTS provider stub (${resolved.voice}) has no network transport enabled`,
-      )
+    synthesize(_input: SynthesisInput, signal: AbortSignal): AsyncIterable<Uint8Array> {
+      return {
+        [Symbol.asyncIterator]() {
+          return {
+            next() {
+              try {
+                signal.throwIfAborted()
+                return Promise.reject(new SpeechSynthesisError(
+                  'service-unavailable',
+                  `Edge-TTS provider stub (${resolved.voice}) has no network transport enabled`,
+                ))
+              } catch (error) {
+                return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+              }
+            },
+          }
+        },
+      }
     },
   }
 }

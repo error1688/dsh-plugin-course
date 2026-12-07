@@ -545,10 +545,19 @@ index a177af1f..df9791aa 100644
      { "path": "./packages/client/ui-settings-subagent" },
      { "path": "./packages/client/ui-settings-web-search" },
 diff --git a/tsconfig.host.json b/tsconfig.host.json
-index 64bdf320..6ffda45b 100644
+index 64bdf320..0bcc3b40 100644
 --- a/tsconfig.host.json
 +++ b/tsconfig.host.json
-@@ -387,6 +387,8 @@
+@@ -53,6 +53,8 @@
+     "apps/web/tests/voice-input.e2e.ts",
+     "apps/web/tests/voice-input-cloud.e2e.ts",
+     "apps/web/tests/read-aloud.e2e.ts",
++    "apps/web/tests/course.e2e.ts",
++    "apps/web/tests/fixtures/course/lesson.ts",
+     "apps/web/tests/cot-translation.e2e.ts",
+     "apps/web/tests/cot-translation-paid.e2e.ts",
+     "apps/web/tests/forge-panel.e2e.ts",
+@@ -387,6 +389,8 @@
      { "path": "./packages/experimental/text-to-speech-deepseek" },
      { "path": "./packages/experimental/read-aloud" },
      { "path": "./packages/experimental/read-aloud-bundle" },

@@ -240,7 +240,8 @@ describe('Phase 7 Round 1: lifecycle tools, phase prompts, skill, sim check, and
         verified_artifacts_count: 3,
       })
       const val = committed.value
-      expect(typeof val === 'object' && val !== null && !Array.isArray(val) && String(val['course_id'])).toMatch(/^course-/)
+      const courseId = typeof val === 'object' && val !== null && !Array.isArray(val) ? val['course_id'] : undefined
+      expect(typeof courseId === 'string' ? courseId : '').toMatch(/^course-/)
     }
 
     // TEACHING unlocks teaching tools and rejects start_planning / commit_outline
@@ -575,9 +576,14 @@ describe('Phase 7 Round 1: lifecycle tools, phase prompts, skill, sim check, and
     }, agent)
     expect(math2.isError).toBe(false)
     if (!math2.isError) {
-      const advisories = Object.getOwnPropertyDescriptor(math2.value, 'advisories')?.value
+      const advisories = typeof math2.value === 'object' && math2.value !== null && !Array.isArray(math2.value)
+        ? math2.value['advisories']
+        : undefined
       expect(Array.isArray(advisories)).toBe(true)
-      expect(String(advisories)).toContain('2 consecutive visual stage actions')
+      const joinedAdvisories = Array.isArray(advisories)
+        ? advisories.map(item => (typeof item === 'string' ? item : '')).join('\n')
+        : ''
+      expect(joinedAdvisories).toContain('2 consecutive visual stage actions')
       const rendered = math2.content.map(block => (block.type === 'text' ? block.text : '')).join('\n')
       expect(rendered).toContain('[Advisory]')
     }

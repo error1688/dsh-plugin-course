@@ -377,7 +377,7 @@ describe('Phase 5 Round 1: CourseRemoteController & ordered beatFrames projectio
     const withTts = await setupRemoteHost({ withTts: true })
     let availability: SynthesisAvailability = { phase: 'unavailable', reason: 'sign-in-required' }
     const listeners = new Set<() => void>()
-    let receivedTexts: string[] = []
+    const receivedTexts: string[] = []
     const provider: SynthesisProvider = {
       info: {
         id: brandString<SynthesisProviderId>('test-tts'),

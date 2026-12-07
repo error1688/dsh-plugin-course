@@ -101,18 +101,20 @@ export class CourseRemoteController extends TypertRemoteService {
    * @returns committed transition summary.
    */
   @Remote({ resources: { session: request => request.sessionId } })
-  async startCourse(request: CourseStartRequest): Promise<CourseRemoteTransitionValue> {
-    const session = this.requireSession(request.sessionId)
-    try {
-      const result = this.requireCourse().startPlanning(session, {
-        topic: request.topic,
-        ...(request.outlineGoal === undefined ? {} : { outlineGoal: request.outlineGoal }),
-        ...(request.targetLevel === undefined ? {} : { targetLevel: request.targetLevel }),
-      })
-      return transitionSummary(result)
-    } catch (error) {
-      mapCourseFailure(error)
-    }
+  startCourse(request: CourseStartRequest): Promise<CourseRemoteTransitionValue> {
+    return Promise.resolve().then(() => {
+      const session = this.requireSession(request.sessionId)
+      try {
+        const result = this.requireCourse().startPlanning(session, {
+          topic: request.topic,
+          ...(request.outlineGoal === undefined ? {} : { outlineGoal: request.outlineGoal }),
+          ...(request.targetLevel === undefined ? {} : { targetLevel: request.targetLevel }),
+        })
+        return transitionSummary(result)
+      } catch (error) {
+        mapCourseFailure(error)
+      }
+    })
   }
 
   /**
@@ -121,13 +123,15 @@ export class CourseRemoteController extends TypertRemoteService {
    * @returns committed transition summary.
    */
   @Remote({ resources: { session: request => request.sessionId } })
-  async abortCourse(request: CourseAbortRequest): Promise<CourseRemoteTransitionValue> {
-    const session = this.requireSession(request.sessionId)
-    try {
-      return transitionSummary(this.requireCourse().abortCourse(session, request.reason))
-    } catch (error) {
-      mapCourseFailure(error)
-    }
+  abortCourse(request: CourseAbortRequest): Promise<CourseRemoteTransitionValue> {
+    return Promise.resolve().then(() => {
+      const session = this.requireSession(request.sessionId)
+      try {
+        return transitionSummary(this.requireCourse().abortCourse(session, request.reason))
+      } catch (error) {
+        mapCourseFailure(error)
+      }
+    })
   }
 
   /**

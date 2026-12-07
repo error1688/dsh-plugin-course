@@ -60,25 +60,25 @@ function createControlledPlayback(): {
   const items: ControlledPlayItem[] = []
   const player: TtsPlaybackEngine = {
     play(audio, signal): TtsPlaybackHandle {
-      const deferred = Promise.withResolvers<void>()
+      const deferred = Promise.withResolvers<undefined>()
       const item: ControlledPlayItem = {
         audio,
         paused: false,
         cancelled: false,
-        finish: () => deferred.resolve(),
+        finish: () => { deferred.resolve(undefined) },
       }
       items.push(item)
       signal.addEventListener('abort', () => {
         item.cancelled = true
-        deferred.resolve()
+        deferred.resolve(undefined)
       }, { once: true })
       return {
-        finished: deferred.promise,
+        finished: deferred.promise.then(() => undefined),
         pause() { item.paused = true },
         resume() { item.paused = false },
         cancel() {
           item.cancelled = true
-          deferred.resolve()
+          deferred.resolve(undefined)
         },
       }
     },

@@ -110,10 +110,17 @@ export type SpokenScriptCheckResult =
 
 const DEFAULT_MAX_SPOKEN_CHARS = 600
 
+const LATEX_COMMAND_NAMES = [
+  'frac', 'sum', 'int', 'sqrt', 'alpha', 'beta', 'gamma', 'delta', 'theta', 'omega', 'pi', 'lambda', 'sigma',
+  'ddot', 'dot', 'sin', 'cos', 'tan', 'log', 'ln', 'lim', 'text', 'left', 'right', 'quad', 'qquad', 'cdot',
+  'times', 'pm', 'neq', 'leq', 'geq', 'infty', 'partial', 'nabla', 'vec', 'hat', 'bar', 'mathbf', 'mathrm',
+  'begin', 'end',
+].join('|')
+
 const FORBIDDEN_SPOKEN_PATTERNS: readonly { readonly pattern: RegExp; readonly label: string }[] = [
   { pattern: /\$/, label: 'LaTeX dollar delimiter ($)' },
   {
-    pattern: /\\(?:frac|sum|int|sqrt|alpha|beta|gamma|delta|theta|omega|pi|lambda|sigma|ddot|dot|sin|cos|tan|log|ln|lim|text|left|right|quad|qquad|cdot|times|pm|neq|leq|geq|infty|partial|nabla|vec|hat|bar|mathbf|mathrm|begin|end)\b/,
+    pattern: new RegExp(`\\\\(?:${LATEX_COMMAND_NAMES})\\b`),
     label: 'LaTeX command sequence',
   },
   { pattern: /```/, label: 'Markdown code fence (```)' },
@@ -216,15 +223,19 @@ export function createEdgeTtsStubBackend(
       // Offline stub: never claims live network availability in Phase 3 Step 1
       return false
     },
-    async synthesize(request: TtsSynthesizeRequest, signal: AbortSignal): Promise<TtsPreparedAudio> {
-      signal.throwIfAborted()
-      const check = checkPureSpokenScript(request.text)
-      if (!check.ok) {
-        throw new Error(`Edge-TTS stub rejected input: ${check.reason}`)
+    synthesize(request: TtsSynthesizeRequest, signal: AbortSignal): Promise<TtsPreparedAudio> {
+      try {
+        signal.throwIfAborted()
+        const check = checkPureSpokenScript(request.text)
+        if (!check.ok) {
+          return Promise.reject(new Error(`Edge-TTS stub rejected input: ${check.reason}`))
+        }
+        return Promise.reject(new Error(
+          `Edge-TTS backend is an offline stub (voice=${resolved.voice}, format=${resolved.outputFormat}); external network synthesis is not enabled`,
+        ))
+      } catch (error) {
+        return Promise.reject(error instanceof Error ? error : new Error(String(error)))
       }
-      throw new Error(
-        `Edge-TTS backend is an offline stub (voice=${resolved.voice}, format=${resolved.outputFormat}); external network synthesis is not enabled`,
-      )
     },
   }
 }

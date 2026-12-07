@@ -167,13 +167,21 @@ export class TtsQueue {
     for (const listener of this.listeners) listener()
   }
 
+  private isStale(gen: number): boolean {
+    return this.generation !== gen || this.disposed
+  }
+
+  private matchesBeatPrefix(beats: readonly TtsQueueBeat[]): boolean {
+    return this.beats.every((b, idx) => {
+      const other = beats[idx]
+      return other !== undefined && b.beatId === other.beatId && b.spokenScript === other.spokenScript
+    })
+  }
+
   /** Replace the beat playlist; stops any running queue if the beat list changed. */
   setBeats(beats: readonly TtsQueueBeat[]): void {
     if (this.disposed) return
-    const same =
-      this.beats.length === beats.length &&
-      this.beats.every((b, idx) => b.beatId === beats[idx]?.beatId && b.spokenScript === beats[idx]?.spokenScript)
-    if (same) return
+    if (this.beats.length === beats.length && this.matchesBeatPrefix(beats)) return
     this.stop()
     this.beats = [...beats]
   }
@@ -187,13 +195,8 @@ export class TtsQueue {
    */
   syncBeats(beats: readonly TtsQueueBeat[]): void {
     if (this.disposed) return
-    const same =
-      this.beats.length === beats.length &&
-      this.beats.every((b, idx) => b.beatId === beats[idx]?.beatId && b.spokenScript === beats[idx]?.spokenScript)
-    if (same) return
-    const isAppend =
-      beats.length > this.beats.length &&
-      this.beats.every((b, idx) => b.beatId === beats[idx]?.beatId && b.spokenScript === beats[idx]?.spokenScript)
+    if (this.beats.length === beats.length && this.matchesBeatPrefix(beats)) return
+    const isAppend = beats.length > this.beats.length && this.matchesBeatPrefix(beats)
     if (!isAppend) {
       this.stop()
       this.beats = [...beats]
@@ -533,14 +536,14 @@ export class TtsQueue {
       const prepared = currentEntry !== null
         ? await currentEntry.promise
         : {
-            audio: { kind: 'silent' as const, durationMs: estimateSpokenDurationMs(beat.spokenScript, beat.speechRate), backend: 'silent-timer' as const },
-            degraded: false,
-            warning: null,
-          }
+          audio: { kind: 'silent' as const, durationMs: estimateSpokenDurationMs(beat.spokenScript, beat.speechRate), backend: 'silent-timer' as const },
+          degraded: false,
+          warning: null,
+        }
       // Consume cache entry once taken for playback
       this.prefetches.delete(idx)
 
-      if (this.generation !== gen || this.disposed) return
+      if (this.isStale(gen)) return
       if (!(await this.waitWhilePaused(gen))) return
 
       this.activeBackend = prepared.audio.backend
@@ -558,7 +561,7 @@ export class TtsQueue {
       try {
         await handle.finished
       } catch (playErr) {
-        if (this.generation !== gen || this.disposed) return
+        if (this.isStale(gen)) return
         this.degraded = true
         this.activeBackend = 'silent-timer'
         this.lastWarning = playErr instanceof Error ? playErr.message : String(playErr)
@@ -573,7 +576,7 @@ export class TtsQueue {
         if (this.activePlayAbort === playAbort) this.activePlayAbort = null
       }
 
-      if (this.generation !== gen || this.disposed) return
+      if (this.isStale(gen)) return
       if (!(await this.waitWhilePaused(gen))) return
 
       // Optional post-beat comprehension pause (pausable & cancellable)
@@ -589,7 +592,7 @@ export class TtsQueue {
         if (this.activePlayAbort === dwellAbort) this.activePlayAbort = null
       }
 
-      if (this.generation !== gen || this.disposed) return
+      if (this.isStale(gen)) return
       if (!(await this.waitWhilePaused(gen))) return
 
       // Visual-audio alignment: signal completion ONLY after beat audio has finished

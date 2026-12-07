@@ -224,6 +224,7 @@ function applyOneBeat(state: BeatPlayerState, beat: MockCourseBeat, beatIndex: n
         activePane = 'sim'
         break
       }
+      /* v8 ignore next 2 -- exhaustive switch; TypeScript narrows all MockCourseAction tools */
       default:
         assertNever(action)
     }
@@ -400,7 +401,7 @@ export function raiseStageQuestion(
   state: BeatPlayerState,
   anchor: QaAnchor,
   label: string,
-  customQuestion?: string | undefined,
+  customQuestion?: string,
 ): BeatPlayerState {
   const serialized = serializeQaAnchorContext(
     {

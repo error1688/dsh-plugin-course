@@ -282,14 +282,14 @@ describe.skipIf(!apiKey)('@deepseek-ai/dsh-course real LLM end-to-end tool loop'
           }
         } else {
           callTrace.push({ phase: phaseBefore, step, name: call.function.name, ok: true })
-          const rawAdvisories = typeof result.value === 'object' && result.value !== null
-            ? Object.getOwnPropertyDescriptor(result.value, 'advisories')?.value
+          const rawAdvisories = typeof result.value === 'object' && result.value !== null && !Array.isArray(result.value)
+            ? result.value['advisories']
             : undefined
           if (Array.isArray(rawAdvisories) && rawAdvisories.length > 0) {
             advisoriesReceived.push({
               step,
               name: call.function.name,
-              advisories: rawAdvisories.map(item => String(item)),
+              advisories: rawAdvisories.map(item => (typeof item === 'string' ? item : JSON.stringify(item))),
             })
           }
         }

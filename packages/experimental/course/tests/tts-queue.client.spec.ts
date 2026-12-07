@@ -34,7 +34,7 @@ function createManualPlayer(): {
   const plays: ControllablePlayback[] = []
   const player: TtsPlaybackEngine = {
     play(audio, signal): TtsPlaybackHandle {
-      const deferred = Promise.withResolvers<void>()
+      const deferred = Promise.withResolvers<undefined>()
       let settled = false
       const record: ControllablePlayback = {
         audio,
@@ -45,7 +45,7 @@ function createManualPlayer(): {
         finish() {
           if (settled) return
           settled = true
-          deferred.resolve()
+          deferred.resolve(undefined)
         },
         fail(err) {
           if (settled) return
@@ -66,7 +66,7 @@ function createManualPlayer(): {
       }
 
       return {
-        finished: deferred.promise,
+        finished: deferred.promise.then(() => undefined),
         pause() {
           record.paused = true
           record.pauseCalls += 1

@@ -1,0 +1,358 @@
+[
+  {
+    "kind": "chunks",
+    "chunks": [
+      {
+        "type": "block-start",
+        "index": 0,
+        "blockType": "tool-call"
+      },
+      {
+        "type": "tool-call-delta",
+        "index": 0,
+        "id": "course-call-1",
+        "name": "course_start_planning",
+        "argumentsDelta": "{\"topic\":\"Simple harmonic motion\",\"outline_goal\":\"Derive the spring period formula, verify in Python, and explore stiffness interactively\",\"target_level\":\"undergraduate\",\"planned_beats_count\":3}"
+      },
+      {
+        "type": "block-end",
+        "index": 0,
+        "block": {
+          "type": "tool-call",
+          "id": "course-call-1",
+          "name": "course_start_planning",
+          "arguments": "{\"topic\":\"Simple harmonic motion\",\"outline_goal\":\"Derive the spring period formula, verify in Python, and explore stiffness interactively\",\"target_level\":\"undergraduate\",\"planned_beats_count\":3}"
+        }
+      },
+      {
+        "type": "usage",
+        "usage": {
+          "inputTokens": 120,
+          "outputTokens": 48
+        }
+      },
+      {
+        "type": "finish",
+        "reason": {
+          "kind": "tool-calls"
+        }
+      }
+    ]
+  },
+  {
+    "kind": "chunks",
+    "chunks": [
+      {
+        "type": "block-start",
+        "index": 0,
+        "blockType": "tool-call"
+      },
+      {
+        "type": "tool-call-delta",
+        "index": 0,
+        "id": "course-call-2",
+        "name": "course_commit_outline",
+        "argumentsDelta": "{\"course_id\":\"course-shm-e2e\",\"title\":\"Simple Harmonic Motion\",\"beats_count\":3,\"verified_artifacts\":[{\"kind\":\"math\",\"label\":\"eq-1\",\"summary\":\"Verified T = 2*pi*sqrt(m/k)\"},{\"kind\":\"code\",\"label\":\"shm.py\",\"summary\":\"Verified T = 3.142s\"},{\"kind\":\"sim\",\"label\":\"shm-spring-sim\",\"summary\":\"Verified dsh-course-sim/v1 handshake\"}]}"
+      },
+      {
+        "type": "block-end",
+        "index": 0,
+        "block": {
+          "type": "tool-call",
+          "id": "course-call-2",
+          "name": "course_commit_outline",
+          "arguments": "{\"course_id\":\"course-shm-e2e\",\"title\":\"Simple Harmonic Motion\",\"beats_count\":3,\"verified_artifacts\":[{\"kind\":\"math\",\"label\":\"eq-1\",\"summary\":\"Verified T = 2*pi*sqrt(m/k)\"},{\"kind\":\"code\",\"label\":\"shm.py\",\"summary\":\"Verified T = 3.142s\"},{\"kind\":\"sim\",\"label\":\"shm-spring-sim\",\"summary\":\"Verified dsh-course-sim/v1 handshake\"}]}"
+        }
+      },
+      {
+        "type": "usage",
+        "usage": {
+          "inputTokens": 120,
+          "outputTokens": 48
+        }
+      },
+      {
+        "type": "finish",
+        "reason": {
+          "kind": "tool-calls"
+        }
+      }
+    ]
+  },
+  {
+    "kind": "chunks",
+    "chunks": [
+      {
+        "type": "block-start",
+        "index": 0,
+        "blockType": "tool-call"
+      },
+      {
+        "type": "tool-call-delta",
+        "index": 0,
+        "id": "course-call-3",
+        "name": "math_append_step",
+        "argumentsDelta": "{\"beat_id\":\"beat-1\",\"step_id\":\"eq-1\",\"latex\":\"T = 2\\\\pi\\\\sqrt{\\\\frac{m}{k}}\",\"label\":\"Spring period formula\",\"display_mode\":true,\"highlight\":true}"
+      },
+      {
+        "type": "block-end",
+        "index": 0,
+        "block": {
+          "type": "tool-call",
+          "id": "course-call-3",
+          "name": "math_append_step",
+          "arguments": "{\"beat_id\":\"beat-1\",\"step_id\":\"eq-1\",\"latex\":\"T = 2\\\\pi\\\\sqrt{\\\\frac{m}{k}}\",\"label\":\"Spring period formula\",\"display_mode\":true,\"highlight\":true}"
+        }
+      },
+      {
+        "type": "usage",
+        "usage": {
+          "inputTokens": 120,
+          "outputTokens": 48
+        }
+      },
+      {
+        "type": "finish",
+        "reason": {
+          "kind": "tool-calls"
+        }
+      }
+    ]
+  },
+  {
+    "kind": "chunks",
+    "chunks": [
+      {
+        "type": "block-start",
+        "index": 0,
+        "blockType": "tool-call"
+      },
+      {
+        "type": "tool-call-delta",
+        "index": 0,
+        "id": "course-call-4",
+        "name": "speak_beat",
+        "argumentsDelta": "{\"beat_id\":\"beat-1\",\"spoken_script\":\"Start with the period formula. Period equals two pi times the square root of mass divided by spring stiffness, independent of amplitude.\",\"sync_target\":{\"pane\":\"math\",\"math_step_id\":\"eq-1\"},\"speech_rate\":1,\"pause_after_ms\":250}"
+      },
+      {
+        "type": "block-end",
+        "index": 0,
+        "block": {
+          "type": "tool-call",
+          "id": "course-call-4",
+          "name": "speak_beat",
+          "arguments": "{\"beat_id\":\"beat-1\",\"spoken_script\":\"Start with the period formula. Period equals two pi times the square root of mass divided by spring stiffness, independent of amplitude.\",\"sync_target\":{\"pane\":\"math\",\"math_step_id\":\"eq-1\"},\"speech_rate\":1,\"pause_after_ms\":250}"
+        }
+      },
+      {
+        "type": "usage",
+        "usage": {
+          "inputTokens": 120,
+          "outputTokens": 48
+        }
+      },
+      {
+        "type": "finish",
+        "reason": {
+          "kind": "tool-calls"
+        }
+      }
+    ]
+  },
+  {
+    "kind": "chunks",
+    "chunks": [
+      {
+        "type": "block-start",
+        "index": 0,
+        "blockType": "tool-call"
+      },
+      {
+        "type": "tool-call-delta",
+        "index": 0,
+        "id": "course-call-5",
+        "name": "code_apply_patch",
+        "argumentsDelta": "{\"beat_id\":\"beat-2\",\"file_path\":\"shm.py\",\"language\":\"python\",\"mode\":\"replace\",\"full_content\":\"import math\\nm, k = 1.0, 4.0\\nperiod = 2 * math.pi * math.sqrt(m / k)\\nprint(f\\\"T = {period:.3f}s\\\")\",\"highlight_lines\":[2,3],\"run_output\":{\"command\":\"python3 shm.py\",\"stdout\":\"T = 3.142s\",\"stderr\":\"\",\"exit_code\":0}}"
+      },
+      {
+        "type": "block-end",
+        "index": 0,
+        "block": {
+          "type": "tool-call",
+          "id": "course-call-5",
+          "name": "code_apply_patch",
+          "arguments": "{\"beat_id\":\"beat-2\",\"file_path\":\"shm.py\",\"language\":\"python\",\"mode\":\"replace\",\"full_content\":\"import math\\nm, k = 1.0, 4.0\\nperiod = 2 * math.pi * math.sqrt(m / k)\\nprint(f\\\"T = {period:.3f}s\\\")\",\"highlight_lines\":[2,3],\"run_output\":{\"command\":\"python3 shm.py\",\"stdout\":\"T = 3.142s\",\"stderr\":\"\",\"exit_code\":0}}"
+        }
+      },
+      {
+        "type": "usage",
+        "usage": {
+          "inputTokens": 120,
+          "outputTokens": 48
+        }
+      },
+      {
+        "type": "finish",
+        "reason": {
+          "kind": "tool-calls"
+        }
+      }
+    ]
+  },
+  {
+    "kind": "chunks",
+    "chunks": [
+      {
+        "type": "block-start",
+        "index": 0,
+        "blockType": "tool-call"
+      },
+      {
+        "type": "tool-call-delta",
+        "index": 0,
+        "id": "course-call-6",
+        "name": "speak_beat",
+        "argumentsDelta": "{\"beat_id\":\"beat-2\",\"spoken_script\":\"Next inspect the short Python script on the code stage. With unit mass and stiffness four, the computed period is three point one four two seconds.\",\"sync_target\":{\"pane\":\"code\",\"code_lines\":[2,3]},\"speech_rate\":1,\"pause_after_ms\":250}"
+      },
+      {
+        "type": "block-end",
+        "index": 0,
+        "block": {
+          "type": "tool-call",
+          "id": "course-call-6",
+          "name": "speak_beat",
+          "arguments": "{\"beat_id\":\"beat-2\",\"spoken_script\":\"Next inspect the short Python script on the code stage. With unit mass and stiffness four, the computed period is three point one four two seconds.\",\"sync_target\":{\"pane\":\"code\",\"code_lines\":[2,3]},\"speech_rate\":1,\"pause_after_ms\":250}"
+        }
+      },
+      {
+        "type": "usage",
+        "usage": {
+          "inputTokens": 120,
+          "outputTokens": 48
+        }
+      },
+      {
+        "type": "finish",
+        "reason": {
+          "kind": "tool-calls"
+        }
+      }
+    ]
+  },
+  {
+    "kind": "chunks",
+    "chunks": [
+      {
+        "type": "block-start",
+        "index": 0,
+        "blockType": "tool-call"
+      },
+      {
+        "type": "tool-call-delta",
+        "index": 0,
+        "id": "course-call-7",
+        "name": "stage_mount_sim",
+        "argumentsDelta": "{\"beat_id\":\"beat-3\",\"sim_id\":\"shm-spring-sim\",\"title\":\"Spring Oscillator Sim\",\"renderer\":\"canvas\",\"html_bundle\":\"<div id=\\\"wrap\\\" style=\\\"width:100%;height:100%;background:#0f172a;color:#e2e8f0;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;\\\">\\n  <canvas id=\\\"stage\\\" width=\\\"320\\\" height=\\\"160\\\" style=\\\"width:100%;height:100%;display:block;\\\"></canvas>\\n</div>\\n<script>\\n(function () {\\n  var PROTOCOL = 'dsh-course-sim/v1';\\n  var canvas = document.getElementById('stage');\\n  var ctx = canvas.getContext('2d');\\n  var params = { k: 4, showVector: true };\\n  var ackCount = 0;\\n  var t = 0;\\n  var playing = true;\\n\\n  function periodOf() {\\n    return Number((2 * Math.PI * Math.sqrt(1 / Math.max(1, Number(params.k || 4)))).toFixed(2));\\n  }\\n\\n  function readouts() {\\n    return { k: Number(params.k || 4), periodS: periodOf(), ackCount: ackCount };\\n  }\\n\\n  function draw() {\\n    ctx.clearRect(0, 0, canvas.width, canvas.height);\\n    var omega = Math.sqrt(Math.max(1, Number(params.k || 4)));\\n    var x = 160 + Math.cos(omega * t) * 70;\\n    ctx.strokeStyle = '#38bdf8';\\n    ctx.lineWidth = 3;\\n    ctx.beginPath();\\n    ctx.moveTo(24, 80);\\n    ctx.lineTo(x, 80);\\n    ctx.stroke();\\n    ctx.fillStyle = '#f472b6';\\n    ctx.beginPath();\\n    ctx.arc(x, 80, 14, 0, Math.PI * 2);\\n    ctx.fill();\\n  }\\n\\n  if (window.DshSim) {\\n    window.DshSim.onInit(function (init) {\\n      ackCount += 1;\\n      Object.assign(params, init.params || {});\\n      playing = init.autoPlay !== false;\\n      draw();\\n      window.DshSim.reportTelemetry(readouts());\\n    });\\n    window.DshSim.onParamSet(function (next) {\\n      Object.assign(params, next || {});\\n      draw();\\n      window.DshSim.reportTelemetry(readouts());\\n    });\\n    window.DshSim.onControl(function (action) {\\n      if (action === 'play') playing = true;\\n      else if (action === 'pause') playing = false;\\n      else if (action === 'step') { t += 0.1; draw(); }\\n      else if (action === 'reset') { t = 0; draw(); }\\n      window.DshSim.reportTelemetry(readouts());\\n    });\\n    window.DshSim.onSnapshotRequest(readouts);\\n  } else {\\n    var port = null;\\n    var simId = '';\\n    var nonce = '';\\n    var seq = 0;\\n    window.addEventListener('message', function (ev) {\\n      var msg = ev.data;\\n      if (!msg || msg.protocol !== PROTOCOL || msg.type !== 'HOST_INIT' || !ev.ports || !ev.ports[0]) return;\\n      port = ev.ports[0];\\n      simId = msg.simId;\\n      nonce = msg.nonce;\\n      ackCount += 1;\\n      Object.assign(params, msg.initialParams || {});\\n      port.start();\\n      port.postMessage({ protocol: PROTOCOL, simId: simId, nonce: nonce, seq: seq++, type: 'SIM_INIT_ACK', appliedParams: Object.assign({}, params) });\\n    });\\n  }\\n\\n  function tick() {\\n    if (playing) t += 0.03;\\n    draw();\\n    requestAnimationFrame(tick);\\n  }\\n  requestAnimationFrame(tick);\\n})();\\n</script>\",\"controls\":[{\"kind\":\"slider\",\"name\":\"k\",\"label\":\"Stiffness k\",\"unit\":\"N/m\",\"min\":1,\"max\":25,\"step\":1,\"default_value\":4},{\"kind\":\"toggle\",\"name\":\"showVector\",\"label\":\"Show vector\",\"default_value\":true}],\"auto_play\":true,\"aspect_ratio\":\"16:9\"}"
+      },
+      {
+        "type": "block-end",
+        "index": 0,
+        "block": {
+          "type": "tool-call",
+          "id": "course-call-7",
+          "name": "stage_mount_sim",
+          "arguments": "{\"beat_id\":\"beat-3\",\"sim_id\":\"shm-spring-sim\",\"title\":\"Spring Oscillator Sim\",\"renderer\":\"canvas\",\"html_bundle\":\"<div id=\\\"wrap\\\" style=\\\"width:100%;height:100%;background:#0f172a;color:#e2e8f0;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;\\\">\\n  <canvas id=\\\"stage\\\" width=\\\"320\\\" height=\\\"160\\\" style=\\\"width:100%;height:100%;display:block;\\\"></canvas>\\n</div>\\n<script>\\n(function () {\\n  var PROTOCOL = 'dsh-course-sim/v1';\\n  var canvas = document.getElementById('stage');\\n  var ctx = canvas.getContext('2d');\\n  var params = { k: 4, showVector: true };\\n  var ackCount = 0;\\n  var t = 0;\\n  var playing = true;\\n\\n  function periodOf() {\\n    return Number((2 * Math.PI * Math.sqrt(1 / Math.max(1, Number(params.k || 4)))).toFixed(2));\\n  }\\n\\n  function readouts() {\\n    return { k: Number(params.k || 4), periodS: periodOf(), ackCount: ackCount };\\n  }\\n\\n  function draw() {\\n    ctx.clearRect(0, 0, canvas.width, canvas.height);\\n    var omega = Math.sqrt(Math.max(1, Number(params.k || 4)));\\n    var x = 160 + Math.cos(omega * t) * 70;\\n    ctx.strokeStyle = '#38bdf8';\\n    ctx.lineWidth = 3;\\n    ctx.beginPath();\\n    ctx.moveTo(24, 80);\\n    ctx.lineTo(x, 80);\\n    ctx.stroke();\\n    ctx.fillStyle = '#f472b6';\\n    ctx.beginPath();\\n    ctx.arc(x, 80, 14, 0, Math.PI * 2);\\n    ctx.fill();\\n  }\\n\\n  if (window.DshSim) {\\n    window.DshSim.onInit(function (init) {\\n      ackCount += 1;\\n      Object.assign(params, init.params || {});\\n      playing = init.autoPlay !== false;\\n      draw();\\n      window.DshSim.reportTelemetry(readouts());\\n    });\\n    window.DshSim.onParamSet(function (next) {\\n      Object.assign(params, next || {});\\n      draw();\\n      window.DshSim.reportTelemetry(readouts());\\n    });\\n    window.DshSim.onControl(function (action) {\\n      if (action === 'play') playing = true;\\n      else if (action === 'pause') playing = false;\\n      else if (action === 'step') { t += 0.1; draw(); }\\n      else if (action === 'reset') { t = 0; draw(); }\\n      window.DshSim.reportTelemetry(readouts());\\n    });\\n    window.DshSim.onSnapshotRequest(readouts);\\n  } else {\\n    var port = null;\\n    var simId = '';\\n    var nonce = '';\\n    var seq = 0;\\n    window.addEventListener('message', function (ev) {\\n      var msg = ev.data;\\n      if (!msg || msg.protocol !== PROTOCOL || msg.type !== 'HOST_INIT' || !ev.ports || !ev.ports[0]) return;\\n      port = ev.ports[0];\\n      simId = msg.simId;\\n      nonce = msg.nonce;\\n      ackCount += 1;\\n      Object.assign(params, msg.initialParams || {});\\n      port.start();\\n      port.postMessage({ protocol: PROTOCOL, simId: simId, nonce: nonce, seq: seq++, type: 'SIM_INIT_ACK', appliedParams: Object.assign({}, params) });\\n    });\\n  }\\n\\n  function tick() {\\n    if (playing) t += 0.03;\\n    draw();\\n    requestAnimationFrame(tick);\\n  }\\n  requestAnimationFrame(tick);\\n})();\\n</script>\",\"controls\":[{\"kind\":\"slider\",\"name\":\"k\",\"label\":\"Stiffness k\",\"unit\":\"N/m\",\"min\":1,\"max\":25,\"step\":1,\"default_value\":4},{\"kind\":\"toggle\",\"name\":\"showVector\",\"label\":\"Show vector\",\"default_value\":true}],\"auto_play\":true,\"aspect_ratio\":\"16:9\"}"
+        }
+      },
+      {
+        "type": "usage",
+        "usage": {
+          "inputTokens": 120,
+          "outputTokens": 48
+        }
+      },
+      {
+        "type": "finish",
+        "reason": {
+          "kind": "tool-calls"
+        }
+      }
+    ]
+  },
+  {
+    "kind": "chunks",
+    "chunks": [
+      {
+        "type": "block-start",
+        "index": 0,
+        "blockType": "tool-call"
+      },
+      {
+        "type": "tool-call-delta",
+        "index": 0,
+        "id": "course-call-8",
+        "name": "speak_beat",
+        "argumentsDelta": "{\"beat_id\":\"beat-3\",\"spoken_script\":\"Now try the spring oscillator simulation. Drag the stiffness slider to increase rigidity and watch the live readout update immediately.\",\"sync_target\":{\"pane\":\"sim\",\"sim_id\":\"shm-spring-sim\"},\"speech_rate\":1,\"pause_after_ms\":250}"
+      },
+      {
+        "type": "block-end",
+        "index": 0,
+        "block": {
+          "type": "tool-call",
+          "id": "course-call-8",
+          "name": "speak_beat",
+          "arguments": "{\"beat_id\":\"beat-3\",\"spoken_script\":\"Now try the spring oscillator simulation. Drag the stiffness slider to increase rigidity and watch the live readout update immediately.\",\"sync_target\":{\"pane\":\"sim\",\"sim_id\":\"shm-spring-sim\"},\"speech_rate\":1,\"pause_after_ms\":250}"
+        }
+      },
+      {
+        "type": "usage",
+        "usage": {
+          "inputTokens": 120,
+          "outputTokens": 48
+        }
+      },
+      {
+        "type": "finish",
+        "reason": {
+          "kind": "tool-calls"
+        }
+      }
+    ]
+  },
+  {
+    "kind": "chunks",
+    "chunks": [
+      {
+        "type": "block-start",
+        "index": 0,
+        "blockType": "text"
+      },
+      {
+        "type": "text-delta",
+        "index": 0,
+        "text": "All three beats are on the interactive course stage: formula derivation, Python verification, and interactive spring simulation."
+      },
+      {
+        "type": "block-end",
+        "index": 0,
+        "block": {
+          "type": "text",
+          "text": "All three beats are on the interactive course stage: formula derivation, Python verification, and interactive spring simulation."
+        }
+      },
+      {
+        "type": "usage",
+        "usage": {
+          "inputTokens": 120,
+          "outputTokens": 32
+        }
+      },
+      {
+        "type": "finish",
+        "reason": {
+          "kind": "stop"
+        }
+      }
+    ]
+  }
+]

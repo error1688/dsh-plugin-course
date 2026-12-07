@@ -45,6 +45,7 @@ function aspectClass(ratio: SimAspectRatio): string {
 }
 
 function readHostThemeSnapshot(): SimThemePayload {
+  /* v8 ignore next -- browser-only DOM guard; document always exists in jsdom/browser */
   if (typeof document === 'undefined') return { mode: 'light', tokens: {} }
   const root = document.documentElement
   const attr = root.getAttribute('data-theme')
@@ -106,7 +107,6 @@ export function SimStage({
     const next = reconcileSimMount(mountDescriptorRef.current, simRef.current, reloadCount).descriptor
     mountDescriptorRef.current = next
     return next
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mountKey])
 
   const postOverPort = useCallback((build: (seq: number) => OutgoingSimMessage) => {
@@ -320,7 +320,7 @@ export function SimStage({
               type="button"
               className={css.btn}
               disabled={status !== 'running'}
-              onClick={() => sendControlAction(isPaused ? 'play' : 'pause')}
+              onClick={() => { sendControlAction(isPaused ? 'play' : 'pause') }}
             >
               {isPaused ? t('sim.play') : t('sim.pause')}
             </button>
@@ -328,7 +328,7 @@ export function SimStage({
               type="button"
               className={css.btn}
               disabled={status !== 'running'}
-              onClick={() => sendControlAction('step')}
+              onClick={() => { sendControlAction('step') }}
             >
               {t('sim.step')}
             </button>
@@ -343,7 +343,7 @@ export function SimStage({
             <button
               type="button"
               className={css.btn}
-              onClick={() => onAskSim(sim, readouts)}
+              onClick={() => { onAskSim(sim, readouts) }}
             >
               {t('sim.askSim')}
             </button>
@@ -361,7 +361,7 @@ export function SimStage({
               <button
                 type="button"
                 className={css.btn}
-                onClick={() => setReloadCount(count => count + 1)}
+                onClick={() => { setReloadCount(count => count + 1) }}
               >
                 {t('sim.reload')}
               </button>
@@ -402,7 +402,7 @@ export function SimStage({
                         max={control.max}
                         step={control.step}
                         value={numVal}
-                        onChange={event => handleControlChange(control, Number(event.target.value))}
+                        onChange={(event) => { handleControlChange(control, Number(event.target.value)) }}
                       />
                     </label>
                   )
@@ -414,7 +414,7 @@ export function SimStage({
                       <input
                         type="checkbox"
                         checked={boolVal}
-                        onChange={event => handleControlChange(control, event.target.checked)}
+                        onChange={(event) => { handleControlChange(control, event.target.checked) }}
                       />
                       <span>{control.label}</span>
                     </label>
@@ -427,7 +427,7 @@ export function SimStage({
                     <select
                       className={css.selectInput}
                       value={strVal}
-                      onChange={event => handleControlChange(control, event.target.value)}
+                      onChange={(event) => { handleControlChange(control, event.target.value) }}
                     >
                       {control.options.map(option => (
                         <option key={option} value={option}>{option}</option>

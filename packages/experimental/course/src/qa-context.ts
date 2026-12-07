@@ -48,7 +48,7 @@ export interface SerializedQaContext {
 export function serializeQaAnchorContext(
   stage: QaContextStageSnapshot,
   anchor: QaAnchor,
-  customQuestion?: string | undefined,
+  customQuestion?: string,
 ): SerializedQaContext {
   const beatLine = stage.beatId !== null ? `当前节拍：${stage.beatId}` : '当前节拍：未开始'
   const narrationLine = stage.spokenScript ? `当前讲稿：${stage.spokenScript}` : undefined
@@ -100,8 +100,10 @@ export function serializeQaAnchorContext(
 
       const snippetLines: string[] = []
       if (rawLines.length > 0 && requestedLines.length > 0) {
-        const minLine = Math.max(1, requestedLines[0]! - 1)
-        const maxLine = Math.min(rawLines.length, requestedLines[requestedLines.length - 1]! + 1)
+        const firstLine = requestedLines[0] ?? 1
+        const lastLine = requestedLines[requestedLines.length - 1] ?? firstLine
+        const minLine = Math.max(1, firstLine - 1)
+        const maxLine = Math.min(rawLines.length, lastLine + 1)
         for (let ln = minLine; ln <= maxLine; ln += 1) {
           const marker = requestedLines.includes(ln) ? '>' : ' '
           snippetLines.push(`${marker} ${ln} | ${rawLines[ln - 1] ?? ''}`)
@@ -141,10 +143,10 @@ export function serializeQaAnchorContext(
       const paramEntries = Object.entries(stage.simParams)
       const paramText = paramEntries.length > 0
         ? paramEntries.map(([key, val]) => {
-            const ctrl = sim?.controls.find(c => c.name === key)
-            const unit = ctrl?.kind === 'slider' && ctrl.unit ? ctrl.unit : ''
-            return `${ctrl?.label ?? key}(${key})=${String(val)}${unit}`
-          }).join('，')
+          const ctrl = sim?.controls.find(c => c.name === key)
+          const unit = ctrl?.kind === 'slider' && ctrl.unit ? ctrl.unit : ''
+          return `${ctrl?.label ?? key}(${key})=${String(val)}${unit}`
+        }).join('，')
         : '默认参数'
       const defaultQuestion = customQuestion?.trim()
         || `在当前仿真参数（${paramText}）下，为什么会出现画面中的物理现象？`
@@ -166,6 +168,7 @@ export function serializeQaAnchorContext(
       }
     }
 
+    /* v8 ignore next 2 -- exhaustive switch; TypeScript narrows all CoursePane variants */
     default:
       return assertNever(anchor.pane)
   }
@@ -205,6 +208,7 @@ export function buildMockQaAnswerChunks(
         '2. 阻尼与初角：阻尼系数控制速度成比例的能量耗散速率；当初始摆角超过 40° 后，sin θ < θ 使回复力弱于线性近似，实际摆动周期会略大于小角公式值。\n',
         '3. 你可以点「回到课堂」继续主课，本次答疑记录保留在独立子会话中，不会打乱主课时间线。',
       ]
+    /* v8 ignore next 2 -- exhaustive switch; TypeScript narrows all CoursePane variants */
     default:
       return assertNever(context.pane)
   }

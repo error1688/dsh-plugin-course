@@ -19,4 +19,4 @@ git apply <this-repo>/repo-patches/deepseek-harness-da0d9842.patch
 pnpm install
 ```
 
-Status: Phases 0–7 done (Typert remote wiring, /course, native QA conversation, beat buffer, streaming PCM audio + autoplay unlock, committedBeatSeq live cursor, replay-beat, TTS backend status bar), lifecycle tools, phase-scoped prompts, host advisories, real DeepSeek e2e on deepseek-flash); 79 unit tests + 1 key-gated e2e, tsc clean. Next: Phase 8 web E2E and gates.
+Status: Phases 0–8 done. Phase 8: apps/web/tests/course.e2e.ts + replay fixtures (not yet run: no Chromium in dev sandbox), oxlint clean, coverage 98% lines / 90% branches, 105 unit tests + 1 key-gated real DeepSeek e2e. Next: Phase 9 publishing.

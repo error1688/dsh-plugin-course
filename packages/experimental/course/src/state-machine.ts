@@ -311,6 +311,7 @@ function applyStageMutation(
       }
     }
 
+    /* v8 ignore next 2 -- exhaustive switch; TypeScript narrows all StageMutationEvent tools */
     default:
       return assertNever(event, 'StageMutationEvent')
   }
@@ -691,6 +692,7 @@ export function transitionCourseState(
       return { state: next, previousPhase, nextPhase: next.phase, eventType: event.type }
     }
 
+    /* v8 ignore next 2 -- exhaustive switch; TypeScript narrows all CourseEvent variants */
     default:
       return assertNever(event, 'CourseEvent')
   }

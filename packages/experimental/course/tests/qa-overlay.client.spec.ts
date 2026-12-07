@@ -39,7 +39,7 @@ describe('Client raise-hand Q&A flow, TTS pause/prefetch-cancel/resume, and proj
         if (req.beatId === 'beat-1' && beat1Calls === 0) {
           beat1Calls += 1
           const deferred = Promise.withResolvers<TtsPreparedAudio>()
-          signal.addEventListener('abort', () => deferred.reject(new Error('aborted by raise-hand')), { once: true })
+          signal.addEventListener('abort', () => { deferred.reject(new Error('aborted by raise-hand')) }, { once: true })
           return deferred.promise
         }
         return Promise.resolve({
@@ -55,18 +55,18 @@ describe('Client raise-hand Q&A flow, TTS pause/prefetch-cancel/resume, and proj
     const handles: { paused: boolean; finish: () => void }[] = []
     const player: TtsPlaybackEngine = {
       play(_audio, signal): TtsPlaybackHandle {
-        const deferred = Promise.withResolvers<void>()
+        const deferred = Promise.withResolvers<undefined>()
         const item = {
           paused: false,
-          finish: () => deferred.resolve(),
+          finish: () => { deferred.resolve(undefined) },
         }
         handles.push(item)
-        signal.addEventListener('abort', () => deferred.resolve(), { once: true })
+        signal.addEventListener('abort', () => { deferred.resolve(undefined) }, { once: true })
         return {
-          finished: deferred.promise,
+          finished: deferred.promise.then(() => undefined),
           pause() { item.paused = true },
           resume() { item.paused = false },
-          cancel() { deferred.resolve() },
+          cancel() { deferred.resolve(undefined) },
         }
       },
     }

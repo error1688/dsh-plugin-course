@@ -226,7 +226,7 @@ export function computeIncrementalCodePatchFromProjections(
 export function projectCourseStateToStage(
   projection: CourseState,
   ui: LiveStageUiState,
-  prevProjection?: CourseState | null | undefined,
+  prevProjection?: CourseState | null,
 ): ProjectedCourseStageView {
   const latestBeat = projection.beats.length > 0
     ? projection.beats[projection.beats.length - 1] ?? null

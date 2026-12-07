@@ -77,7 +77,7 @@ function resolveSessionCoursePhase(ctx: Context, sessionId: SessionId): CoursePh
   const binding = typeof ctx.sessions.binding === 'function' ? ctx.sessions.binding(sessionId) : undefined
   const fromBinding = readCoursePhase(binding?.session.projections.faceOf('course').getSnapshot())
   if (fromBinding !== undefined) return fromBinding
-  const fromList = ctx.sessions.list.getSnapshot().projectionsBySession?.[sessionId]?.values?.course
+  const fromList = ctx.sessions.list.getSnapshot().projectionsBySession[sessionId]?.values.course
   return readCoursePhase(fromList)
 }
 
@@ -179,11 +179,11 @@ function createCourseStageActions(ctx: Context, sessionId: SessionId): CourseSta
     }),
     ...(typeof ctx.remote.course.synthesizeBeat === 'function'
       ? {
-          synthesizeBeat: (request, signal) => ctx.remote.course.synthesizeBeat({
-            sessionId,
-            ...request,
-          }, signal),
-        }
+        synthesizeBeat: (request, signal) => ctx.remote.course.synthesizeBeat({
+          sessionId,
+          ...request,
+        }, signal),
+      }
       : {}),
   }
 }
@@ -235,10 +235,14 @@ interface AccountSignInFace {
   open(): void
 }
 
+interface ContextWithAccountSignIn extends Context {
+  readonly accountSignIn?: AccountSignInFace
+}
+
 function resolveAccountSignIn(ctx: Context): AccountSignInFace | undefined {
-  const candidate = ctx.get('accountSignIn' as never) as Partial<AccountSignInFace> | undefined
-  if (candidate !== undefined && candidate !== null && typeof candidate.open === 'function') {
-    return candidate as AccountSignInFace
+  const candidate = (ctx as ContextWithAccountSignIn).get('accountSignIn')
+  if (candidate !== undefined && typeof candidate.open === 'function') {
+    return candidate
   }
   return undefined
 }

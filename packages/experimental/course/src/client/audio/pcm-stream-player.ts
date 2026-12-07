@@ -198,10 +198,19 @@ export class CourseAudioOutput {
     durationMs: number,
     signal: AbortSignal,
   ): TtsPlaybackHandle {
-    async function* singleChunk(): AsyncGenerator<PcmAudioChunk> {
-      yield { pcmBytes, sampleRate }
+    let yielded = false
+    const singleChunk: AsyncIterable<PcmAudioChunk> = {
+      [Symbol.asyncIterator]() {
+        return {
+          next() {
+            if (yielded) return Promise.resolve({ value: undefined, done: true })
+            yielded = true
+            return Promise.resolve({ value: { pcmBytes, sampleRate }, done: false })
+          },
+        }
+      },
     }
-    return this.playPcmStream(singleChunk(), durationMs, signal)
+    return this.playPcmStream(singleChunk, durationMs, signal)
   }
 
   /**
@@ -336,8 +345,10 @@ export class CourseAudioOutput {
       }, { once: true })
     }
 
+    const isStopped = (): boolean => settled || signal.aborted
+
     const run = async (): Promise<void> => {
-      if (signal.aborted || settled) {
+      if (isStopped()) {
         settle()
         return
       }
@@ -346,7 +357,7 @@ export class CourseAudioOutput {
       // surface `'blocked'` and wait for unlock, silent-fallback, or abort (never deadlocks).
       if (ctx.state === 'suspended') {
         const outcome = await this.waitForUnlockOrFallback(ctx, signal)
-        if (settled || signal.aborted || outcome === 'aborted') {
+        if (isStopped() || outcome === 'aborted') {
           settle()
           return
         }
@@ -367,16 +378,16 @@ export class CourseAudioOutput {
       activeIterator = iterator
       try {
         while (true) {
-          if (settled || signal.aborted) return
+          if (isStopped()) return
           const step = await iterator.next()
-          if (settled || signal.aborted) return
+          if (isStopped()) return
           if (step.done) break
           if (!(await waitIfPaused())) return
           scheduleChunk(step.value)
           scheduledAny = true
         }
       } catch (error) {
-        if (settled || signal.aborted) {
+        if (isStopped()) {
           settle()
           return
         }

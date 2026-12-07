@@ -129,7 +129,14 @@ function isFramePrefix(
 ): boolean {
   if (next.length < prev.length) return false
   for (let i = 0; i < prev.length; i += 1) {
-    if (prev[i]!.beatSeq !== next[i]!.beatSeq || prev[i]!.beatId !== next[i]!.beatId) {
+    const prevFrame = prev[i]
+    const nextFrame = next[i]
+    if (
+      prevFrame === undefined
+      || nextFrame === undefined
+      || prevFrame.beatSeq !== nextFrame.beatSeq
+      || prevFrame.beatId !== nextFrame.beatId
+    ) {
       return false
     }
   }
@@ -187,7 +194,7 @@ export function reconcileLiveBeatBuffer(
     return { state: reset, action: prev.frames.length > 0 ? { kind: 'stop' } : { kind: 'none' } }
   }
 
-  const latestBeatSeq = nextFrames[nextFrames.length - 1]!.beatSeq
+  const latestBeatSeq = nextFrames.at(-1)?.beatSeq ?? 0
   const sameCourse =
     prev.frames.length > 0 &&
     prev.courseKey === nextCourseKey &&
@@ -530,9 +537,9 @@ export class LiveBeatBufferController {
       const effectiveProjection = this.rawProjection === null
         ? null
         : sliceProjectionToBeatFrame(this.rawProjection, activeFrame, isLatest, {
-            codeFiles: this.codeCache,
-            sims: this.simCache,
-          })
+          codeFiles: this.codeCache,
+          sims: this.simCache,
+        })
       this.snapshotCache = {
         state: this.state,
         activeFrame,

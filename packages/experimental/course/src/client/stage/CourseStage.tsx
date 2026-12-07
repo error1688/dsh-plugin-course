@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import type { ReactNode, SyntheticEvent } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {
   InjectFace,
@@ -348,7 +348,7 @@ export function CourseStageView({
       voiceEnabled: initialVoiceRef.current,
       callbacks: {
         onBeatStart(index) {
-          setPlayer(prev => {
+          setPlayer((prev) => {
             const aligned = seekBeat(prev, index)
             return aligned.isPlaying ? aligned : { ...aligned, isPlaying: true }
           })
@@ -396,12 +396,12 @@ export function CourseStageView({
       setLiveTtsSnapshot(liveQueue.getSnapshot())
     })
     const unsubBuffer = controller.subscribe(() => {
-      if (controller !== null) setLiveBufferSnapshot(controller.getSnapshot())
+      setLiveBufferSnapshot(controller.getSnapshot())
     })
     return () => {
       unsubQueue()
       unsubBuffer()
-      controller?.dispose()
+      controller.dispose()
       liveQueue.dispose()
       if (liveBufferRef.current === controller) liveBufferRef.current = null
       if (liveTtsQueueRef.current === liveQueue) liveTtsQueueRef.current = null
@@ -414,10 +414,12 @@ export function CourseStageView({
     liveTtsQueueRef.current?.setVoiceEnabled(voiceEnabled)
   }, [voiceEnabled])
 
-  // Sync Mock script playlist into TtsQueue and reset player on script change.
-  useEffect(() => {
+  // Reset Mock player when script prop changes.
+  const [prevScript, setPrevScript] = useState(script)
+  if (prevScript !== script) {
+    setPrevScript(script)
     setPlayer(createBeatPlayerState(script, true))
-  }, [script])
+  }
 
   useEffect(() => {
     ttsQueueRef.current?.setBeats(
@@ -432,7 +434,7 @@ export function CourseStageView({
 
   const backendActive = hasActiveCourseProjection(projection)
   const effectiveSource = resolveEffectiveStageSource(projection, liveUi.sourcePreference)
-  const isLive = effectiveSource === 'live' && projection !== null && projection !== undefined
+  const isLive = effectiveSource === 'live' && projection !== null
 
   // Feed incoming live Host projections into the ordered per-beat visual buffer.
   // While Live mode is active, suspend the standalone Mock queue so only one queue speaks.
@@ -448,7 +450,7 @@ export function CourseStageView({
   }, [isLive, projection, ttsBackend, resolvedPlayer, skipHistoricalOnAttach])
 
   const effectiveLiveProjection: CourseState | null = useMemo(() => {
-    if (!isLive || projection === null || projection === undefined) return null
+    if (!isLive) return null
     if (liveBufferSnapshot.effectiveProjection !== null) {
       return liveBufferSnapshot.effectiveProjection
     }
@@ -514,7 +516,7 @@ export function CourseStageView({
     mockQaTimersRef.current = []
   }, [])
 
-  useEffect(() => () => cancelMockQaStream(), [cancelMockQaStream])
+  useEffect(() => () => { cancelMockQaStream() }, [cancelMockQaStream])
 
   const startMockQaStream = useCallback(
     (serialized: SerializedQaContext, questionText: string) => {
@@ -753,7 +755,7 @@ export function CourseStageView({
   )
 
   const handleCheckpointSubmit = useCallback(
-    async (event: FormEvent<HTMLFormElement>) => {
+    async (event: SyntheticEvent<HTMLFormElement>) => {
       event.preventDefault()
       if (activeCheckpoint === null || onSubmitCheckpoint === undefined || checkpointSubmitting) return
       const rawAnswer = activeCheckpoint.kind === 'single_choice'
@@ -796,7 +798,7 @@ export function CourseStageView({
     : (player.currentBeat?.spokenScript ?? null)
 
   const browserSpeechAvailable = typeof globalThis.window !== 'undefined'
-    && globalThis.window.speechSynthesis !== undefined
+    && (globalThis.window as { speechSynthesis?: SpeechSynthesis }).speechSynthesis !== undefined
     && typeof globalThis.SpeechSynthesisUtterance !== 'undefined'
 
   const liveDisplayedBackend = resolveDisplayedTtsBackend({
@@ -808,6 +810,7 @@ export function CourseStageView({
     browserSpeechAvailable,
   })
   const liveBackendLabelKey = audioBackendLocaleKey(liveDisplayedBackend) ?? 'stage.audioBackendSilent'
+  const mockAudioBackendKey = audioBackendLocaleKey(ttsSnapshot.activeBackend)
 
   const handleReplayCurrentBeat = useCallback(() => {
     void resolvedAudioOutput.unlock()
@@ -834,7 +837,7 @@ export function CourseStageView({
                 <button
                   type="button"
                   className={css.btn}
-                  onClick={() => setLiveUi(prev => ({ ...prev, sourcePreference: 'mock' }))}
+                  onClick={() => { setLiveUi(prev => ({ ...prev, sourcePreference: 'mock' })) }}
                 >
                   {t('stage.switchToMock')}
                 </button>
@@ -846,7 +849,7 @@ export function CourseStageView({
                   <button
                     type="button"
                     className={`${css.btn} ${css.btnPrimary}`}
-                    onClick={() => setLiveUi(prev => ({ ...prev, sourcePreference: 'auto' }))}
+                    onClick={() => { setLiveUi(prev => ({ ...prev, sourcePreference: 'auto' })) }}
                   >
                     {t('stage.switchToLive')}
                   </button>
@@ -862,20 +865,20 @@ export function CourseStageView({
               <span className={css.progressPill} data-testid="course-live-beat-progress">
                 {projectedView.plannedBeatsCount !== null
                   ? t('stage.liveBeatProgress', {
-                      count: String(
-                        liveBufferSnapshot.totalFrames > 0
-                          ? liveBufferSnapshot.displayIndex + 1
-                          : projectedView.beats.length,
-                      ),
-                      total: String(projectedView.plannedBeatsCount),
-                    })
+                    count: String(
+                      liveBufferSnapshot.totalFrames > 0
+                        ? liveBufferSnapshot.displayIndex + 1
+                        : projectedView.beats.length,
+                    ),
+                    total: String(projectedView.plannedBeatsCount),
+                  })
                   : t('stage.liveBeatCount', {
-                      count: String(
-                        liveBufferSnapshot.totalFrames > 0
-                          ? liveBufferSnapshot.displayIndex + 1
-                          : projectedView.beats.length,
-                      ),
-                    })}
+                    count: String(
+                      liveBufferSnapshot.totalFrames > 0
+                        ? liveBufferSnapshot.displayIndex + 1
+                        : projectedView.beats.length,
+                    ),
+                  })}
               </span>
               {liveBufferSnapshot.totalFrames > 0 && liveBufferSnapshot.pauseReason !== 'qa' && liveBufferSnapshot.pauseReason !== 'qa-pending' && (
                 <>
@@ -1009,9 +1012,9 @@ export function CourseStageView({
                   total: String(totalMockBeats),
                 })}
               </span>
-              {ttsSnapshot.status === 'playing' && audioBackendLocaleKey(ttsSnapshot.activeBackend) !== null && (
+              {ttsSnapshot.status === 'playing' && mockAudioBackendKey !== null && (
                 <span className={css.phaseBadge}>
-                  {t(audioBackendLocaleKey(ttsSnapshot.activeBackend)!)}
+                  {t(mockAudioBackendKey)}
                 </span>
               )}
               {ttsSnapshot.status === 'playing' && ttsSnapshot.prefetchedIndex !== null && (
@@ -1031,14 +1034,14 @@ export function CourseStageView({
             <button
               type="button"
               className={activeLayoutMode === 'split' ? `${css.btn} ${css.btnPrimary}` : css.btn}
-              onClick={() => handleSetLayoutMode('split')}
+              onClick={() => { handleSetLayoutMode('split') }}
             >
               {t('stage.layoutSplit')}
             </button>
             <button
               type="button"
               className={activeLayoutMode === 'tabs' ? `${css.btn} ${css.btnPrimary}` : css.btn}
-              onClick={() => handleSetLayoutMode('tabs')}
+              onClick={() => { handleSetLayoutMode('tabs') }}
             >
               {t('stage.layoutTabs')}
             </button>
@@ -1054,7 +1057,7 @@ export function CourseStageView({
                 role="tab"
                 aria-selected={activePane === pane.id}
                 className={activePane === pane.id ? `${css.btn} ${css.btnPrimary}` : css.btn}
-                onClick={() => handleSelectPane(pane.id)}
+                onClick={() => { handleSelectPane(pane.id) }}
               >
                 {pane.label}
               </button>
@@ -1140,7 +1143,7 @@ export function CourseStageView({
             </span>
           </div>
           <p className={css.checkpointQuestion}>{activeCheckpoint.question}</p>
-          <form onSubmit={event => { void handleCheckpointSubmit(event) }}>
+          <form onSubmit={(event) => { void handleCheckpointSubmit(event) }}>
             {activeCheckpoint.kind === 'single_choice' && activeCheckpoint.options !== undefined && activeCheckpoint.options.length > 0 && (
               <div className={css.checkpointOptions} role="radiogroup" aria-label={t('stage.checkpointAnswerLabel')}>
                 {activeCheckpoint.options.map((option) => {
@@ -1153,7 +1156,7 @@ export function CourseStageView({
                       aria-checked={selected}
                       disabled={checkpointSubmitting || onSubmitCheckpoint === undefined}
                       className={selected ? `${css.checkpointOption} ${css.checkpointOptionSelected}` : css.checkpointOption}
-                      onClick={() => setSelectedCheckpointOption(option.id)}
+                      onClick={() => { setSelectedCheckpointOption(option.id) }}
                     >
                       <span className={css.checkpointOptionId}>{option.id}.</span>
                       <span>{option.label}</span>
@@ -1187,7 +1190,7 @@ export function CourseStageView({
                   : t('stage.checkpointShortAnswerPlaceholder')}
                 value={checkpointDraft}
                 disabled={checkpointSubmitting || onSubmitCheckpoint === undefined}
-                onChange={event => setCheckpointDraft(event.target.value)}
+                onChange={(event) => { setCheckpointDraft(event.target.value) }}
               />
             )}
 
@@ -1450,7 +1453,7 @@ export function CourseStageTab({
   )
 
   const liveQaHost = useMemo<LiveQaHost | undefined>(() => {
-    if (retainQaSession === undefined || SessionProvider === undefined || renderSlot === undefined) {
+    if (retainQaSession === undefined) {
       return undefined
     }
     return {
@@ -1473,6 +1476,10 @@ export function CourseStageTab({
     ))
   }, [courseActions?.synthesizeBeat])
 
+  const handleDismissRemoteError = useCallback(() => {
+    setRemoteError(null)
+  }, [])
+
   return (
     <CourseStageView
       projection={projection}
@@ -1486,7 +1493,7 @@ export function CourseStageTab({
       onSkipCheckpoint={courseActions === undefined ? undefined : handleSkipCheckpoint}
       liveQaHost={liveQaHost}
       remoteError={remoteError}
-      onDismissRemoteError={() => setRemoteError(null)}
+      onDismissRemoteError={handleDismissRemoteError}
       t={t}
     />
   )

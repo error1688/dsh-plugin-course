@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import type { ReactNode, SyntheticEvent } from 'react'
 import type { SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -141,7 +141,7 @@ export function QaOverlay({
     ? (liveState.phase === 'error' ? 'error' : turnEnded ? 'completed' : answerStatus)
     : answerStatus
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault()
     const trimmed = draft.trim()
     if (trimmed.length === 0) return
@@ -239,7 +239,7 @@ export function QaOverlay({
                   aria-label={t('qa.questionLabel')}
                   placeholder={t('qa.questionPlaceholder')}
                   value={draft}
-                  onChange={event => setDraft(event.target.value)}
+                  onChange={(event) => { setDraft(event.target.value) }}
                 />
                 <button
                   type="submit"

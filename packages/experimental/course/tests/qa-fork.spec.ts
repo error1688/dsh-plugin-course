@@ -317,7 +317,11 @@ describe('Phase 3 Step 2: Raise-hand -> Session Fork Q&A -> Resume main course',
     await ctx.plugin(CourseService)
 
     // Wire a test AgentFactory whose createFromData constructs a live child Session + runs setup()
-    const createdChildren: { readonly session: Session; readonly followup: ReturnType<typeof vi.fn>; readonly inboxClear: ReturnType<typeof vi.fn> }[] = []
+    const createdChildren: {
+      readonly session: Session
+      readonly followup: ReturnType<typeof vi.fn>
+      readonly inboxClear: ReturnType<typeof vi.fn>
+    }[] = []
     const testFactory: AgentFactory = {
       async createAgent() { throw new Error('unexpected createAgent') },
       async resume() { throw new Error('unexpected resume') },

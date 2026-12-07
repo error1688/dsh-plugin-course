@@ -79,6 +79,73 @@ export function validateSpokenScript(script: string, maxChars: number, field = '
   return trimmed
 }
 
+/** Soft advisory ceiling (chars) for a single `speak_beat.spoken_script`. */
+export const SPOKEN_SCRIPT_ADVISORY_MAX_CHARS = 250
+
+/** Soft advisory ceiling (bytes) for `stage_mount_sim.html_bundle`. */
+export const SIM_BUNDLE_ADVISORY_MAX_BYTES = 4096
+
+/** Consecutive visual stage mutations without `speak_beat` before emitting a pacing reminder. */
+export const CONSECUTIVE_VISUAL_ADVISORY_THRESHOLD = 2
+
+const CJK_CHARACTER_PATTERN = /[\u4e00-\u9fff]/
+const BARE_VARIABLE_OR_GREEK_PATTERN =
+  /(?<![A-Za-z0-9_])([A-Za-z]|omega|alpha|beta|gamma|delta|theta|lambda|sigma|phi|psi|pi|tau|rho|mu|nu|epsilon|eta|zeta)(?![A-Za-z0-9_])/gi
+
+/**
+ * Collect non-blocking quality advisories for an already-valid `speak_beat.spoken_script`.
+ * Flags overly long beats (> {@link SPOKEN_SCRIPT_ADVISORY_MAX_CHARS} chars) and bare ASCII
+ * variable/Greek tokens embedded inside Chinese narration so the model self-corrects on later beats.
+ * @param spokenScript - trimmed, hard-validated spoken script.
+ * @returns zero or more actionable advisory strings (never throws).
+ */
+export function collectSpokenScriptAdvisories(spokenScript: string): readonly string[] {
+  const advisories: string[] = []
+  if (spokenScript.length > SPOKEN_SCRIPT_ADVISORY_MAX_CHARS) {
+    advisories.push(
+      `spoken_script is ${spokenScript.length} chars (> ${SPOKEN_SCRIPT_ADVISORY_MAX_CHARS}); aim for 60-150 chars per beat for crisp audio pacing.`,
+    )
+  }
+  if (CJK_CHARACTER_PATTERN.test(spokenScript)) {
+    const seen = new Set<string>()
+    for (const match of spokenScript.matchAll(BARE_VARIABLE_OR_GREEK_PATTERN)) {
+      const token = match[1]
+      if (token !== undefined) seen.add(token)
+    }
+    if (seen.size > 0) {
+      const samples = [...seen].slice(0, 6).join(', ')
+      advisories.push(
+        `spoken_script contains bare ASCII variable/Greek token(s) (${samples}); pronounce variables and Greek letters in Chinese (e.g. ω -> "欧米伽", k -> "劲度系数") for clear TTS.`,
+      )
+    }
+  }
+  return advisories
+}
+
+/**
+ * Collect non-blocking size advisories when `stage_mount_sim.html_bundle` exceeds 4 KB.
+ * @param bundleBytes - UTF-8 byte length of the mounted `html_bundle`.
+ * @returns zero or one advisory string (never throws).
+ */
+export function collectSimBundleAdvisories(bundleBytes: number): readonly string[] {
+  if (bundleBytes <= SIM_BUNDLE_ADVISORY_MAX_BYTES) return []
+  return [
+    `html_bundle is ${bundleBytes} bytes (> ${SIM_BUNDLE_ADVISORY_MAX_BYTES} bytes); keep interactive simulations compact (<= 4 KB) to avoid output truncation.`,
+  ]
+}
+
+/**
+ * Collect a non-blocking pacing reminder when consecutive visual stage actions occur without `speak_beat`.
+ * @param consecutiveVisualCount - number of visual mutations since the last `speak_beat`.
+ * @returns zero or one advisory string (never throws).
+ */
+export function collectConsecutiveVisualAdvisories(consecutiveVisualCount: number): readonly string[] {
+  if (consecutiveVisualCount < CONSECUTIVE_VISUAL_ADVISORY_THRESHOLD) return []
+  return [
+    `${consecutiveVisualCount} consecutive visual stage actions without speak_beat; alternate 1 visual action + 1 speak_beat instead of batching silent visual updates.`,
+  ]
+}
+
 /** Result of applying deterministic 1-based line hunks to a code buffer. */
 export interface CodePatchApplication {
   readonly content: string

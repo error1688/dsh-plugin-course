@@ -210,6 +210,7 @@ export const courseStateSchema: z.ZodType<CourseState> = z.object({
   planningTopic: z.string().nullable(),
   planningGoal: z.string().nullable(),
   planningTargetLevel: z.string().nullable(),
+  planningBeatsCount: z.number().int().positive().nullable().optional(),
   outline: courseOutlineSchema.nullable(),
   activePane: coursePaneSchema,
   math: mathBoardStateSchema,

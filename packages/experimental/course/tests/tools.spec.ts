@@ -173,7 +173,7 @@ describe('@deepseek-ai/dsh-course Cordis plugin & 5 teaching tools', () => {
     }, agent)
     expect(codeInit.isError).toBe(false)
     if (!codeInit.isError) {
-      expect(codeInit.value).toEqual({
+      expect(codeInit.value).toMatchObject({
         ok: true,
         file_path: 'shm.py',
         revision: 1,
@@ -206,7 +206,7 @@ describe('@deepseek-ai/dsh-course Cordis plugin & 5 teaching tools', () => {
     }, agent)
     expect(codePatch.isError).toBe(false)
     if (!codePatch.isError) {
-      expect(codePatch.value).toEqual({
+      expect(codePatch.value).toMatchObject({
         ok: true,
         file_path: 'shm.py',
         revision: 2,
@@ -221,7 +221,7 @@ describe('@deepseek-ai/dsh-course Cordis plugin & 5 teaching tools', () => {
       sim_id: 'shm-canvas',
       title: '弹簧振子相位仿真',
       renderer: 'canvas',
-      html_bundle: '<canvas id="stage"></canvas><script>/* sim */</script>',
+      html_bundle: '<canvas id="stage"></canvas><script>/* dsh-course-sim/v1 HOST_INIT -> SIM_INIT_ACK */</script>',
       controls: [
         { kind: 'slider', name: 'k', label: '劲度系数', unit: 'N/m', min: 1, max: 50, step: 1, default_value: 10 },
         { kind: 'toggle', name: 'showVelocity', label: '显示速度矢量', default_value: true },

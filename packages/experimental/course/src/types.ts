@@ -266,6 +266,7 @@ export interface CourseState {
   readonly planningTopic: string | null
   readonly planningGoal: string | null
   readonly planningTargetLevel: string | null
+  readonly planningBeatsCount?: number | null | undefined
   readonly outline: CourseOutline | null
   readonly activePane: CoursePane
   readonly math: MathBoardState
@@ -329,6 +330,7 @@ export type CourseEvent =
     readonly topic: string
     readonly outlineGoal?: string
     readonly targetLevel?: string
+    readonly plannedBeatsCount?: number
   }
   | {
     readonly type: 'COMMIT_OUTLINE'

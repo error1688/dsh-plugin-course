@@ -22,6 +22,7 @@ import {
   transitionCourseState,
 } from './state-machine.ts'
 import { CourseError } from './errors.ts'
+import { registerCoursePrompts, registerCourseSkill } from './prompts.ts'
 import { forkCourseQaSession, serializeHostQaContext } from './qa-fork.ts'
 import { CourseRemoteController } from './remote.ts'
 import { registerCourseTools } from './tools.ts'
@@ -61,11 +62,41 @@ export {
   courseStateSchema,
   createCourseProjection,
 } from './projection.ts'
-export { COURSE_TOOL_NAMES, registerCourseTools } from './tools.ts'
+export {
+  COURSE_LIFECYCLE_TOOL_NAMES,
+  COURSE_TEACHING_TOOL_NAMES,
+  COURSE_TOOL_NAMES,
+  registerCourseTools,
+} from './tools.ts'
+export {
+  buildCourseQaTutorPrompt,
+  COURSE_PROMPT_SECTION_NAME,
+  COURSE_QA_TUTOR_SECTION_NAME,
+  COURSE_SKILL_NAME,
+  loadCourseSkillMarkdown,
+  parseCourseSkillMarkdown,
+  registerCoursePrompts,
+  registerCourseQaTutorPrompt,
+  registerCourseSkill,
+  renderCoursePhasePrompt,
+  resolveCourseSkillPath,
+} from './prompts.ts'
+export type { ParsedCourseSkill } from './prompts.ts'
+export {
+  SIM_HTML_REQUIRED_KEYWORDS,
+  validateSimHtmlBundleProtocol,
+} from './sim-protocol.ts'
+export type { SimHtmlProtocolCheckResult } from './sim-protocol.ts'
 export {
   applyCodeHunks,
+  collectConsecutiveVisualAdvisories,
+  collectSimBundleAdvisories,
+  collectSpokenScriptAdvisories,
+  CONSECUTIVE_VISUAL_ADVISORY_THRESHOLD,
   requireNonEmptyString,
+  SIM_BUNDLE_ADVISORY_MAX_BYTES,
   splitCodeLines,
+  SPOKEN_SCRIPT_ADVISORY_MAX_CHARS,
   utf8ByteLength,
   validateSimControls,
   validateSpokenScript,
@@ -131,6 +162,7 @@ export interface StartPlanningInput {
   readonly topic: string
   readonly outlineGoal?: string
   readonly targetLevel?: string
+  readonly plannedBeatsCount?: number
 }
 
 /** Input for {@link CourseService.commitOutline}. */
@@ -248,6 +280,12 @@ export class CourseService extends Service {
     this.projectionHandle = await this.ctx.sessionProjections.register(createCourseProjection())
     this.ctx.fiber.assertActive()
     registerCourseTools(this.ctx, this)
+    this.ctx.inject(['systemPrompt'], (scope) => {
+      registerCoursePrompts(scope, this)
+    })
+    this.ctx.inject(['skills'], (scope) => {
+      registerCourseSkill(scope)
+    })
     new CourseRemoteController(this.ctx)
   }
 
@@ -292,6 +330,7 @@ export class CourseService extends Service {
       topic: input.topic,
       ...(input.outlineGoal === undefined ? {} : { outlineGoal: input.outlineGoal }),
       ...(input.targetLevel === undefined ? {} : { targetLevel: input.targetLevel }),
+      ...(input.plannedBeatsCount === undefined ? {} : { plannedBeatsCount: input.plannedBeatsCount }),
     })
   }
 

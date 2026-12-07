@@ -11,6 +11,42 @@ import type { SimControl, SimParamValue, SimRenderer } from './types.ts'
 /** Wire protocol identifier carried on every simulation message. */
 export const SIM_PROTOCOL = 'dsh-course-sim/v1' as const
 
+/** Required protocol markers verified on Host `stage_mount_sim.html_bundle` inputs. */
+export const SIM_HTML_REQUIRED_KEYWORDS = [SIM_PROTOCOL, 'INIT_ACK'] as const
+
+/** Result returned by {@link validateSimHtmlBundleProtocol}. */
+export type SimHtmlProtocolCheckResult =
+  | { readonly ok: true }
+  | {
+    readonly ok: false
+    readonly missing: readonly string[]
+    readonly message: string
+  }
+
+/**
+ * Verify that an HTML bundle passed to `stage_mount_sim` declares the
+ * `dsh-course-sim/v1` protocol and handles the `INIT_ACK` (`SIM_INIT_ACK`)
+ * handshake. Returns a self-correction error message when any keyword is absent.
+ * @param htmlBundle - raw `html_bundle` submitted by the model.
+ * @returns validation status with missing keywords and fix instructions on failure.
+ */
+export function validateSimHtmlBundleProtocol(htmlBundle: string): SimHtmlProtocolCheckResult {
+  const missing = SIM_HTML_REQUIRED_KEYWORDS.filter(keyword => !htmlBundle.includes(keyword))
+  if (missing.length === 0) {
+    return { ok: true }
+  }
+  const missingList = missing.map(token => `"${token}"`).join(', ')
+  return {
+    ok: false,
+    missing,
+    message:
+      `stage_mount_sim rejected html_bundle: missing required ${SIM_PROTOCOL} handshake keyword(s): ${missingList}. `
+      + 'Ensure the simulation bundle implements the dsh-course-sim/v1 handshake '
+      + '(listening for HOST_INIT, binding ev.ports[0], and sending { protocol: "dsh-course-sim/v1", simId, nonce, seq, type: "SIM_INIT_ACK", appliedParams }) '
+      + 'and retry stage_mount_sim with a compliant html_bundle.',
+  }
+}
+
 /** Handshake deadline (ms) for `SIM_READY` and `SIM_INIT_ACK`. */
 export const SIM_HANDSHAKE_TIMEOUT_MS = 3000
 

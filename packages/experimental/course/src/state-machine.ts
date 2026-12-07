@@ -94,6 +94,7 @@ export function createInitialCourseState(lastSummary: string | null = null): Cou
     planningTopic: null,
     planningGoal: null,
     planningTargetLevel: null,
+    planningBeatsCount: null,
     outline: null,
     activePane: 'math',
     math: { steps: [], highlightedStepId: null },
@@ -338,12 +339,19 @@ export function transitionCourseState(
   switch (event.type) {
     case 'START_PLANNING': {
       const topic = requireNonEmptyString(event.topic, 'topic')
+      if (
+        event.plannedBeatsCount !== undefined
+        && (!Number.isInteger(event.plannedBeatsCount) || event.plannedBeatsCount < 1)
+      ) {
+        throw new CourseError('planned_beats_count must be an integer >= 1', 'COURSE_INVALID_INPUT')
+      }
       const next: CourseState = {
         ...createInitialCourseState(state.lastSummary),
         phase: 'PLANNING',
         planningTopic: topic,
         planningGoal: event.outlineGoal?.trim() || null,
         planningTargetLevel: event.targetLevel?.trim() || null,
+        planningBeatsCount: event.plannedBeatsCount ?? null,
       }
       return { state: next, previousPhase, nextPhase: next.phase, eventType: event.type }
     }

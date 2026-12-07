@@ -13,12 +13,14 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { installModelSelection } from '@deepseek-ai/dsh-agent'
 import type { AgentHandle } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { buildForkSeed, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionData } from '@deepseek-ai/dsh-session-data'
 import { CourseError } from './errors.ts'
+import { registerCourseQaTutorPrompt } from './prompts.ts'
 import { serializeQaAnchorContext } from './qa-context.ts'
 import type { SerializedQaContext } from './qa-context.ts'
 import type { CourseState, QaAnchor, SimParamValue } from './types.ts'
@@ -185,15 +187,27 @@ export async function forkCourseQaSession(
     )
   }
 
+  const inheritedRoute = agents.get(mainSession.id)?.model.current()
+    ?? mainSession.requestHeader()?.config
+
   let handle: AgentHandle
   try {
     handle = await agents.createFromData(childData, {
       mode: 'create',
+      ...(inheritedRoute === undefined
+        ? {}
+        : { agentOptions: { provider: inheritedRoute.provider, model: inheritedRoute.model } }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
-      setup(_agentCtx, agent) {
+      setup(agentCtx, agent) {
         // Clear any pending main-course inbox items inherited at the fork boundary
         // so the Q&A child agent only answers the learner's circled question.
         agent.inbox.clear()
+        // Wire model-selection listener so the forked side agent emits model-switch
+        // notices on agent/pre-step just like client-ui-sidechat.
+        installModelSelection(agentCtx)
+        if (agentCtx.get('systemPrompt') !== undefined) {
+          registerCourseQaTutorPrompt(agentCtx, childId, serialized.promptBlock)
+        }
       },
     })
   } catch (error) {

@@ -43,6 +43,9 @@
       "path": "../../session/session-projection"
     },
     {
+      "path": "../../skill/skill"
+    },
+    {
       "path": "../text-to-speech"
     },
     {

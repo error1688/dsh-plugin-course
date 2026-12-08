@@ -1,0 +1,19 @@
+# Interactive course composition: isolates `textToSpeech` inside `optional-course`
+# so enabling this bundle alongside `read-aloud-bundle` causes neither duplicate
+# entry IDs nor duplicate `deepseek-tts` provider registration, while still sharing
+# root `deepseekAuth`, `sessions`, `sessionProjections`, `tools`, and `ctx.course`.
+- insert:
+    - id: optional-course
+      name: cordis:group
+      group: true
+      isolate:
+        textToSpeech: true
+      config:
+        - id: course-text-to-speech
+          name: '@deepseek-ai/dsh-text-to-speech'
+          config:
+            defaultProvider: deepseek-tts
+        - id: course-text-to-speech-deepseek
+          name: '@deepseek-ai/dsh-text-to-speech-deepseek'
+        - id: course
+          name: '@deepseek-ai/dsh-course'

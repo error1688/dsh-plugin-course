@@ -1,0 +1,3 @@
+Interactive course turns a session into a synchronized three-pane teaching stage in the right sidebar: a KaTeX Math Board for step-by-step derivations, a CodeMirror Code Stage for incremental patches and run output, and a sandboxed Interactive Sim with bidirectional parameter controls.
+
+Spoken beat narration uses DeepSeek cloud speech synthesis when a DeepSeek account sign-in or API key is configured, and falls back to browser speech synthesis or a silent cadence timer when cloud synthesis is unavailable. Raising a hand forks an isolated side Q&A session so follow-up questions never alter the main course timeline.

@@ -28,13 +28,15 @@
 
 ## 安装
 
-需要 DSH `0.2.3-alpha.4` 或更新的版本。在终端运行：
+需要 DSH `0.3.0-alpha.1` 或更新的 0.3 版本。在终端运行：
 
 ```sh
-dsh plugin --profile web add "github:error1688/dsh-plugin-course#cc936e47061cc4da303eb6f5c6b29838159c6015&path:dist-standalone"
+dsh plugin --profile web add "github:error1688/dsh-plugin-course#2c170a1ceabb4cee9052c4cd2bcdccb2fa1a2bc3&path:dist-standalone"
 ```
 
 装好后插件会自动启用，不用另外配置。
+
+还在用 DSH 0.2.x？把命令里的 commit 换成 `cc936e47061cc4da303eb6f5c6b29838159c6015`（插件 0.1.0）。
 
 ## 开始第一节课
 
@@ -78,9 +80,9 @@ dsh plugin --profile web remove @deepseek-ai/dsh-course
 
 ```bash
 git clone https://github.com/deepseek-ai/deepseek-harness
-cd deepseek-harness && git checkout da0d9842
+cd deepseek-harness && git checkout dsh-v0.3.0-alpha.1
 cp -r <本仓库>/packages/experimental/course <本仓库>/packages/experimental/course-bundle packages/experimental/
-git apply <本仓库>/repo-patches/deepseek-harness-da0d9842.patch
+git apply <本仓库>/repo-patches/deepseek-harness-dsh-v0.3.0-alpha.1.patch
 pnpm install
 ```
 

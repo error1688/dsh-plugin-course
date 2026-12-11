@@ -28,13 +28,15 @@ Any step can be replayed.
 
 ## Install
 
-Requires DSH `0.2.3-alpha.4` or newer. In a terminal:
+Requires DSH `0.3.0-alpha.1` or a newer 0.3 release. In a terminal:
 
 ```sh
-dsh plugin --profile web add "github:error1688/dsh-plugin-course#cc936e47061cc4da303eb6f5c6b29838159c6015&path:dist-standalone"
+dsh plugin --profile web add "github:error1688/dsh-plugin-course#2c170a1ceabb4cee9052c4cd2bcdccb2fa1a2bc3&path:dist-standalone"
 ```
 
 The plugin turns itself on after installing. No setup needed.
+
+Still on DSH 0.2.x? Use commit `cc936e47061cc4da303eb6f5c6b29838159c6015` instead (plugin 0.1.0).
 
 ## Your first lesson
 
@@ -78,9 +80,9 @@ To develop inside the DSH source:
 
 ```bash
 git clone https://github.com/deepseek-ai/deepseek-harness
-cd deepseek-harness && git checkout da0d9842
+cd deepseek-harness && git checkout dsh-v0.3.0-alpha.1
 cp -r <this-repo>/packages/experimental/course <this-repo>/packages/experimental/course-bundle packages/experimental/
-git apply <this-repo>/repo-patches/deepseek-harness-da0d9842.patch
+git apply <this-repo>/repo-patches/deepseek-harness-dsh-v0.3.0-alpha.1.patch
 pnpm install
 ```
 

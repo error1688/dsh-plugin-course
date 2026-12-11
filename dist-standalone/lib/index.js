@@ -2513,7 +2513,7 @@ function registerCourseTools(ctx, service) {
 	}
 	const courseStartPlanning = defineTool({
 		name: "course_start_planning",
-		environment: "independent",
+		host: "independent",
 		description: "Enter course PLANNING phase from IDLE for a requested topic. Records the topic, learning goal, target level, and estimated beat count before verification.",
 		parameters: {
 			topic: {
@@ -2593,7 +2593,7 @@ function registerCourseTools(ctx, service) {
 	});
 	const courseCommitOutline = defineTool({
 		name: "course_commit_outline",
-		environment: "independent",
+		host: "independent",
 		description: "Commit the verified lesson outline and artifacts during PLANNING, transitioning PLANNING -> TEACHING and unlocking the 5 teaching stage tools.",
 		parameters: {
 			course_id: {
@@ -2723,7 +2723,7 @@ function registerCourseTools(ctx, service) {
 	});
 	const courseComplete = defineTool({
 		name: "course_complete",
-		environment: "independent",
+		host: "independent",
 		description: "Conclude the active interactive course during TEACHING with a summary, transitioning TEACHING -> IDLE.",
 		parameters: { summary: {
 			type: "string",
@@ -2781,7 +2781,7 @@ function registerCourseTools(ctx, service) {
 	});
 	const mathAppendStep = defineTool({
 		name: "math_append_step",
-		environment: "independent",
+		host: "independent",
 		description: "Append one KaTeX derivation step to the Math Board during TEACHING. Keep latex strictly symbolic (no surrounding $ or $$ delimiters); put spoken explanation in speak_beat.",
 		parameters: {
 			beat_id: {
@@ -2895,7 +2895,7 @@ function registerCourseTools(ctx, service) {
 	});
 	const codeApplyPatch = defineTool({
 		name: "code_apply_patch",
-		environment: "independent",
+		host: "independent",
 		description: "Initialize or incrementally patch a code buffer on the Code Stage during TEACHING, with optional 1-based line highlights and verified execution output.",
 		parameters: {
 			beat_id: {
@@ -3082,7 +3082,7 @@ function registerCourseTools(ctx, service) {
 	});
 	const stageMountSim = defineTool({
 		name: "stage_mount_sim",
-		environment: "independent",
+		host: "independent",
 		description: "Mount a self-contained Canvas or SVG interactive simulation onto the Interactive Sim stage during TEACHING, along with bidirectional parameter controls synced over postMessage.",
 		parameters: {
 			beat_id: {
@@ -3325,7 +3325,7 @@ function registerCourseTools(ctx, service) {
 	});
 	const speakBeat = defineTool({
 		name: "speak_beat",
-		environment: "independent",
+		host: "independent",
 		description: "Emit the pure spoken Chinese narration for one teaching beat during TEACHING. spoken_script must contain natural spoken words only—no LaTeX ($ or \\commands), Markdown code, or HTML tags.",
 		parameters: {
 			beat_id: {
@@ -3460,7 +3460,7 @@ function registerCourseTools(ctx, service) {
 	});
 	const checkpointPrompt = defineTool({
 		name: "checkpoint_prompt",
-		environment: "independent",
+		host: "independent",
 		description: "Open an interactive comprehension checkpoint during TEACHING. Transitions the course to CHECKPOINT and concludes the current turn until the student submits an answer or skips.",
 		parameters: {
 			beat_id: {

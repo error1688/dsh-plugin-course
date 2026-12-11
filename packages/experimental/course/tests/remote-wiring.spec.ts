@@ -25,9 +25,9 @@ import CourseService, {
 class ForkableArraySessionData extends ArraySessionData {
   constructor(
     log: CheckSessionLogResult,
-    private readonly service: MemoryTestSessionDataService,
+    service: MemoryTestSessionDataService,
   ) {
-    super(log)
+    super(log, service)
   }
 
   override async fork(childId: SessionId, options: SessionForkOptions): Promise<SessionData> {
@@ -541,7 +541,7 @@ describe('Phase 5 Round 1: CourseRemoteController & ordered beatFrames projectio
       syncTarget: { pane: 'code', codeLines: [3] },
     })
 
-    const projected = ctx.sessionProjections.snapshot(mainSession).values.course
+    const projected = ctx.sessionProjections.getProjections(mainSession).values.course
     expect(projected?.beatFrames).toHaveLength(2)
     expect(projected?.beatFrames[0]).toMatchObject({
       beatSeq: 1,

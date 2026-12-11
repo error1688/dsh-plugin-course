@@ -3,6 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent, Inbox, Model } from '@deepseek-ai/dsh-agent'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import { buildSessionHeader, checkSessionLog, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
@@ -21,6 +22,7 @@ let nextCallSeq = 0
 async function setupCourseContext() {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
@@ -74,7 +76,7 @@ function createStubAgent(
 function createLiveSession(ctx: Context, rawId: string): { session: Session; agent: Agent; dispose: () => void } {
   const id = SessionId(rawId)
   const log = checkSessionLog(id, buildSessionHeader(id), undefined, undefined, 'snapshot')
-  const data = new ArraySessionData(log)
+  const data = new ArraySessionData(log, ctx.sessionData)
   const session = (ctx.sessions as SessionStore).prepare(data, { mode: 'create' })
   const dispose = ctx.sessions.enter(session)
   ctx.sessions.announce(session)
@@ -292,7 +294,7 @@ describe('@deepseek-ai/dsh-course Cordis plugin & 5 teaching tools', () => {
     expect(state.activeCheckpoint?.checkpointId).toBe('cp-shm-1')
 
     // Verify the Session Projection read by client useProjection('course') carries all 5 tools' state
-    const projected = ctx.sessionProjections.snapshot(session).values.course
+    const projected = ctx.sessionProjections.getProjections(session).values.course
     expect(projected).toEqual(state)
 
     const events = await session.readEvents()
@@ -348,7 +350,7 @@ describe('@deepseek-ai/dsh-course Cordis plugin & 5 teaching tools', () => {
       SessionLogOffset(parentEvents.length),
       'snapshot',
     )
-    const childSession = (ctx.sessions as SessionStore).prepare(new ArraySessionData(childLog), { mode: 'create' })
+    const childSession = (ctx.sessions as SessionStore).prepare(new ArraySessionData(childLog, ctx.sessionData), { mode: 'create' })
     ctx.sessions.enter(childSession)
     ctx.sessions.announce(childSession)
 
@@ -364,6 +366,7 @@ describe('@deepseek-ai/dsh-course Cordis plugin & 5 teaching tools', () => {
   it('cancels a running main Agent on raiseHand, injects summary on resumeFromQa, and wakes Agent on submitCheckpoint', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
@@ -374,7 +377,7 @@ describe('@deepseek-ai/dsh-course Cordis plugin & 5 teaching tools', () => {
 
     const id = SessionId('course-agent-hooks')
     const log = checkSessionLog(id, buildSessionHeader(id), undefined, undefined, 'snapshot')
-    const session = (ctx.sessions as SessionStore).prepare(new ArraySessionData(log), { mode: 'create' })
+    const session = (ctx.sessions as SessionStore).prepare(new ArraySessionData(log, ctx.sessionData), { mode: 'create' })
     ctx.sessions.enter(session)
     ctx.sessions.announce(session)
 

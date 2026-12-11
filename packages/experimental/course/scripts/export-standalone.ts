@@ -54,7 +54,7 @@ const REQUIRED_LIB_FILES = [
 ] as const
 
 /** Version of the standalone plugin package, independent of the DSH host version. */
-const STANDALONE_VERSION = '0.1.0'
+const STANDALONE_VERSION = '0.2.0'
 
 const SOURCE_MAP_COMMENT_RE = /\r?\n\/\/# sourceMappingURL=[^\r\n]+\s*$/
 

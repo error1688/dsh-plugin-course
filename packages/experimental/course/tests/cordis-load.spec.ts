@@ -3,6 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Agent, Inbox, Model } from '@deepseek-ai/dsh-agent'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import { buildSessionHeader, checkSessionLog, SessionId } from '@deepseek-ai/dsh-session'
 import type { Session } from '@deepseek-ai/dsh-session'
@@ -20,7 +21,7 @@ const testSignal = new AbortController().signal
 function createLiveSessionAndAgent(ctx: Context, rawId: string): { session: Session; agent: Agent } {
   const id = SessionId(rawId)
   const log = checkSessionLog(id, buildSessionHeader(id), undefined, undefined, 'snapshot')
-  const session = (ctx.sessions as SessionStore).prepare(new ArraySessionData(log), { mode: 'create' })
+  const session = (ctx.sessions as SessionStore).prepare(new ArraySessionData(log, ctx.sessionData), { mode: 'create' })
   ctx.sessions.enter(session)
   ctx.sessions.announce(session)
   const model: Model = {
@@ -62,6 +63,7 @@ describe('@deepseek-ai/dsh-course Cordis Loader verification', () => {
     onTestFinished(() => ctx.fiber.dispose())
 
     await ctx.plugin(Loader)
+    ctx.loader.builtins['session-data'] = MemorySessionDataService
     ctx.loader.builtins['session-store'] = SessionStore
     ctx.loader.builtins['session-projection'] = SessionProjectionRegistry
     ctx.loader.builtins['system-prompt'] = SystemPrompt
@@ -69,6 +71,7 @@ describe('@deepseek-ai/dsh-course Cordis Loader verification', () => {
     ctx.loader.builtins['tool-registry-native'] = NativeToolRegistry
     ctx.loader.builtins['course'] = CourseService
 
+    await ctx.loader.create({ name: 'cordis:session-data' })
     await ctx.loader.create({ name: 'cordis:session-store' })
     await ctx.loader.create({ name: 'cordis:session-projection' })
     await ctx.loader.create({ name: 'cordis:system-prompt' })
@@ -116,7 +119,7 @@ describe('@deepseek-ai/dsh-course Cordis Loader verification', () => {
     })
     expect(okResult.isError).toBe(false)
     expect(ctx.course.getState(session).math.steps).toHaveLength(1)
-    expect(ctx.sessionProjections.snapshot(session).values.course?.phase).toBe('TEACHING')
+    expect(ctx.sessionProjections.getProjections(session).values.course?.phase).toBe('TEACHING')
 
     const tooLargeResult = await executeToolFixture(ctx, {
       signal: testSignal,
@@ -141,7 +144,7 @@ describe('@deepseek-ai/dsh-course Cordis Loader verification', () => {
 
     expect(ctx.get('course')).toBeUndefined()
     expect(ctx.tools.getAll().map(tool => tool.name)).toEqual([])
-    expect('course' in ctx.sessionProjections.snapshot(session).values).toBe(false)
+    expect('course' in ctx.sessionProjections.getProjections(session).values).toBe(false)
 
     // 5. Reload restores ctx.course, all 5 tools, and recovers persisted Session state
     const reloadedEntryId = await ctx.loader.create({ name: 'cordis:course', config: {} })
@@ -164,6 +167,7 @@ describe('@deepseek-ai/dsh-course Cordis Loader verification', () => {
     const courseFiber = ctx.plugin(CourseService)
     expect(ctx.get('course')).toBeUndefined()
 
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
@@ -186,6 +190,7 @@ describe('@deepseek-ai/dsh-course Cordis Loader verification', () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
 
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)

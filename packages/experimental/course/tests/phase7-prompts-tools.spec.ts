@@ -37,9 +37,9 @@ let callSeq = 0
 class ForkableArraySessionData extends ArraySessionData {
   constructor(
     log: CheckSessionLogResult,
-    private readonly service: MemoryTestSessionDataService,
+    service: MemoryTestSessionDataService,
   ) {
-    super(log)
+    super(log, service)
   }
 
   override async fork(childId: SessionId, options: SessionForkOptions): Promise<SessionData> {

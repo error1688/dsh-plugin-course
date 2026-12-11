@@ -16,7 +16,7 @@ const _deepseek_ai_dsh_course_course_abortCourse_result$schema = () => (_deepsee
 }))
 let _deepseek_ai_dsh_course_course_followTtsStatus_result$schema$value
 const _deepseek_ai_dsh_course_course_followTtsStatus_result$schema = () => (_deepseek_ai_dsh_course_course_followTtsStatus_result$schema$value ??= z.object({
-  'state': z.union([z.literal("ready"), z.literal("sign-in-required"), z.literal("unavailable")]).readonly(),
+  'state': z.union([z.literal("ready"), z.literal("unavailable"), z.literal("sign-in-required")]).readonly(),
   'synthesis': z.object({
   'voices': z.array(z.string()).readonly(),
   'voice': z.string().readonly(),
@@ -189,7 +189,7 @@ const $remote = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":175,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":126,"column":3},
     },
     'course/followTtsStatus': {
       service: 'courseRemote',
@@ -204,9 +204,9 @@ const $remote = createTypertRemoteInfo({
         typeSymbol: '@deepseek-ai/dsh-course/types#CourseTtsStatus',
         create: _deepseek_ai_dsh_course_course_followTtsStatus_result$schema,
         description: 'current status followed by each distinct change.',
-        jsonSchema: {"type":"object","properties":{"state":{"type":"string","enum":["ready","sign-in-required","unavailable"]},"synthesis":{"type":"object","properties":{"voices":{"type":"array","items":{"type":"string"}},"voice":{"type":"string"},"sampleRate":{"type":"number"}},"required":["voices","voice","sampleRate"],"additionalProperties":true}},"required":["state"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"state":{"type":"string","enum":["ready","unavailable","sign-in-required"]},"synthesis":{"type":"object","properties":{"voices":{"type":"array","items":{"type":"string"}},"voice":{"type":"string"},"sampleRate":{"type":"number"}},"required":["voices","voice","sampleRate"],"additionalProperties":true}},"required":["state"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":285,"column":10},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":238,"column":10},
     },
     'course/raiseHand': {
       service: 'courseRemote',
@@ -239,7 +239,7 @@ const $remote = createTypertRemoteInfo({
         description: 'forked Q&A child Session id, committed phase, and serialized context.',
         jsonSchema: {"type":"object","properties":{"qaSessionId":{"type":"string"},"phase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"serializedContext":{"type":"string"}},"required":["qaSessionId","phase","serializedContext"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":231,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":184,"column":9},
     },
     'course/resumeFromQa': {
       service: 'courseRemote',
@@ -271,7 +271,7 @@ const $remote = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":265,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":218,"column":9},
     },
     'course/skipCheckpoint': {
       service: 'courseRemote',
@@ -303,7 +303,7 @@ const $remote = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":210,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":163,"column":9},
     },
     'course/startCourse': {
       service: 'courseRemote',
@@ -335,7 +335,7 @@ const $remote = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":155,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":104,"column":3},
     },
     'course/submitCheckpoint': {
       service: 'courseRemote',
@@ -367,7 +367,7 @@ const $remote = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":190,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":143,"column":9},
     },
     'course/synthesizeBeat': {
       service: 'courseRemote',
@@ -401,7 +401,7 @@ const $remote = createTypertRemoteInfo({
         description: 'whole-sample PCM frames in playback order.',
         jsonSchema: {"type":"object","properties":{"pcm":{"type":"string","description":"Base64-encoded 16-bit signed little-endian mono PCM samples."},"sampleRate":{"type":"number","description":"Samples per second of the encoded PCM frame."}},"required":["pcm","sampleRate"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":311,"column":10},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":251,"column":10},
     },
   },
 }, z)
@@ -551,6 +551,18 @@ export const TYPERT = {
         ],
         "types": [
           {
+            "name": "ActionCardDecision",
+            "declaration": "export interface ActionCardDecision {\n    readonly cardId: ActionCardId;\n    readonly action: string;\n    readonly phase: string;\n    readonly data?: ActionCardFields | undefined;\n}"
+          },
+          {
+            "name": "ActionCardFields",
+            "declaration": "export type ActionCardFields = Readonly<Record<string, JsonValue>>;"
+          },
+          {
+            "name": "ActionCardId",
+            "declaration": "export type ActionCardId = Branded<'ActionCardId'>;"
+          },
+          {
             "name": "ActiveCheckpoint",
             "declaration": "export interface ActiveCheckpoint {\n    readonly checkpointId: string;\n    readonly beatId: string;\n    readonly kind: CheckpointKind;\n    readonly question: string;\n    readonly spokenPrompt?: string | undefined;\n    readonly options?: readonly CheckpointOption[] | undefined;\n    readonly anchor?: CheckpointAnchor | undefined;\n    readonly allowSkip: boolean;\n}"
           },
@@ -559,8 +571,16 @@ export const TYPERT = {
             "declaration": "export interface ActiveQaState {\n    readonly qaSessionId: SessionId;\n    readonly anchor: QaAnchor;\n    readonly question?: string | undefined;\n    readonly serializedContext?: string | undefined;\n    readonly answerStatus: QaAnswerStatus;\n    readonly answerText?: string | undefined;\n    readonly resumeCursor: ResumeCursor;\n}"
           },
           {
+            "name": "AfterScheduleRecord",
+            "declaration": "export interface AfterScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: 'after';\n    readonly title: string;\n    readonly prompt: string;\n    readonly afterSeconds: number;\n    readonly scheduledAt: string;\n}"
+          },
+          {
             "name": "AgentCancelCause",
             "declaration": "export type AgentCancelCause = { readonly kind: 'user'; } | { readonly kind: 'parent'; } | { readonly kind: 'hook'; readonly reason: string; } | { readonly kind: 'disposed'; };"
+          },
+          {
+            "name": "AgentMessageSource",
+            "declaration": "export interface AgentMessageSource {\n    readonly kind: 'agent-message';\n    readonly form: 'relay';\n    readonly senderSessionId: SessionId;\n}"
           },
           {
             "name": "ApprovalOutcome",
@@ -585,6 +605,10 @@ export const TYPERT = {
           {
             "name": "AssistantStreamRecord",
             "declaration": "export type AssistantStreamRecord = { readonly type: 'text-chunks'; readonly time0: number; readonly index: number; readonly dt: readonly number[]; readonly texts: readonly string[]; } | { readonly type: 'reasoning-chunks'; readonly time0: number; readonly index: number; readonly dt: readonly number[]; readonly texts: readonly string[]; } | { readonly type: 'tool-call-chunks'; readonly time0: number; readonly index: number; readonly dt: readonly number[]; readonly id: ToolCallId; readonly name?: string; readonly args: readonly string[]; } | { readonly type: 'chunk'; readonly time: number; readonly chunk: StreamChunk; };"
+          },
+          {
+            "name": "AtScheduleRecord",
+            "declaration": "export interface AtScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: 'at';\n    readonly title: string;\n    readonly prompt: string;\n    readonly scheduledAt: string;\n}"
           },
           {
             "name": "AttachmentId",
@@ -639,8 +663,28 @@ export const TYPERT = {
             "declaration": "export interface CodeStageState {\n    readonly activeFilePath: string | null;\n    readonly files: Readonly<Record<string, CodeFileState>>;\n}"
           },
           {
+            "name": "CommandId",
+            "declaration": "export type CommandId = Branded<'CommandId'>;"
+          },
+          {
+            "name": "CommandSource",
+            "declaration": "export type CommandSource = CommandSourceMap[keyof CommandSourceMap];"
+          },
+          {
+            "name": "CommandSourceMap",
+            "declaration": "export interface CommandSourceMap {\n    user: { kind: 'user'; };\n}"
+          },
+          {
             "name": "CommitOutlineInput",
             "declaration": "export interface CommitOutlineInput {\n    readonly courseId: string;\n    readonly title: string;\n    readonly beatsCount: number;\n    readonly verifiedArtifacts?: readonly VerifiedArtifact[];\n}"
+          },
+          {
+            "name": "CompactionCheckpointSource",
+            "declaration": "export type CompactionCheckpointSource = typeof COMPACT_CHECKPOINT_MARKER & { readonly compactionId: CompactionId; readonly sourceCommandId?: CommandId; };"
+          },
+          {
+            "name": "CompactionId",
+            "declaration": "export type CompactionId = Branded<'CompactionId'>;"
           },
           {
             "name": "ContentBlock",
@@ -663,12 +707,16 @@ export const TYPERT = {
             "declaration": "export interface ContextSnapshotSection {\n    readonly name: string;\n    readonly text: string;\n}"
           },
           {
+            "name": "ContinuableSubagentDescriptorData",
+            "declaration": "export interface ContinuableSubagentDescriptorData extends SubagentDescriptorBase {\n    readonly mode: 'continuable';\n    readonly label: string;\n    readonly agentProvider?: string;\n    readonly agentModel?: string;\n    readonly agentReasoningEffort?: ReasoningEffortId;\n    readonly persona?: string;\n    readonly toolFilter?: ToolRestriction;\n}"
+          },
+          {
             "name": "CourseBeatFrame",
             "declaration": "export interface CourseBeatFrame {\n    readonly beatSeq: number;\n    readonly beatId: string;\n    readonly spokenScript: string;\n    readonly speechRate: number;\n    readonly pauseAfterMs: number;\n    readonly activePane: CoursePane;\n    readonly mathStepIds: readonly string[];\n    readonly highlightedMathStepId: string | null;\n    readonly codeActiveFilePath: string | null;\n    readonly codeFileRevisions: Readonly<Record<string, number>>;\n    readonly codeHighlightLines: readonly number[];\n    readonly simId: string | null;\n    readonly simMountRevision: number | null;\n    readonly simParams: Readonly<Record<string, SimParamValue>>;\n    readonly syncTarget?: BeatSyncTarget | undefined;\n}"
           },
           {
             "name": "CourseEvent",
-            "declaration": "export type CourseEvent = { readonly type: 'START_PLANNING'; readonly topic: string; readonly outlineGoal?: string; readonly targetLevel?: string; } | { readonly type: 'COMMIT_OUTLINE'; readonly courseId: string; readonly title: string; readonly beatsCount: number; readonly verifiedArtifacts?: readonly VerifiedArtifact[]; } | StageMutationEvent | { readonly type: 'SPEAK_BEAT'; readonly beatId: string; readonly spokenScript: string; readonly syncTarget?: BeatSyncTarget; readonly speechRate?: number; readonly pauseAfterMs?: number; readonly prefetchHint?: string; } | { readonly type: 'ENTER_CHECKPOINT'; readonly checkpointId: string; readonly beatId: string; readonly kind: CheckpointKind; readonly question: string; readonly spokenPrompt?: string; readonly options?: readonly CheckpointOption[]; readonly anchor?: CheckpointAnchor; readonly allowSkip?: boolean; } | { readonly type: 'SUBMIT_CHECKPOINT'; readonly checkpointId: string; readonly answer: string; readonly elapsedMs: number; } | { readonly type: 'SKIP_CHECKPOINT'; readonly checkpointId: string; readonly reason?: string; } | { readonly type: 'RAISE_HAND'; readonly qaSessionId: SessionId; readonly anchor: QaAnchor; readonly question?: string; readonly serializedContext?: string; readonly answerStatus?: QaAnswerStatus; readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>; readonly audioOffsetMs: number; } | { readonly type: 'UPDATE_QA_STATUS'; readonly qaSessionId: SessionId; readonly answerStatus: QaAnswerStatus; readonly answerText?: string; } | { readonly type: 'RESUME_FROM_QA'; readonly qaSessionId: SessionId; readonly summaryNote?: string; } | { readonly type: 'COMPLETE_COURSE'; readonly summary?: string; } | { readonly type: 'ABORT_COURSE'; readonly reason: string; };"
+            "declaration": "export type CourseEvent = { readonly type: 'START_PLANNING'; readonly topic: string; readonly outlineGoal?: string; readonly targetLevel?: string; readonly plannedBeatsCount?: number; } | { readonly type: 'COMMIT_OUTLINE'; readonly courseId: string; readonly title: string; readonly beatsCount: number; readonly verifiedArtifacts?: readonly VerifiedArtifact[]; } | StageMutationEvent | { readonly type: 'SPEAK_BEAT'; readonly beatId: string; readonly spokenScript: string; readonly syncTarget?: BeatSyncTarget; readonly speechRate?: number; readonly pauseAfterMs?: number; readonly prefetchHint?: string; } | { readonly type: 'ENTER_CHECKPOINT'; readonly checkpointId: string; readonly beatId: string; readonly kind: CheckpointKind; readonly question: string; readonly spokenPrompt?: string; readonly options?: readonly CheckpointOption[]; readonly anchor?: CheckpointAnchor; readonly allowSkip?: boolean; } | { readonly type: 'SUBMIT_CHECKPOINT'; readonly checkpointId: string; readonly answer: string; readonly elapsedMs: number; } | { readonly type: 'SKIP_CHECKPOINT'; readonly checkpointId: string; readonly reason?: string; } | { readonly type: 'RAISE_HAND'; readonly qaSessionId: SessionId; readonly anchor: QaAnchor; readonly question?: string; readonly serializedContext?: string; readonly answerStatus?: QaAnswerStatus; readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>; readonly audioOffsetMs: number; } | { readonly type: 'UPDATE_QA_STATUS'; readonly qaSessionId: SessionId; readonly answerStatus: QaAnswerStatus; readonly answerText?: string; } | { readonly type: 'RESUME_FROM_QA'; readonly qaSessionId: SessionId; readonly summaryNote?: string; } | { readonly type: 'COMPLETE_COURSE'; readonly summary?: string; } | { readonly type: 'ABORT_COURSE'; readonly reason: string; };"
           },
           {
             "name": "CourseOutline",
@@ -684,7 +732,7 @@ export const TYPERT = {
           },
           {
             "name": "CourseState",
-            "declaration": "export interface CourseState {\n    readonly phase: CoursePhase;\n    readonly planningTopic: string | null;\n    readonly planningGoal: string | null;\n    readonly planningTargetLevel: string | null;\n    readonly outline: CourseOutline | null;\n    readonly activePane: CoursePane;\n    readonly math: MathBoardState;\n    readonly code: CodeStageState;\n    readonly sim: SimStageState | null;\n    readonly beats: readonly BeatEntry[];\n    readonly beatFrames: readonly CourseBeatFrame[];\n    readonly activeCheckpoint: ActiveCheckpoint | null;\n    readonly settledCheckpoints: readonly SettledCheckpoint[];\n    readonly activeQa: ActiveQaState | null;\n    readonly lastSummary: string | null;\n}"
+            "declaration": "export interface CourseState {\n    readonly phase: CoursePhase;\n    readonly planningTopic: string | null;\n    readonly planningGoal: string | null;\n    readonly planningTargetLevel: string | null;\n    readonly planningBeatsCount?: number | null | undefined;\n    readonly outline: CourseOutline | null;\n    readonly activePane: CoursePane;\n    readonly math: MathBoardState;\n    readonly code: CodeStageState;\n    readonly sim: SimStageState | null;\n    readonly beats: readonly BeatEntry[];\n    readonly beatFrames: readonly CourseBeatFrame[];\n    readonly activeCheckpoint: ActiveCheckpoint | null;\n    readonly settledCheckpoints: readonly SettledCheckpoint[];\n    readonly activeQa: ActiveQaState | null;\n    readonly lastSummary: string | null;\n}"
           },
           {
             "name": "CourseTransitionResult",
@@ -703,6 +751,22 @@ export const TYPERT = {
             "declaration": "export interface EpochHeader {\n    config: LlmCallConfig;\n    adapterDefaults?: LlmCallConfigAdapterDefaults;\n    tools?: ToolSchema[];\n    system?: never;\n}"
           },
           {
+            "name": "EveryScheduleDispatchChange",
+            "declaration": "export interface EveryScheduleDispatchChange {\n    readonly version: 1;\n    readonly operation: 'dispatch';\n    readonly id: ScheduleId;\n    readonly acceptedAt: string;\n}"
+          },
+          {
+            "name": "EveryScheduleRecord",
+            "declaration": "export interface EveryScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: 'every';\n    readonly title: string;\n    readonly prompt: string;\n    readonly everySeconds: number;\n    readonly scheduledAt: string;\n}"
+          },
+          {
+            "name": "FeedbackCategory",
+            "declaration": "export type FeedbackCategory = 'task-result' | 'instruction-following' | 'product-interaction' | 'service-stability' | 'resource-cost' | 'security-privacy-permission' | 'other';"
+          },
+          {
+            "name": "FeedbackRecord",
+            "declaration": "export interface FeedbackRecord {\n    readonly text?: string;\n    readonly category?: FeedbackCategory;\n}"
+          },
+          {
             "name": "FileAttachmentRef",
             "declaration": "export interface FileAttachmentRef {\n    attachmentId: AttachmentId;\n    name: string;\n    bytes: number;\n}"
           },
@@ -719,6 +783,46 @@ export const TYPERT = {
             "declaration": "export interface FinishReasonMap {\n    stop: { kind: 'stop'; };\n    'tool-calls': { kind: 'tool-calls'; };\n    'max-tokens': { kind: 'max-tokens'; };\n    aborted: { kind: 'aborted'; failure: LlmFailure; };\n    error: { kind: 'error'; failure: LlmFailure; };\n}"
           },
           {
+            "name": "GoalBlockReason",
+            "declaration": "export interface GoalBlockReason {\n    readonly code: string;\n    readonly message: string;\n}"
+          },
+          {
+            "name": "GoalChangeMeta",
+            "declaration": "export type GoalChangeMeta = GoalSnapshotChangeMeta | GoalClearChangeMeta;"
+          },
+          {
+            "name": "GoalClearChangeMeta",
+            "declaration": "export interface GoalClearChangeMeta {\n    readonly kind: 'goal/change';\n    readonly version: 1;\n    readonly operation: 'clear';\n    readonly cleared: GoalRef;\n    readonly clearedAt: number;\n}"
+          },
+          {
+            "name": "GoalId",
+            "declaration": "export type GoalId = Branded<'GoalId'>;"
+          },
+          {
+            "name": "GoalMessageSource",
+            "declaration": "export interface GoalMessageSource {\n    readonly kind: 'goal';\n    readonly goalId: GoalId;\n    readonly revision: number;\n    readonly round: number;\n}"
+          },
+          {
+            "name": "GoalOperation",
+            "declaration": "export type GoalOperation = 'create' | 'edit' | 'pause' | 'resume' | 'complete' | 'block' | 'clear';"
+          },
+          {
+            "name": "GoalPhase",
+            "declaration": "export type GoalPhase = 'active' | 'paused' | 'blocked' | 'complete';"
+          },
+          {
+            "name": "GoalRef",
+            "declaration": "export interface GoalRef {\n    readonly id: GoalId;\n    readonly revision: number;\n}"
+          },
+          {
+            "name": "GoalSnapshot",
+            "declaration": "export interface GoalSnapshot extends GoalRef {\n    readonly objective: string;\n    readonly phase: GoalPhase;\n    readonly blockedReason?: GoalBlockReason;\n    readonly maxGoalRounds: number;\n}"
+          },
+          {
+            "name": "GoalSnapshotChangeMeta",
+            "declaration": "export interface GoalSnapshotChangeMeta {\n    readonly kind: 'goal/change';\n    readonly version: 1;\n    readonly operation: Exclude<GoalOperation, 'clear'>;\n    readonly goal: GoalSnapshot;\n    readonly roundsStarted: number;\n    readonly createdAt: number;\n    readonly updatedAt: number;\n}"
+          },
+          {
             "name": "ImageAttachmentRef",
             "declaration": "export interface ImageAttachmentRef {\n    attachmentId: AttachmentId;\n    mediaType: ImageMediaType;\n    bytes: number;\n    width: number;\n    height: number;\n    name?: string;\n    originalDimensions?: { width: number; height: number; };\n}"
           },
@@ -731,12 +835,60 @@ export const TYPERT = {
             "declaration": "export type ImageMediaType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';"
           },
           {
+            "name": "ImageOffloadTarget",
+            "declaration": "export interface ImageOffloadTarget {\n    seq: SessionSeq;\n    imageIndexes: number[];\n}"
+          },
+          {
             "name": "InboxTarget",
             "declaration": "export type InboxTarget = 'next-turn' | 'next-step';"
           },
           {
+            "name": "JobId",
+            "declaration": "export type JobId = Branded<'JobId'>;"
+          },
+          {
+            "name": "JobOutcome",
+            "declaration": "export interface JobOutcome {\n    status: 'completed' | 'killed' | 'failed';\n    detail?: string;\n    exitCode?: number;\n    result?: string;\n}"
+          },
+          {
+            "name": "JobRegisteredData",
+            "declaration": "export interface JobRegisteredData {\n    readonly jobId: JobId;\n    readonly owner: SessionId;\n    readonly kind: string;\n    readonly label: string;\n    readonly startedAt: number;\n    readonly toolCall?: JobToolCall;\n}"
+          },
+          {
+            "name": "JobSettleCause",
+            "declaration": "export type JobSettleCause = 'producer' | 'kill' | 'teardown';"
+          },
+          {
+            "name": "JobSettledData",
+            "declaration": "export interface JobSettledData extends JobRegisteredData {\n    readonly finishedAt: number;\n    readonly status: JobOutcome['status'];\n    readonly cause: JobSettleCause;\n    readonly producerReported: boolean;\n    readonly detail?: string;\n}"
+          },
+          {
+            "name": "JobToolCall",
+            "declaration": "export interface JobToolCall {\n    readonly callId: SessionEventMap['tool/call']['callId'];\n    readonly rootCallId: SessionEventMap['tool/call']['callId'];\n}"
+          },
+          {
             "name": "JsonValue",
             "declaration": "export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue; };"
+          },
+          {
+            "name": "KnownCatalogMode",
+            "declaration": "export type KnownCatalogMode = { readonly mode: 'one-shot'; readonly label?: string; } | { readonly mode: 'continuable'; readonly label: string; };"
+          },
+          {
+            "name": "LegacyAfterScheduleRecord",
+            "declaration": "export interface LegacyAfterScheduleRecord extends Omit<AfterScheduleRecord, 'title'> {\n    readonly title?: string;\n}"
+          },
+          {
+            "name": "LegacyAtScheduleRecord",
+            "declaration": "export interface LegacyAtScheduleRecord extends Omit<AtScheduleRecord, 'title'> {\n    readonly title?: string;\n}"
+          },
+          {
+            "name": "LegacyEveryScheduleRecord",
+            "declaration": "export interface LegacyEveryScheduleRecord extends Omit<EveryScheduleRecord, 'title'> {\n    readonly title?: string;\n}"
+          },
+          {
+            "name": "LegacyScheduleRecord",
+            "declaration": "export type LegacyScheduleRecord = LegacyAfterScheduleRecord | LegacyAtScheduleRecord | LegacyEveryScheduleRecord;"
           },
           {
             "name": "LlmCallConfig",
@@ -775,6 +927,26 @@ export const TYPERT = {
             "declaration": "export interface MessageBase {\n    readonly id: MessageId;\n    readonly content: readonly ContentBlock[];\n    readonly source: MessageSource;\n}"
           },
           {
+            "name": "MessageFeedbackDelete",
+            "declaration": "export interface MessageFeedbackDelete {\n    readonly sessionId: SessionId;\n    readonly messageId: MessageId;\n}"
+          },
+          {
+            "name": "MessageFeedbackItem",
+            "declaration": "export interface MessageFeedbackItem {\n    readonly messageId: MessageId;\n    readonly rating: MessageFeedbackRating;\n    readonly note?: string;\n    readonly category?: FeedbackCategory;\n    readonly version: MessageFeedbackVersion;\n    readonly createdAt: number;\n    readonly updatedAt: number;\n}"
+          },
+          {
+            "name": "MessageFeedbackPut",
+            "declaration": "export interface MessageFeedbackPut {\n    readonly sessionId: SessionId;\n    readonly item: MessageFeedbackItem;\n}"
+          },
+          {
+            "name": "MessageFeedbackRating",
+            "declaration": "export type MessageFeedbackRating = 'positive' | 'negative';"
+          },
+          {
+            "name": "MessageFeedbackVersion",
+            "declaration": "export type MessageFeedbackVersion = Branded<'MessageFeedbackVersion'>;"
+          },
+          {
             "name": "MessageId",
             "declaration": "export type MessageId = Branded<'MessageId'>;"
           },
@@ -788,7 +960,7 @@ export const TYPERT = {
           },
           {
             "name": "MessageSourceMap",
-            "declaration": "export interface MessageSourceMap {\n    user: { kind: 'user'; };\n    model: ModelMessageSource;\n    tool: ToolMessageSource;\n    'system-prompt': SystemPromptMessageSource;\n    'model-selection': { kind: 'model-selection'; } & ContextFormed;\n    'user-approval': { kind: 'user-approval'; } & ContextFormed;\n    'tool-registry': { kind: 'tool-registry'; };\n    course: { readonly kind: 'course'; readonly reason: 'checkpoint-answer' | 'checkpoint-skip' | 'qa-question' | 'qa-resume'; };\n}"
+            "declaration": "export interface MessageSourceMap {\n    user: { kind: 'user'; };\n    model: ModelMessageSource;\n    tool: ToolMessageSource;\n    'system-prompt': SystemPromptMessageSource;\n    'model-selection': { kind: 'model-selection'; } & ContextFormed;\n    'skill-invocation': SkillInvocationSource;\n    'user-approval': { kind: 'user-approval'; } & ContextFormed;\n    'tool-registry': { kind: 'tool-registry'; };\n    'working-directory': { kind: 'working-directory'; };\n    'action-cards': { kind: 'action-cards'; through: SessionSeq; } & ContextFormed;\n    'team-message': TeamMessageSource;\n    'todo-reminder': { kind: 'todo-reminder'; } & ContextFormed;\n    'agent-message': AgentMessageSource;\n    'subagent-settled': SubagentSettledMessageSource;\n    'user-rpc': { kind: 'user'; rpcId: SessionRequestId; clientTimeZone?: string; principal?: Principal; };\n    'retry-rpc': { kind: 'retry'; rpcId: SessionRequestId; clientTimeZone?: string; principal?: Principal; };\n    'ptc-mode': { kind: 'ptc-mode'; };\n    'cordis-host-runner': { kind: 'cordis-host-runner'; };\n    course: { readonly kind: 'course'; readonly reason: 'checkpoint-answer' | 'checkpoint-skip' | 'qa-question' | 'qa-resume'; };\n    goal: GoalMessageSource;\n    'plugin-reference': PluginReferenceSource;\n    schedule: { kind: 'schedule'; } & ContextFormed;\n    'session-reference': SessionReferenceSource;\n    'compact-checkpoint': CompactionCheckpointSource;\n    'user-question-reply': { kind: 'user-question-reply'; callId: ToolCallId; outcome: 'answered'; };\n}"
           },
           {
             "name": "ModelMessageSource",
@@ -799,8 +971,44 @@ export const TYPERT = {
             "declaration": "export interface ModelSelection {\n    provider: string;\n    model: string;\n    reasoningEffort?: ReasoningEffortId;\n}"
           },
           {
+            "name": "OneShotScheduleDispatchChange",
+            "declaration": "export interface OneShotScheduleDispatchChange {\n    readonly version: 1;\n    readonly operation: 'dispatch';\n    readonly id: ScheduleId;\n}"
+          },
+          {
+            "name": "OneShotSubagentDescriptorData",
+            "declaration": "export interface OneShotSubagentDescriptorData extends SubagentDescriptorBase {\n    readonly mode: 'one-shot';\n    readonly label?: string;\n}"
+          },
+          {
+            "name": "OptionalSessionSeq",
+            "declaration": "export type OptionalSessionSeq = SessionSeq | null;"
+          },
+          {
+            "name": "PcmAudioChunk",
+            "declaration": "export interface PcmAudioChunk {\n    readonly pcmBytes: Uint8Array;\n    readonly sampleRate: number;\n}"
+          },
+          {
+            "name": "PluginReferenceSource",
+            "declaration": "export interface PluginReferenceSource {\n    readonly kind: 'plugin-reference';\n    readonly form: 'recall';\n    readonly version: 1;\n    readonly packages: readonly { readonly packageName: string; readonly label: string; }[];\n}"
+          },
+          {
+            "name": "Principal",
+            "declaration": "export type Principal = PrincipalMap[keyof PrincipalMap];"
+          },
+          {
+            "name": "PrincipalMap",
+            "declaration": "export interface PrincipalMap {\n    owner: { readonly kind: 'owner'; };\n}"
+          },
+          {
             "name": "ProviderRequestId",
             "declaration": "export type ProviderRequestId = Branded<'ProviderRequestId'>;"
+          },
+          {
+            "name": "PtcDispatchEventData",
+            "declaration": "export interface PtcDispatchEventData extends PtcDispatchStartEventData {\n    isError: boolean;\n    content: ContentBlock[];\n    meta?: JsonValue;\n    error?: { name: string; code: string; reason?: string; };\n}"
+          },
+          {
+            "name": "PtcDispatchStartEventData",
+            "declaration": "export interface PtcDispatchStartEventData {\n    rootCallId: ToolCallId;\n    parentCallId: ToolCallId;\n    subCallId: ToolCallId;\n    name: string;\n    arguments: unknown;\n}"
           },
           {
             "name": "QaAnchor",
@@ -816,7 +1024,7 @@ export const TYPERT = {
           },
           {
             "name": "ReadonlySessionData",
-            "declaration": "export interface ReadonlySessionData {\n    readonly header: SessionHeader;\n    readonly inheritedEventCount: SessionLogOffset;\n    readonly seq: SessionLogOffset;\n    readonly isEmpty: boolean;\n    readonly persistedEventCount?: SessionLogOffset;\n    readEvents(fromSeq?: SessionLogOffset, toSeqExclusive?: SessionLogOffset): Promise<readonly SessionEvent[]>;\n    eventAt(seq: SessionSeq): SessionEvent | undefined;\n    snapshotEvents(fromSeq?: SessionLogOffset, toSeqExclusive?: SessionLogOffset): readonly SessionEvent[];\n    evaluateState<S>(definition: SessionStateDefinition<string, S>): S;\n    fork(childId: SessionId, options: SessionForkOptions): Promise<SessionData>;\n}"
+            "declaration": "export interface ReadonlySessionData {\n    readonly header: SessionHeader;\n    readonly inheritedEventCount: SessionLogOffset;\n    readonly seq: SessionLogOffset;\n    readonly isEmpty: boolean;\n    readonly persistedEventCount?: SessionLogOffset;\n    readEvents(fromSeq?: SessionLogOffset, toSeqExclusive?: SessionLogOffset): Promise<readonly SessionEvent[]>;\n    eventAt(seq: SessionSeq): SessionEvent | undefined;\n    snapshotEvents(fromSeq?: SessionLogOffset, toSeqExclusive?: SessionLogOffset): readonly SessionEvent[];\n    getState(key: string): SessionStateEntry<unknown> | undefined;\n    getStates(keys?: SessionStateKeySelection): SessionStateSnapshot;\n    fork(childId: SessionId, options: SessionForkOptions): Promise<SessionData>;\n}"
           },
           {
             "name": "ReasoningBlock",
@@ -847,6 +1055,30 @@ export const TYPERT = {
             "declaration": "export interface ResumeFromQaInput {\n    readonly qaSessionId: SessionId;\n    readonly summaryNote?: string;\n}"
           },
           {
+            "name": "SandboxMode",
+            "declaration": "export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access';"
+          },
+          {
+            "name": "ScheduleChange",
+            "declaration": "export type ScheduleChange = ScheduleCreateChange | ScheduleDeleteChange | ScheduleDispatchChange;"
+          },
+          {
+            "name": "ScheduleCreateChange",
+            "declaration": "export interface ScheduleCreateChange {\n    readonly version: 1;\n    readonly operation: 'create';\n    readonly schedule: LegacyScheduleRecord;\n}"
+          },
+          {
+            "name": "ScheduleDeleteChange",
+            "declaration": "export interface ScheduleDeleteChange {\n    readonly version: 1;\n    readonly operation: 'delete';\n    readonly id: ScheduleId;\n}"
+          },
+          {
+            "name": "ScheduleDispatchChange",
+            "declaration": "export type ScheduleDispatchChange = OneShotScheduleDispatchChange | EveryScheduleDispatchChange;"
+          },
+          {
+            "name": "ScheduleId",
+            "declaration": "export type ScheduleId = Branded<'ScheduleId'>;"
+          },
+          {
             "name": "Session",
             "declaration": "export interface Session {\n    readonly surface: SessionSurface;\n    readonly header: SessionHeader;\n    readonly inheritedEventCount: SessionLogOffset;\n    readonly id: SessionId;\n    readonly firstLiveSeq: SessionLogOffset;\n    readonly firstLifecycleSeq: SessionLogOffset;\n    eventAt(seq: SessionSeq): SessionEvent | undefined;\n    snapshotEvents(fromSeq?: SessionLogOffset, toSeqExclusive?: SessionLogOffset): readonly SessionEvent[];\n    readEvents(fromSeq?: SessionLogOffset, toSeqExclusive?: SessionLogOffset): Promise<readonly SessionEvent[]>;\n    ownEvents(): readonly SessionEvent[];\n    isOwnSeq(seq: SessionSeq): boolean;\n    readonly seq: SessionLogOffset;\n    readonly currentBatchPublication: SessionEvent | undefined;\n    append(inputs: readonly SessionEventInput[]): readonly SessionEvent[];\n    append<T extends SessionEventType>(type: T, data: SessionEventMap[T], ...opts: T extends SurfaceEventType ? [opts: SurfaceIntent<T>] : []): SessionEvent<T>;\n    requestHeader(): EpochHeader | undefined;\n    requestContext(): RequestContext | undefined;\n    toolHistory(): ToolHistory;\n    deriveMessages(): Message[];\n    deriveEventMessage(event: SessionEvent): Message | null;\n    readonlyView(): ReadonlySessionData;\n}"
           },
@@ -864,7 +1096,7 @@ export const TYPERT = {
           },
           {
             "name": "SessionEventMap",
-            "declaration": "export interface SessionEventMap {\n    'turn/start': { turn: number; };\n    'turn/end': { turn: number; reason: TurnEndReason; };\n    'step/start': { turn: number; step: number; };\n    'step/end': { turn: number; step: number; };\n    'user/message': UserMessage;\n    'developer/message': { turn: number; step: number; message: DeveloperMessage; headerSeq?: SessionSeq; };\n    'system/message': { turn: number; step: number; message: SystemMessage; };\n    'assistant/message': { turn: number; step: number; message: AssistantMessage; stream: AssistantStreamRecord[]; usage?: TokenUsage; interrupted?: true; };\n    'assistant/attempt': { turn: number; step: number; stream: AssistantStreamRecord[]; };\n    'tool/call': { turn: number; step: number; callId: ToolCallId; name: string; arguments: string; };\n    'tool/result': { turn: number; step: number; message: ToolResultMessage; error?: { name: string; code: string; reason?: string; }; meta?: JsonValue; };\n    'request/header': { header: EpochHeader; reason: RequestHeaderReason; startsSeries?: true; };\n    'request/context': RequestContext;\n    'session/end-seed': { inherited?: true; };\n    'agent/inbox/spliced': { target: InboxTarget; start: number; removedCount?: number; inserted: UserMessage[]; outcome?: 'canceled'; };\n    'model/selection': ModelSelection;\n    'approval/asked': { id: ApprovalRequestId; toolName: string; callId?: ToolCallId; reason?: string; };\n    'approval/decided': { id: ApprovalRequestId; outcome: ApprovalOutcome; };\n    'approval/policy': { policy: ApprovalPolicy; source?: 'delegation'; };\n}"
+            "declaration": "export interface SessionEventMap {\n    'turn/start': { turn: number; };\n    'turn/end': { turn: number; reason: TurnEndReason; };\n    'step/start': { turn: number; step: number; };\n    'step/end': { turn: number; step: number; };\n    'user/message': UserMessage;\n    'developer/message': { turn: number; step: number; message: DeveloperMessage; headerSeq?: SessionSeq; };\n    'system/message': { turn: number; step: number; message: SystemMessage; };\n    'assistant/message': { turn: number; step: number; message: AssistantMessage; stream: AssistantStreamRecord[]; usage?: TokenUsage; interrupted?: true; };\n    'assistant/attempt': { turn: number; step: number; stream: AssistantStreamRecord[]; };\n    'tool/call': { turn: number; step: number; callId: ToolCallId; name: string; arguments: string; };\n    'tool/result': { turn: number; step: number; message: ToolResultMessage; error?: { name: string; code: string; reason?: string; }; meta?: JsonValue; };\n    'request/header': { header: EpochHeader; reason: RequestHeaderReason; startsSeries?: true; };\n    'request/context': RequestContext;\n    'session/end-seed': { inherited?: true; };\n    'agent/inbox/spliced': { target: InboxTarget; start: number; removedCount?: number; inserted: UserMessage[]; outcome?: 'canceled'; };\n    'model/selection': ModelSelection;\n    'approval/asked': { id: ApprovalRequestId; toolName: string; callId?: ToolCallId; reason?: string; };\n    'approval/decided': { id: ApprovalRequestId; outcome: ApprovalOutcome; };\n    'approval/policy': { policy: ApprovalPolicy; source?: 'delegation'; };\n    'working-directory/change': { cwd: string; };\n    'workspace-root/change': { cwd: string; host?: { id: string; cwd: string; }; };\n    'sandbox/mode': { mode: SandboxMode; source?: 'delegation'; };\n    'action-cards/decision': ActionCardDecision;\n    'agent-preset/selected': { agentPreset: string; };\n    'team/mode': { enabled: boolean; };\n    'team/member': { version: 2; teamId: TeamId; member: TeamMemberSnapshot; };\n    'team/task': { version: 2; teamId: TeamId; task: TeamTaskSnapshot; };\n    'team/message/queued': { version: 2; teamId: TeamId; message: TeamMessageSnapshot; };\n    'team/message/delivered': { version: 2; teamId: TeamId; messageId: TeamMessageId; targetId: SessionId; };\n    'image/offload': { targets: ImageOffloadTarget[]; };\n    'session/title': SessionTitleEventData;\n    'todo/write': { todos: TodoItem[]; };\n    'command/run': { commandId: CommandId; name: string; args?: string; source: CommandSource; };\n    'command/done': { commandId: CommandId; kind: 'success' | 'error'; text?: string; sourceEventSeq?: import('@deepseek-ai/dsh-session/types').SessionSeq; };\n    'permission/preset': { preset: string; };\n    'subagent/descriptor': SubagentDescriptorData;\n    'subagent/catalog': SubagentCatalogEvent;\n    'job/registered': JobRegisteredData;\n    'job/settled': JobSettledData;\n    'compaction/start': { compactionId: CompactionId; sourceCommandId?: CommandId; turn: number | null; };\n    'compaction/summary': { compactionId: CompactionId; sourceCommandId?: CommandId; summary: ContentBlock[]; shadowedRange: { start: SessionSeq; end: SessionSeq; }; shadowedSeqs: SessionSeq[]; shadowedTokenCount: number; provider: string; model: string; maxTokens?: number; usage?: TokenUsage; } & ({ rawOutput: ContentBlock[]; llmStreamCall: true; } | { rawOutput?: ContentBlock[]; llmStreamCall?: never; });\n    'compaction/end': { compactionId: CompactionId; sourceCommandId?: CommandId; turn: number | null; error?: string; };\n    'compaction/prune': { shadowedRange: { start: SessionSeq; end: SessionSeq; }; shadowedSeqs: SessionSeq[]; shadowedTokenCount: number; };\n    'tool/ptc-dispatch-start': PtcDispatchStartEventData;\n    'tool/ptc-dispatch': PtcDispatchEventData;\n    'feedback/record': FeedbackRecord;\n    'goal/change': GoalChangeMeta;\n    'feedback/message-put': MessageFeedbackPut;\n    'feedback/message-delete': MessageFeedbackDelete;\n    'schedule/change': ScheduleChange;\n}"
           },
           {
             "name": "SessionEventType",
@@ -896,19 +1128,59 @@ export const TYPERT = {
           },
           {
             "name": "SessionOrigin",
-            "declaration": "export type SessionOrigin = 'subagent' | 'side';"
+            "declaration": "export type SessionOrigin = 'subagent' | 'side' | 'rewind';"
+          },
+          {
+            "name": "SessionReferenceSource",
+            "declaration": "export interface SessionReferenceSource {\n    kind: 'session-reference';\n    form: 'recall';\n    version: 1;\n    references: { sessionId: string; label: string; capturedFormatVersion?: number; capturedThroughSeq: OptionalSessionSeq; compacted: boolean; originalMessages: number; retainedMessages: number; omittedMessages: number; omittedBytes: number; truncated: boolean; inputIndex: number; }[];\n}"
+          },
+          {
+            "name": "SessionRequestId",
+            "declaration": "export type SessionRequestId = Branded<'session-request-id'>;"
           },
           {
             "name": "SessionSeq",
             "declaration": "export type SessionSeq = BrandedNumber<'SessionSeq'>;"
           },
           {
-            "name": "SessionStateDefinition",
-            "declaration": "export interface SessionStateDefinition<K extends string, S> {\n    readonly key: K;\n    readonly init: (header: SessionHeader, inheritedEventCount: SessionLogOffset) => S;\n    readonly apply: (state: S, event: SessionEvent) => S;\n}"
+            "name": "SessionSeqCursor",
+            "declaration": "export type SessionSeqCursor = SessionSeq | -1;"
+          },
+          {
+            "name": "SessionStateEntry",
+            "declaration": "export interface SessionStateEntry<S> {\n    readonly value: S;\n    readonly meta: SessionStateMeta;\n    readonly error?: unknown;\n}"
+          },
+          {
+            "name": "SessionStateKeySelection",
+            "declaration": "export type SessionStateKeySelection = readonly string[] | ReadonlySet<string>;"
+          },
+          {
+            "name": "SessionStateMeta",
+            "declaration": "export interface SessionStateMeta {\n    readonly seq: SessionSeqCursor;\n    readonly stateVersion: number | undefined;\n    readonly registered: boolean;\n    readonly error: boolean;\n}"
+          },
+          {
+            "name": "SessionStateSnapshot",
+            "declaration": "export interface SessionStateSnapshot {\n    readonly asOfSeq: SessionSeqCursor;\n    readonly states: Record<string, unknown>;\n    readonly meta: Record<string, SessionStateMeta>;\n    readonly error?: unknown;\n}"
           },
           {
             "name": "SessionSurface",
             "declaration": "export interface SessionSurface {\n    readonly nodes: readonly SessionSeq[];\n    readonly systemNodes: readonly SystemSurfaceNode[];\n    readonly replaceGeneration: number;\n    readonly contentGeneration: number;\n}"
+          },
+          {
+            "name": "SessionTitleEventData",
+            "declaration": "export interface SessionTitleEventData {\n    readonly title: string;\n    readonly messageSeqs: SessionSeq[];\n    readonly source: SessionTitleSource;\n}"
+          },
+          {
+            "name": "SessionTitleModelIdentity",
+            "declaration": "export interface SessionTitleModelIdentity {\n    readonly provider: string;\n    readonly model: string;\n}"
+          },
+          {
+            "name": "SessionTitleProviderId",
+            "declaration": "export type SessionTitleProviderId = Branded<'SessionTitleProviderId'>;"
+          },
+          {
+            "name": "SessionTitleSource",
+            "declaration": "export type SessionTitleSource = { readonly kind: 'fallback'; } | { readonly kind: 'provider'; readonly provider: SessionTitleProviderId; readonly model?: SessionTitleModelIdentity; } | { readonly kind: 'user'; };"
           },
           {
             "name": "SettledCheckpoint",
@@ -947,6 +1219,10 @@ export const TYPERT = {
             "declaration": "export interface SimStageState {\n    readonly simId: string;\n    readonly beatId: string;\n    readonly title: string;\n    readonly renderer: SimRenderer;\n    readonly htmlBundle: string;\n    readonly controls: readonly SimControl[];\n    readonly params: Readonly<Record<string, SimParamValue>>;\n    readonly autoPlay: boolean;\n    readonly aspectRatio: SimAspectRatio;\n    readonly mountRevision: number;\n}"
           },
           {
+            "name": "SkillInvocationSource",
+            "declaration": "export interface SkillInvocationSource {\n    readonly kind: 'skill-invocation';\n    readonly name: string;\n    readonly form: 'instructions';\n}"
+          },
+          {
             "name": "SkipCheckpointInput",
             "declaration": "export interface SkipCheckpointInput {\n    readonly checkpointId: string;\n    readonly reason?: string;\n}"
           },
@@ -964,11 +1240,39 @@ export const TYPERT = {
           },
           {
             "name": "StartPlanningInput",
-            "declaration": "export interface StartPlanningInput {\n    readonly topic: string;\n    readonly outlineGoal?: string;\n    readonly targetLevel?: string;\n}"
+            "declaration": "export interface StartPlanningInput {\n    readonly topic: string;\n    readonly outlineGoal?: string;\n    readonly targetLevel?: string;\n    readonly plannedBeatsCount?: number;\n}"
           },
           {
             "name": "StreamChunk",
             "declaration": "export type StreamChunk = { type: 'block-start'; index: number; blockType: ContentBlockType; } | { type: 'text-delta'; index: number; text: string; } | { type: 'reasoning-delta'; index: number; text: string; } | { type: 'tool-call-delta'; index: number; id: ToolCallId; name?: string; argumentsDelta: string; } | { type: 'block-end'; index: number; block: ContentBlock; } | { type: 'usage'; usage: TokenUsage; } | { type: 'finish'; reason: FinishReason; replayState?: ReplayEnvelope; };"
+          },
+          {
+            "name": "SubagentCatalogEvent",
+            "declaration": "export type SubagentCatalogEvent = { readonly childId: SessionId; readonly childCreatedAt: number; } & (({ readonly version: 0; } & KnownCatalogMode) | ({ readonly version: 1; } & (KnownCatalogMode | { readonly mode: 'unknown'; readonly label?: string; })) | { readonly version: 2; readonly mode: 'external'; readonly label?: string; } | ({ readonly version: 3; readonly name: string; } & ({ readonly mode: 'continuable'; readonly label: string; } | { readonly mode: 'external'; readonly label?: string; })));"
+          },
+          {
+            "name": "SubagentDescriptorBase",
+            "declaration": "export interface SubagentDescriptorBase {\n    readonly version: number;\n    readonly mode: 'one-shot' | 'continuable';\n    readonly provider: string;\n}"
+          },
+          {
+            "name": "SubagentDescriptorData",
+            "declaration": "export type SubagentDescriptorData = OneShotSubagentDescriptorData | ContinuableSubagentDescriptorData;"
+          },
+          {
+            "name": "SubagentResult",
+            "declaration": "export interface SubagentResult {\n    readonly output: readonly ContentBlock[];\n    readonly structured?: unknown;\n    readonly diagnostic?: string;\n    readonly stopReason: SubagentStopReason;\n}"
+          },
+          {
+            "name": "SubagentSettledMessageSource",
+            "declaration": "export interface SubagentSettledMessageSource {\n    readonly kind: 'subagent-settled';\n    readonly form: 'notice';\n    readonly summary: string;\n    readonly stopReason?: SubagentResult['stopReason'];\n    readonly senderSessionId: SessionId;\n}"
+          },
+          {
+            "name": "SubagentStopReason",
+            "declaration": "export type SubagentStopReason = SubagentStopReasonMap[keyof SubagentStopReasonMap];"
+          },
+          {
+            "name": "SubagentStopReasonMap",
+            "declaration": "export interface SubagentStopReasonMap {\n    completed: 'completed';\n    aborted: 'aborted';\n    error: 'error';\n    'max-tokens': 'max-tokens';\n    refusal: 'refusal';\n}"
           },
           {
             "name": "SubmitCheckpointInput",
@@ -1007,8 +1311,48 @@ export const TYPERT = {
             "declaration": "export interface SystemSurfaceNode {\n    readonly seq: SessionSeq;\n    readonly isEmpty: boolean;\n}"
           },
           {
+            "name": "TeamId",
+            "declaration": "export type TeamId = Branded<'TeamId'>;"
+          },
+          {
+            "name": "TeamMemberPhase",
+            "declaration": "export type TeamMemberPhase = 'provisioning' | 'active' | 'failed';"
+          },
+          {
+            "name": "TeamMemberSnapshot",
+            "declaration": "export interface TeamMemberSnapshot {\n    readonly id: SessionId;\n    readonly name: string;\n    readonly description: string;\n    readonly provider: string;\n    readonly context: 'fresh' | 'fork';\n    readonly phase: TeamMemberPhase;\n    readonly error?: string;\n}"
+          },
+          {
+            "name": "TeamMessageId",
+            "declaration": "export type TeamMessageId = Branded<'TeamMessageId'>;"
+          },
+          {
+            "name": "TeamMessageSnapshot",
+            "declaration": "export interface TeamMessageSnapshot {\n    readonly id: TeamMessageId;\n    readonly senderId: SessionId;\n    readonly senderName: string;\n    readonly targetId: SessionId;\n    readonly content: ContentBlock[];\n}"
+          },
+          {
+            "name": "TeamMessageSource",
+            "declaration": "export interface TeamMessageSource {\n    readonly kind: 'team-message';\n    readonly teamId: TeamId;\n    readonly messageId: TeamMessageId;\n    readonly senderId: SessionId;\n    readonly senderName: string;\n}"
+          },
+          {
+            "name": "TeamTaskId",
+            "declaration": "export type TeamTaskId = Branded<'TeamTaskId'>;"
+          },
+          {
+            "name": "TeamTaskSnapshot",
+            "declaration": "export interface TeamTaskSnapshot {\n    readonly id: TeamTaskId;\n    readonly revision: number;\n    readonly subject: string;\n    readonly description: string;\n    readonly status: TeamTaskStatus;\n    readonly ownerId?: SessionId;\n    readonly ownerName?: string;\n    readonly blockedBy: TeamTaskId[];\n    readonly writeScopes: string[];\n}"
+          },
+          {
+            "name": "TeamTaskStatus",
+            "declaration": "export type TeamTaskStatus = 'pending' | 'in_progress' | 'completed' | 'deleted';"
+          },
+          {
             "name": "TextBlock",
             "declaration": "export interface TextBlock {\n    type: 'text';\n    text: string;\n}"
+          },
+          {
+            "name": "TodoItem",
+            "declaration": "export interface TodoItem {\n    content: string;\n    status: 'pending' | 'in_progress' | 'completed';\n}"
           },
           {
             "name": "TokenUsage",
@@ -1039,6 +1383,10 @@ export const TYPERT = {
             "declaration": "export interface ToolRemovalBlock {\n    type: 'tool-removal';\n    toolName: string;\n}"
           },
           {
+            "name": "ToolRestriction",
+            "declaration": "export interface ToolRestriction {\n    readonly allow?: readonly string[];\n    readonly deny?: readonly string[];\n}"
+          },
+          {
             "name": "ToolResultMessage",
             "declaration": "export interface ToolResultMessage extends MessageBase {\n    readonly role: 'tool';\n    readonly source: ToolMessageSource;\n    readonly toolCallId: ToolCallId;\n    readonly isError?: boolean;\n}"
           },
@@ -1056,7 +1404,7 @@ export const TYPERT = {
           },
           {
             "name": "TtsPreparedAudio",
-            "declaration": "export type TtsPreparedAudio = { readonly kind: 'pcm-s16le'; readonly sampleRate: number; readonly pcmBytes: Uint8Array; readonly durationMs: number; readonly backend: TtsBackendKind; } | { readonly kind: 'browser-utterance'; readonly text: string; readonly speechRate: number; readonly lang: string; readonly voice?: string | undefined; readonly estimatedDurationMs: number; readonly backend: TtsBackendKind; } | { readonly kind: 'silent'; readonly durationMs: number; readonly backend: TtsBackendKind; };"
+            "declaration": "export type TtsPreparedAudio = { readonly kind: 'pcm-s16le'; readonly sampleRate: number; readonly pcmBytes: Uint8Array; readonly durationMs: number; readonly backend: TtsBackendKind; } | { readonly kind: 'pcm-stream'; readonly sampleRate: number; readonly chunks: AsyncIterable<PcmAudioChunk>; readonly estimatedDurationMs: number; readonly backend: TtsBackendKind; } | { readonly kind: 'browser-utterance'; readonly text: string; readonly speechRate: number; readonly lang: string; readonly voice?: string | undefined; readonly estimatedDurationMs: number; readonly backend: TtsBackendKind; } | { readonly kind: 'silent'; readonly durationMs: number; readonly backend: TtsBackendKind; };"
           },
           {
             "name": "TtsSynthesizeRequest",
@@ -1099,14 +1447,14 @@ export const TYPERT = {
           {
             "kind": "method",
             "name": "startCourse",
-            "signature": "@Remote({ resources: { session: request => request.sessionId } }) async startCourse(request: CourseStartRequest): Promise<CourseRemoteTransitionValue>",
+            "signature": "@Remote({ resources: { session: request => request.sessionId } }) startCourse(request: CourseStartRequest): Promise<CourseRemoteTransitionValue>",
             "summary": "Enter `PLANNING` from `IDLE` for a live Session.",
             "jsDoc": "/**\n * Enter `PLANNING` from `IDLE` for a live Session.\n * @param request - target Session and course topic metadata.\n * @returns committed transition summary.\n */"
           },
           {
             "kind": "method",
             "name": "abortCourse",
-            "signature": "@Remote({ resources: { session: request => request.sessionId } }) async abortCourse(request: CourseAbortRequest): Promise<CourseRemoteTransitionValue>",
+            "signature": "@Remote({ resources: { session: request => request.sessionId } }) abortCourse(request: CourseAbortRequest): Promise<CourseRemoteTransitionValue>",
             "summary": "Abort an active course from `PLANNING`, `TEACHING`, `CHECKPOINT`, or `PAUSED_QA` back to `IDLE`.",
             "jsDoc": "/**\n * Abort an active course from `PLANNING`, `TEACHING`, `CHECKPOINT`, or `PAUSED_QA` back to `IDLE`.\n * @param request - target Session and abort reason.\n * @returns committed transition summary.\n */"
           },
@@ -1196,7 +1544,7 @@ export const TYPERT = {
           },
           {
             "name": "CourseEvent",
-            "declaration": "export type CourseEvent = { readonly type: 'START_PLANNING'; readonly topic: string; readonly outlineGoal?: string; readonly targetLevel?: string; } | { readonly type: 'COMMIT_OUTLINE'; readonly courseId: string; readonly title: string; readonly beatsCount: number; readonly verifiedArtifacts?: readonly VerifiedArtifact[]; } | StageMutationEvent | { readonly type: 'SPEAK_BEAT'; readonly beatId: string; readonly spokenScript: string; readonly syncTarget?: BeatSyncTarget; readonly speechRate?: number; readonly pauseAfterMs?: number; readonly prefetchHint?: string; } | { readonly type: 'ENTER_CHECKPOINT'; readonly checkpointId: string; readonly beatId: string; readonly kind: CheckpointKind; readonly question: string; readonly spokenPrompt?: string; readonly options?: readonly CheckpointOption[]; readonly anchor?: CheckpointAnchor; readonly allowSkip?: boolean; } | { readonly type: 'SUBMIT_CHECKPOINT'; readonly checkpointId: string; readonly answer: string; readonly elapsedMs: number; } | { readonly type: 'SKIP_CHECKPOINT'; readonly checkpointId: string; readonly reason?: string; } | { readonly type: 'RAISE_HAND'; readonly qaSessionId: SessionId; readonly anchor: QaAnchor; readonly question?: string; readonly serializedContext?: string; readonly answerStatus?: QaAnswerStatus; readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>; readonly audioOffsetMs: number; } | { readonly type: 'UPDATE_QA_STATUS'; readonly qaSessionId: SessionId; readonly answerStatus: QaAnswerStatus; readonly answerText?: string; } | { readonly type: 'RESUME_FROM_QA'; readonly qaSessionId: SessionId; readonly summaryNote?: string; } | { readonly type: 'COMPLETE_COURSE'; readonly summary?: string; } | { readonly type: 'ABORT_COURSE'; readonly reason: string; };"
+            "declaration": "export type CourseEvent = { readonly type: 'START_PLANNING'; readonly topic: string; readonly outlineGoal?: string; readonly targetLevel?: string; readonly plannedBeatsCount?: number; } | { readonly type: 'COMMIT_OUTLINE'; readonly courseId: string; readonly title: string; readonly beatsCount: number; readonly verifiedArtifacts?: readonly VerifiedArtifact[]; } | StageMutationEvent | { readonly type: 'SPEAK_BEAT'; readonly beatId: string; readonly spokenScript: string; readonly syncTarget?: BeatSyncTarget; readonly speechRate?: number; readonly pauseAfterMs?: number; readonly prefetchHint?: string; } | { readonly type: 'ENTER_CHECKPOINT'; readonly checkpointId: string; readonly beatId: string; readonly kind: CheckpointKind; readonly question: string; readonly spokenPrompt?: string; readonly options?: readonly CheckpointOption[]; readonly anchor?: CheckpointAnchor; readonly allowSkip?: boolean; } | { readonly type: 'SUBMIT_CHECKPOINT'; readonly checkpointId: string; readonly answer: string; readonly elapsedMs: number; } | { readonly type: 'SKIP_CHECKPOINT'; readonly checkpointId: string; readonly reason?: string; } | { readonly type: 'RAISE_HAND'; readonly qaSessionId: SessionId; readonly anchor: QaAnchor; readonly question?: string; readonly serializedContext?: string; readonly answerStatus?: QaAnswerStatus; readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>; readonly audioOffsetMs: number; } | { readonly type: 'UPDATE_QA_STATUS'; readonly qaSessionId: SessionId; readonly answerStatus: QaAnswerStatus; readonly answerText?: string; } | { readonly type: 'RESUME_FROM_QA'; readonly qaSessionId: SessionId; readonly summaryNote?: string; } | { readonly type: 'COMPLETE_COURSE'; readonly summary?: string; } | { readonly type: 'ABORT_COURSE'; readonly reason: string; };"
           },
           {
             "name": "CoursePane",

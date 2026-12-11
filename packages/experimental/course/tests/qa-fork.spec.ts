@@ -26,9 +26,9 @@ import type { CourseState } from '../src/index.ts'
 class ForkableArraySessionData extends ArraySessionData {
   constructor(
     log: CheckSessionLogResult,
-    private readonly service: MemoryTestSessionDataService,
+    service: MemoryTestSessionDataService,
   ) {
-    super(log)
+    super(log, service)
   }
 
   override async fork(childId: SessionId, options: SessionForkOptions): Promise<SessionData> {
@@ -410,7 +410,7 @@ describe('Phase 3 Step 2: Raise-hand -> Session Fork Q&A -> Resume main course',
 
     // Verify main session projection exposes activeQa (qaSessionId, question, answerStatus, resumeCursor)
     const qaId = raised.state.activeQa!.qaSessionId
-    const projectedPaused = ctx.sessionProjections.snapshot(mainSession).values.course
+    const projectedPaused = ctx.sessionProjections.getProjections(mainSession).values.course
     expect(projectedPaused?.phase).toBe('PAUSED_QA')
     expect(projectedPaused?.activeQa?.qaSessionId).toBe(qaId)
     expect(projectedPaused?.activeQa?.question).toBe('为什么要单独保存角速度 omega？')

@@ -7,7 +7,7 @@ import { z } from 'zod';
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection';
 import type { CourseRecordPayload, CourseState } from './types.ts';
 /** Plugin record type written to the Session log after every committed transition. */
-export declare const COURSE_STATE_RECORD: 'plugin:course/state';
+export declare const COURSE_STATE_RECORD: "plugin:course/state";
 /** Zod schema validating persisted and projected `CourseState` values. */
 export declare const courseStateSchema: z.ZodType<CourseState>;
 /** Zod schema validating one committed `plugin:course/state` record payload. */

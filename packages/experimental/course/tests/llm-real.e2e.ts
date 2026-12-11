@@ -2,6 +2,7 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Agent, Inbox, Model } from '@deepseek-ai/dsh-agent'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import { buildSessionHeader, checkSessionLog, SessionId } from '@deepseek-ai/dsh-session'
 import type { Session } from '@deepseek-ai/dsh-session'
@@ -77,7 +78,7 @@ function createLiveSessionAndAgent(
   const id = SessionId(rawId)
   const header = origin === undefined ? buildSessionHeader(id) : buildSessionHeader(id, { origin })
   const log = checkSessionLog(id, header, undefined, undefined, 'snapshot')
-  const session = (ctx.sessions as SessionStore).prepare(new ArraySessionData(log), { mode: 'create' })
+  const session = (ctx.sessions as SessionStore).prepare(new ArraySessionData(log, ctx.sessionData), { mode: 'create' })
   ctx.sessions.enter(session)
   ctx.sessions.announce(session)
   const model: Model = { current: () => undefined, select: () => {} }
@@ -148,6 +149,7 @@ describe.skipIf(!apiKey)('@deepseek-ai/dsh-course real LLM end-to-end tool loop'
     const startedAt = Date.now()
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)

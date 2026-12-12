@@ -10,6 +10,8 @@ It works best for math, physics, and programming, where you learn by deriving, t
 
 ## What a lesson looks like
 
+![A lesson in progress: chat on the left; board, code, and a live spring simulation on the right](docs/screenshot.png)
+
 A course stage opens on the right side of the screen, in three parts:
 
 - **Board**: formulas and derivations, one step at a time.
@@ -31,7 +33,7 @@ Any step can be replayed.
 Requires DSH `0.3.0-alpha.1` or a newer 0.3 release. In a terminal:
 
 ```sh
-dsh plugin --profile web add "github:error1688/dsh-plugin-course#8bda2465c6e7947a4cf8078cb12a5538e8ffce5d&path:dist-standalone"
+dsh plugin --profile web add "github:error1688/dsh-plugin-course#f3ee014184bf1878897e5949f4a46749c1cb2599&path:dist-standalone"
 ```
 
 The plugin turns itself on after installing. No setup needed.

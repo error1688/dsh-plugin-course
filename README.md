@@ -10,6 +10,8 @@
 
 ## 上课是什么样的
 
+![上课界面：左边是对话，右边是黑板、代码区和可拖动的弹簧动画](docs/screenshot.png)
+
 屏幕右侧会打开一个课程舞台，分三块：
 
 - **黑板**：一步一步写出公式和推导。
@@ -31,7 +33,7 @@
 需要 DSH `0.3.0-alpha.1` 或更新的 0.3 版本。在终端运行：
 
 ```sh
-dsh plugin --profile web add "github:error1688/dsh-plugin-course#8bda2465c6e7947a4cf8078cb12a5538e8ffce5d&path:dist-standalone"
+dsh plugin --profile web add "github:error1688/dsh-plugin-course#f3ee014184bf1878897e5949f4a46749c1cb2599&path:dist-standalone"
 ```
 
 装好后插件会自动启用，不用另外配置。

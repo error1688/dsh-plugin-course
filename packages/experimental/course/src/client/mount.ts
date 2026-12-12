@@ -20,6 +20,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
+import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-course/remote'
@@ -46,6 +47,7 @@ export const inject = [
   'sidebarRightTabs',
   'commandUi',
   'uiConversation',
+  'theme',
 ]
 
 /**

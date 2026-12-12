@@ -134,6 +134,7 @@ export {
   computeSimMountKey,
   createSimControlMessage,
   createSimParamSetMessage,
+  createSimThemeUpdateMessage,
   reconcileSimMount,
 } from './sim-lifecycle.ts'
 export type {

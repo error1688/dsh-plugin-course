@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-course",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Experimental interactive math and programming course bundle with isolated speech synthesis",
   "license": "MIT",
   "icon": "./icon.svg",
@@ -70,7 +70,8 @@
         "@deepseek-ai/dsh-client-ui-renderer",
         "@deepseek-ai/dsh-client-ui-session",
         "@deepseek-ai/dsh-client-ui-sidebar-right",
-        "@deepseek-ai/dsh-client-ui-slots"
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-theme"
       ]
     }
   },

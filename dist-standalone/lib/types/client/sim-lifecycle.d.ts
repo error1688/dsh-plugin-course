@@ -6,7 +6,7 @@
  * unmount, `simId`/`mountRevision` change, or explicit user reload re-handshakes.
  * @module @deepseek-ai/dsh-course/client/sim-lifecycle
  */
-import type { OutgoingSimMessage } from '../sim-protocol.ts';
+import type { OutgoingSimMessage, SimThemePayload } from '../sim-protocol.ts';
 import type { SimParamValue, SimRenderer, SimStageState } from '../types.ts';
 /** Immutable identity and prebuilt `srcDoc` of one mounted sandboxed iframe instance. */
 export interface SimMountDescriptor {
@@ -55,3 +55,12 @@ export declare function createSimParamSetMessage(mount: Pick<SimMountDescriptor,
  * @returns wire `SIM_CONTROL` envelope.
  */
 export declare function createSimControlMessage(mount: Pick<SimMountDescriptor, 'simId' | 'nonce'>, seq: number, action: 'play' | 'pause' | 'reset' | 'step'): OutgoingSimMessage;
+/**
+ * Build a `THEME_UPDATE` message sent over an already-established `MessagePort`
+ * when the host color scheme or theme override tokens change at runtime.
+ * @param mount - active simulation mount descriptor.
+ * @param seq - next monotonic outgoing sequence number.
+ * @param theme - resolved host color scheme and computed CSS custom properties.
+ * @returns wire `THEME_UPDATE` envelope.
+ */
+export declare function createSimThemeUpdateMessage(mount: Pick<SimMountDescriptor, 'simId' | 'nonce'>, seq: number, theme: SimThemePayload): OutgoingSimMessage;

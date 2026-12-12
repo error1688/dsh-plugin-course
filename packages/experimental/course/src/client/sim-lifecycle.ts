@@ -12,7 +12,7 @@ import {
   generateSimMountNonce,
   SIM_PROTOCOL,
 } from '../sim-protocol.ts'
-import type { OutgoingSimMessage } from '../sim-protocol.ts'
+import type { OutgoingSimMessage, SimThemePayload } from '../sim-protocol.ts'
 import type { SimParamValue, SimRenderer, SimStageState } from '../types.ts'
 
 /** Immutable identity and prebuilt `srcDoc` of one mounted sandboxed iframe instance. */
@@ -115,6 +115,7 @@ export function reconcileSimMount(
  */
 const PARAM_SET_TYPE = 'PARAM_SET' as const
 const SIM_CONTROL_TYPE = 'SIM_CONTROL' as const
+const THEME_UPDATE_TYPE = 'THEME_UPDATE' as const
 
 export function createSimParamSetMessage(
   mount: Pick<SimMountDescriptor, 'simId' | 'nonce'>,
@@ -152,5 +153,29 @@ export function createSimControlMessage(
     seq,
     type: SIM_CONTROL_TYPE,
     action,
+  }
+}
+
+/**
+ * Build a `THEME_UPDATE` message sent over an already-established `MessagePort`
+ * when the host color scheme or theme override tokens change at runtime.
+ * @param mount - active simulation mount descriptor.
+ * @param seq - next monotonic outgoing sequence number.
+ * @param theme - resolved host color scheme and computed CSS custom properties.
+ * @returns wire `THEME_UPDATE` envelope.
+ */
+export function createSimThemeUpdateMessage(
+  mount: Pick<SimMountDescriptor, 'simId' | 'nonce'>,
+  seq: number,
+  theme: SimThemePayload,
+): OutgoingSimMessage {
+  return {
+    protocol: SIM_PROTOCOL,
+    simId: mount.simId,
+    nonce: mount.nonce,
+    seq,
+    type: THEME_UPDATE_TYPE,
+    mode: theme.mode,
+    tokens: theme.tokens,
   }
 }

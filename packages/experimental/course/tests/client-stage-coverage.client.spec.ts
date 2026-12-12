@@ -37,7 +37,7 @@ const t: TranslateNS<typeof NS> = (key, params) => {
 }
 
 describe('Client stage React component coverage', () => {
-  it('covers MathBoard empty, derived steps, card click, and ask button click', () => {
+  it('covers MathBoard empty, derived steps, lineage hover/click, copy LaTeX, non-misclick select, and ask button', () => {
     const onSelectStep = vi.fn()
     const onAskStep = vi.fn()
     const emptyView = render(createElement(MathBoard, {
@@ -52,7 +52,7 @@ describe('Client stage React component coverage', () => {
 
     const steps: readonly MathStep[] = [
       { stepId: 's1', beatId: 'b1', latex: 'F = -kx', label: 'Hooke law', displayMode: true, derivedFrom: [] },
-      { stepId: 's2', beatId: 'b1', latex: '\\omega = \\sqrt{k/m}', displayMode: true, derivedFrom: ['s1'] },
+      { stepId: 's2', beatId: 'b1', latex: '\\omega = \\sqrt{k/m}', displayMode: true, derivedFrom: ['s1', 'missing-ref'] },
     ]
     const view = render(createElement(MathBoard, {
       steps,
@@ -61,12 +61,31 @@ describe('Client stage React component coverage', () => {
       onAskStep,
       t,
     }))
-    const card = view.container.querySelector('[data-step-id="s1"]')
-    expect(card).toBeTruthy()
-    if (card !== null) fireEvent.click(card)
+    const cardBody = view.container.querySelector('[data-step-id="s1"] > div:last-child')
+    expect(cardBody).toBeTruthy()
+    // Clicking a step selects it without accidentally firing raise-hand
+    if (cardBody !== null) fireEvent.click(cardBody)
     expect(onSelectStep).toHaveBeenCalledWith('s1')
-    expect(onAskStep).toHaveBeenCalledWith(steps[0])
+    expect(onAskStep).not.toHaveBeenCalled()
 
+    // Lineage chip hover/focus links source step; click selects it; touch pointer ignored on hover
+    const lineageBtn = view.getByText(t('math.derivedFrom', { refs: t('math.stepBadge', { index: '1' }) }))
+    fireEvent.pointerEnter(lineageBtn, { pointerType: 'touch' })
+    fireEvent.pointerLeave(lineageBtn, { pointerType: 'touch' })
+    fireEvent.pointerEnter(lineageBtn, { pointerType: 'mouse' })
+    expect(view.container.querySelector('[data-step-id="s1"]')?.getAttribute('data-linked')).toBe('true')
+    fireEvent.pointerLeave(lineageBtn, { pointerType: 'mouse' })
+    fireEvent.focus(lineageBtn)
+    expect(view.container.querySelector('[data-step-id="s1"]')?.getAttribute('data-linked')).toBe('true')
+    fireEvent.blur(lineageBtn)
+    fireEvent.click(lineageBtn)
+    expect(onSelectStep).toHaveBeenCalledWith('s1')
+
+    // Copy LaTeX button triggers clipboard copy without bubbling
+    const copyBtns = view.getAllByRole('button', { name: en['math.copyLatex'] })
+    if (copyBtns[0] !== undefined) fireEvent.click(copyBtns[0])
+
+    // Explicit ask button triggers onSelectStep + onAskStep
     const askButtons = view.getAllByRole('button', { name: en['math.askStep'] })
     const secondBtn = askButtons[1]
     expect(secondBtn).toBeTruthy()
@@ -169,10 +188,17 @@ describe('Client stage React component coverage', () => {
     }))
     await waitFor(() => {
       expect(view.container.querySelector('.cm-content')).toBeTruthy()
-    })
+    }, { timeout: 10_000 })
     expect(view.container.textContent).toContain('init x')
     expect(view.container.textContent).toContain('warn')
-    fireEvent.click(view.getByRole('tab', { name: 'util.ts' }))
+    // Toggle output drawer collapse/expand and click Copy code button
+    const toggleOutput = view.getByRole('button', { name: en['code.outputToggle'] })
+    fireEvent.click(toggleOutput)
+    expect(view.container.textContent).not.toContain('warn')
+    fireEvent.click(toggleOutput)
+    expect(view.container.textContent).toContain('warn')
+    fireEvent.click(view.getByRole('button', { name: en['code.copyCode'] }))
+    fireEvent.click(view.getByRole('tab', { name: /util\.ts/ }))
     expect(onSelectFile).toHaveBeenCalledWith('util.ts')
 
     // Rerender with +1 revision incremental patch, then switch to util.ts (javascript/ts language branch)
@@ -289,12 +315,15 @@ describe('Client stage React component coverage', () => {
     Object.assign(globalThis, { MessageChannel: FakeMessageChannel })
 
     try {
-      document.documentElement.setAttribute('data-theme', 'dark')
-      document.documentElement.style.setProperty('--dsw-surface-base', '#111111')
+      document.body.style.setProperty('--dsw-alias-bg-base', '#111111')
+      document.body.style.setProperty('--dsw-alias-label-primary', '#f8fafc')
+      document.body.style.setProperty('--dsw-alias-state-business-primary', '#4d6bfe')
+      document.body.style.setProperty('--dsw-font-family', 'sans-serif')
 
       const view = render(createElement(SimStage, {
         sim,
         params: sim.params,
+        theme: { colorScheme: 'dark', id: 'dark' },
         onParamsChange,
         onAskSim,
         onReadoutsChange,
@@ -305,6 +334,7 @@ describe('Client stage React component coverage', () => {
       view.rerender(createElement(SimStage, {
         sim: { ...sim, aspectRatio: '1:1' },
         params: sim.params,
+        theme: { colorScheme: 'dark', id: 'dark' },
         onParamsChange,
         onAskSim,
         onReadoutsChange,
@@ -313,6 +343,7 @@ describe('Client stage React component coverage', () => {
       view.rerender(createElement(SimStage, {
         sim: { ...sim, aspectRatio: '16:9' },
         params: sim.params,
+        theme: { colorScheme: 'dark', id: 'dark' },
         onParamsChange,
         onAskSim,
         onReadoutsChange,
@@ -359,7 +390,20 @@ describe('Client stage React component coverage', () => {
           data: { protocol: SIM_PROTOCOL, simId: sim.simId, nonce, seq: 1, type: 'SIM_INIT_ACK', appliedParams: sim.params },
         }))
       })
-      expect(view.container.textContent).toContain(en['sim.statusRunning'])
+      expect(view.container.querySelector('section')?.getAttribute('data-sim-status')).toBe('running')
+
+      // 2b. Runtime theme switch pushes THEME_UPDATE over live MessagePort without reloading
+      view.rerender(createElement(SimStage, {
+        sim: { ...sim, aspectRatio: '16:9' },
+        params: sim.params,
+        theme: { colorScheme: 'light', id: 'light' },
+        onParamsChange,
+        onAskSim,
+        onReadoutsChange,
+        t,
+      }))
+      expect(postedToPort1.some(msg => (msg as { type?: string; mode?: string }).type === 'THEME_UPDATE'
+        && (msg as { mode?: string }).mode === 'light')).toBe(true)
 
       // 3. PARAM_CHANGE + TELEMETRY_SNAPSHOT from iframe
       act(() => {
@@ -388,13 +432,13 @@ describe('Client stage React component coverage', () => {
       })
       expect(onParamsChange).toHaveBeenCalledWith({ L: 3 })
       expect(onReadoutsChange).toHaveBeenCalledWith({ T: '2.8s' })
-      expect(view.container.textContent).toContain('T: 2.8s')
+      expect(view.container.querySelector('[data-readout-key="T"]')?.textContent).toContain('2.8s')
 
-      // 4. Interact with slider, toggle, select, Pause/Play, Step, Reset, AskSim
+      // 4. Interact with slider, Switch toggle, select, Pause/Play, Step, Reset, AskSim
       const rangeInput = view.container.querySelector('input[type="range"]')
       if (rangeInput !== null) fireEvent.change(rangeInput, { target: { value: '4' } })
-      const checkbox = view.container.querySelector('input[type="checkbox"]')
-      if (checkbox !== null) fireEvent.click(checkbox)
+      const toggleSwitch = view.getByRole('switch', { name: 'Trail' })
+      fireEvent.click(toggleSwitch)
       const select = view.container.querySelector('select')
       if (select !== null) fireEvent.change(select, { target: { value: 'full' } })
 
@@ -467,8 +511,10 @@ describe('Client stage React component coverage', () => {
       expect(timeoutView.container.textContent).toContain(en['sim.statusTimeout'])
       timeoutView.unmount()
     } finally {
-      document.documentElement.removeAttribute('data-theme')
-      document.documentElement.style.removeProperty('--dsw-surface-base')
+      document.body.style.removeProperty('--dsw-alias-bg-base')
+      document.body.style.removeProperty('--dsw-alias-label-primary')
+      document.body.style.removeProperty('--dsw-alias-state-business-primary')
+      document.body.style.removeProperty('--dsw-font-family')
       Object.assign(globalThis, { MessageChannel: origChannel })
     }
   })
@@ -492,46 +538,62 @@ describe('Client stage React component coverage', () => {
     fireEvent.change(input, { target: { value: '  New follow-up  ' } })
     fireEvent.click(qaView.getByRole('button', { name: en['qa.askSubmit'] }))
     expect(onSubmitQuestion).toHaveBeenCalledWith('New follow-up')
+    // Toggle circled context strip expand/collapse
+    fireEvent.click(qaView.getByRole('button', { name: en['qa.contextExpand'] }))
+    expect(qaView.container.textContent).toContain('F = -kx')
+    fireEvent.click(qaView.getByRole('button', { name: en['qa.contextCollapse'] }))
     fireEvent.click(qaView.getByRole('button', { name: en['qa.backToClass'] }))
     expect(onBackToClass).toHaveBeenCalledWith(undefined)
     qaView.unmount()
 
-    // CourseStageView in Mock mode: layout tabs, pane switching, mock controls, voice toggle, mock QA flow
+    // CourseStageView in Mock mode: layout tabs, pane switching, mock controls, voice toggle, caption toggle, dock raise-hand
     const onVoiceChange = vi.fn()
     const mockView = render(createElement(CourseStageView, {
+      initialSourcePreference: 'mock',
       initialVoiceEnabled: false,
       onVoiceEnabledChange: onVoiceChange,
       t,
     }))
-    fireEvent.click(mockView.getByText(en['stage.layoutTabs']))
-    const codeTab = mockView.container.querySelector('[role="tab"]:nth-child(2)')
-    if (codeTab !== null) fireEvent.click(codeTab)
-    fireEvent.click(mockView.getByText(en['stage.layoutSplit']))
-    fireEvent.click(mockView.getByText(en['stage.nextBeat']))
-    fireEvent.click(mockView.getByText(en['stage.prevBeat']))
-    fireEvent.click(mockView.getByText(en['stage.play']))
-    fireEvent.click(mockView.getByText(en['stage.reset']))
-    fireEvent.click(mockView.getByText(en['stage.voiceOff']))
+    // Advance to Beat 2 so >=2 panes are populated and layout SegmentedControl renders
+    fireEvent.click(mockView.getByRole('button', { name: en['stage.nextBeat'] }))
+    fireEvent.click(mockView.getByRole('tab', { name: en['stage.layoutTabs'] }))
+    fireEvent.click(mockView.getByRole('tab', { name: new RegExp(en['stage.paneCode']) }))
+    fireEvent.click(mockView.getByRole('tab', { name: en['stage.layoutSplit'] }))
+    // Click segmented beat bar to jump to Beat 3 (Code populated), then step back/play/reset
+    fireEvent.click(mockView.getByRole('button', { name: t('stage.beatSegment', { index: '3' }) }))
+    fireEvent.click(mockView.getByRole('button', { name: en['stage.prevBeat'] }))
+    fireEvent.click(mockView.getByRole('button', { name: en['stage.play'] }))
+    fireEvent.click(mockView.getByRole('button', { name: en['stage.reset'] }))
+    fireEvent.click(mockView.getByRole('button', { name: en['stage.voiceOff'] }))
     expect(onVoiceChange).toHaveBeenCalledWith(true)
+    // Expand/collapse caption
+    fireEvent.click(mockView.getByRole('button', { name: en['stage.captionExpand'] }))
+    fireEvent.click(mockView.getByRole('button', { name: en['stage.captionCollapse'] }))
 
-    // Open mock QA by clicking first math ask button, then close
-    const askBtns = mockView.getAllByText(en['math.askStep'])
-    const firstAsk = askBtns[0]
-    if (firstAsk !== undefined) fireEvent.click(firstAsk)
+    // Open mock QA via dock Raise hand button, then close; also test Exit demo in More menu
+    fireEvent.click(mockView.getByRole('button', { name: en['stage.raiseHand'] }))
     expect(mockView.getByTestId('course-qa-overlay')).toBeTruthy()
-    fireEvent.click(mockView.getByText(en['qa.backToClass']))
+    fireEvent.click(mockView.getByRole('button', { name: en['qa.backToClass'] }))
+    fireEvent.click(mockView.getByTestId('course-more-menu-button'))
+    fireEvent.click(mockView.getByRole('menuitem', { name: en['stage.exitDemo'] }))
+    expect(mockView.getByTestId('course-stage-root').getAttribute('data-stage-source')).toBe('idle')
     mockView.unmount()
 
-    // CourseStageView in Live mode: single_choice checkpoint + predict_sim checkpoint + remote error dismiss + Mock toggle
+    // CourseStageView in Live mode: single_choice checkpoint + collapse/expand + predict_sim checkpoint + remote error dismiss + Mock toggle via More menu
     const sPlan = transitionCourseState(createInitialCourseState(), {
       type: 'START_PLANNING',
       topic: 'Oscillators',
+      outlineGoal: 'Understand simple harmonic oscillators',
+      targetLevel: 'undergraduate',
     }).state
     const sTeach = transitionCourseState(sPlan, {
       type: 'COMMIT_OUTLINE',
       courseId: 'c-cp',
       title: 'Oscillators',
       beatsCount: 2,
+      verifiedArtifacts: [
+        { kind: 'math', label: 'eq-1', summary: 'Verified period' },
+      ],
     }).state
     const sSim = transitionCourseState(sTeach, {
       type: 'STAGE_MUTATION',
@@ -567,8 +629,11 @@ describe('Client stage React component coverage', () => {
       initialVoiceEnabled: false,
       t,
     }))
-    fireEvent.click(liveView.getByText(en['stage.qaDismiss']))
+    fireEvent.click(liveView.getByRole('button', { name: en['stage.qaDismiss'] }))
     expect(onDismissErr).toHaveBeenCalled()
+    // Collapse and expand floating checkpoint card
+    fireEvent.click(liveView.getByRole('button', { name: en['stage.checkpointCollapse'] }))
+    fireEvent.click(liveView.getByRole('button', { name: en['stage.checkpointExpand'] }))
     fireEvent.click(liveView.getByText('Alpha'))
     await act(async () => {
       fireEvent.click(liveView.getByText(en['stage.checkpointSubmit']))
@@ -603,10 +668,12 @@ describe('Client stage React component coverage', () => {
     })
     expect(onSubmitCp).toHaveBeenCalledWith('cp-predict', 'Period increases', expect.any(Number))
 
-    // Switch Live -> Mock -> Live
-    fireEvent.click(liveView.getByText(en['stage.switchToMock']))
+    // Switch Live -> Mock -> Live via More menu
+    fireEvent.click(liveView.getByTestId('course-more-menu-button'))
+    fireEvent.click(liveView.getByRole('menuitem', { name: en['stage.switchToMock'] }))
     expect(liveView.getByTestId('course-stage-root').getAttribute('data-stage-source')).toBe('mock')
-    fireEvent.click(liveView.getByText(en['stage.switchToLive']))
+    fireEvent.click(liveView.getByTestId('course-more-menu-button'))
+    fireEvent.click(liveView.getByRole('menuitem', { name: en['stage.switchToLive'] }))
     expect(liveView.getByTestId('course-stage-root').getAttribute('data-stage-source')).toBe('live')
   })
 
@@ -701,6 +768,8 @@ describe('Client stage React component coverage', () => {
       t,
     }))
     await act(async () => { await Promise.resolve() })
+    // Expand takeaway drawer before editing manually
+    fireEvent.click(qEdit.getByRole('button', { name: en['qa.summaryAdd'] }))
     const summaryInput = qEdit.getByTestId('course-qa-summary-input')
     fireEvent.change(summaryInput, { target: { value: '  Student understood omega  ' } })
     fireEvent.click(qEdit.getByText(en['qa.backToClass']))
@@ -801,6 +870,8 @@ describe('Client stage React component coverage', () => {
     let currentProj: CourseState | null = sBeat
     const makeTabProps = () => ({
       useProjection: () => currentProj,
+      useTheme: (selector: (s: { active: { colorScheme: 'light' | 'dark'; id: string; tokens: Record<string, string> } }) => unknown) =>
+        selector({ active: { colorScheme: 'light', id: 'light', tokens: {} } }),
       SessionProvider: ({ children }: { children?: unknown }) => createElement('div', null, children as never),
       renderSlot,
       courseActions: actions,
@@ -820,6 +891,10 @@ describe('Client stage React component coverage', () => {
     const signInBtn = tabView.getByTestId('course-tts-signin-button')
     fireEvent.click(signInBtn)
     expect(openSignIn).toHaveBeenCalled()
+    // Also exercise sign-in item inside More menu
+    fireEvent.click(tabView.getByTestId('course-more-menu-button'))
+    fireEvent.click(tabView.getByRole('menuitem', { name: en['stage.ttsSignInRequired'] }))
+    expect(openSignIn).toHaveBeenCalledTimes(2)
     act(() => {
       ttsStore.set({ state: 'ready', synthesis: { voices: ['v1'], voice: 'v1', sampleRate: 24_000 } })
     })
@@ -827,22 +902,22 @@ describe('Client stage React component coverage', () => {
     // Trigger live controls: pause toggle, replay beat, tab/file switch, sim slider, raise hand, dismiss QA banner
     fireEvent.click(tabView.getByTestId('course-live-pause-toggle'))
     fireEvent.click(tabView.getByTestId('course-replay-beat'))
-    fireEvent.click(tabView.getByText(en['stage.layoutTabs']))
-    const paneTab = tabView.container.querySelector('[role="tab"]:nth-child(2)')
-    if (paneTab !== null) fireEvent.click(paneTab)
-    fireEvent.click(tabView.getByText(en['stage.layoutSplit']))
+    fireEvent.click(tabView.getByRole('tab', { name: en['stage.layoutTabs'] }))
+    fireEvent.click(tabView.getByRole('tab', { name: new RegExp(en['stage.paneCode']) }))
+    // Exercise dock Raise hand while Code pane is active
+    await act(async () => {
+      fireEvent.click(tabView.getByRole('button', { name: en['stage.raiseHand'] }))
+    })
+    expect(tabView.getByTestId('course-remote-error').textContent).toContain('fork err')
+    const dismissBtns = tabView.getAllByRole('button', { name: en['stage.qaDismiss'] })
+    for (const btn of dismissBtns) fireEvent.click(btn)
+
+    fireEvent.click(tabView.getByRole('tab', { name: en['stage.layoutSplit'] }))
     fireEvent.click(tabView.getByText('a.py'))
     const simRange = tabView.container.querySelector('input[type="range"]')
     if (simRange !== null) fireEvent.change(simRange, { target: { value: '7' } })
 
-    // Raise hand twice (returns !ok then throws) + dismiss remote error + dismiss QA banner
-    await act(async () => {
-      fireEvent.click(tabView.getByText(en['sim.askSim']))
-    })
-    expect(tabView.getByTestId('course-remote-error').textContent).toContain('fork err')
-    const dismissBtns = tabView.getAllByText(en['stage.qaDismiss'])
-    for (const btn of dismissBtns) fireEvent.click(btn)
-
+    // Raise hand on Math step (throws -> remote error shown)
     await act(async () => {
       fireEvent.click(tabView.getByText(en['math.askStep']))
     })
@@ -883,13 +958,16 @@ describe('Client stage React component coverage', () => {
     })
     expect(tabView.getByTestId('course-remote-error').textContent).toContain('skip threw')
 
-    // PLANNING notice + IDLE completed notice + CourseStageTab without optional props
+    // PLANNING card with cancel + IDLE completed banner + Start new lesson -> Idle Hero + CourseStageTab without optional props
     currentProj = sPlan
     tabView.rerender(createElement(CourseStageTab, makeTabProps() as never))
-    expect(tabView.container.textContent).toContain('Tab Topic')
+    expect(tabView.getByTestId('course-planning-card').textContent).toContain('Tab Topic')
+    fireEvent.click(tabView.getByTestId('course-abort-button'))
     currentProj = sDone
     tabView.rerender(createElement(CourseStageTab, makeTabProps() as never))
     expect(tabView.container.textContent).toContain('Finished well.')
+    fireEvent.click(tabView.getByRole('button', { name: en['stage.newCourse'] }))
+    expect(tabView.getByTestId('course-stage-root').getAttribute('data-stage-source')).toBe('idle')
 
     tabView.rerender(createElement(CourseStageTab, {
       useProjection: () => null,
@@ -933,24 +1011,31 @@ describe('Client stage React component coverage', () => {
     await waitFor(() => {
       expect(view.getByTestId('course-live-pause-toggle')).toBeTruthy()
     })
-    // Abort button triggers onAbortCourse
-    fireEvent.click(view.getByTestId('course-abort-button'))
+    // Abort via More menu triggers onAbortCourse
+    fireEvent.click(view.getByTestId('course-more-menu-button'))
+    fireEvent.click(view.getByRole('menuitem', { name: en['stage.abortCourse'] }))
     expect(onAbortCourse).toHaveBeenCalledTimes(1)
 
-    // Tabs mode keeps Sim pane mounted in DOM (hidden via CSS instead of unmounted)
-    fireEvent.click(view.getByText(en['stage.layoutTabs']))
-    expect(view.container.querySelector('section[aria-label="Interactive sim · Sandboxed simulation"]')).toBeTruthy()
+    // Sim pane remains mounted in DOM even when unpopulated/hidden
+    expect(view.container.querySelector('section[aria-label="Interactive sim"]')).toBeTruthy()
     view.unmount()
 
-    // 2. Idle quick-start card calls onStartCourse
+    // 2. Idle hero topic pill fill + submit calls onStartCourse + remoteError dismiss on Idle Hero
     const onStartCourse = vi.fn()
+    const onDismissIdleErr = vi.fn()
     const idleView = render(createElement(CourseStageView, {
       projection: null,
       voiceEnabled: false,
       onStartCourse,
+      remoteError: 'Idle start error',
+      onDismissRemoteError: onDismissIdleErr,
       t,
     }))
-    const input = idleView.getByPlaceholderText(en['stage.quickStartPlaceholder'])
+    fireEvent.click(idleView.getByRole('button', { name: en['stage.qaDismiss'] }))
+    expect(onDismissIdleErr).toHaveBeenCalledOnce()
+    fireEvent.click(idleView.getByRole('button', { name: en['stage.topicSuggestion1'] }))
+    const input = idleView.getByPlaceholderText(en['stage.quickStartPlaceholder']) as HTMLInputElement
+    expect(input.value).toBe(en['stage.topicSuggestion1'])
     fireEvent.change(input, { target: { value: 'Binary search' } })
     await act(async () => {
       fireEvent.click(idleView.getByText(en['stage.quickStartButton']))

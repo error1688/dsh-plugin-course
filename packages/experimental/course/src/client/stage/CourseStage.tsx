@@ -1,15 +1,41 @@
 /**
  * Three-in-one Interactive Course Stage shell: subscribes to Host `CourseService`
- * Session Projections (`useProjection('course')`) so backend tool calls
- * (`math_append_step`, `code_apply_patch`, `stage_mount_sim`, `speak_beat`,
- * `checkpoint_prompt`) drive Math Board, Code Stage, and Interactive Sim live,
- * with the local Mock Course Beat Player retained as an automatic fallback and
- * explicit demo switch when no backend course is active.
+ * Session Projections (`useProjection('course')`) and DSH's active theme
+ * (`useTheme(s => s.active)`), presenting an app-like three-tier Classroom Canvas
+ * (minimal 44px header, adaptive Focus / Smart Asymmetric Split main canvas, and
+ * docked bottom caption + playback bar) with distinct Idle, Planning, Teaching,
+ * Checkpoint, and Q&A visual states.
  * @module @deepseek-ai/dsh-course/client/stage/CourseStage
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import clsx from 'clsx'
+import {
+  Button,
+  IconChevronDownOutlineRegular,
+  IconChevronLeftOutlineRegular,
+  IconChevronRightOutlineRegular,
+  IconChevronUpOutlineRegular,
+  IconCloseOutlineRegular,
+  IconCodeOutlineRegular,
+  IconEllipsisOutlineRegular,
+  IconGaugeOutlineRegular,
+  IconPauseOutlineRegular,
+  IconPlayOutlineRegular,
+  IconQuestionOutlineRegular,
+  IconRefreshOutlineRegular,
+  IconSparkleRegular,
+  IconSpeakerOutlineRegular,
+  IconUserOutlineRegular,
+  Menu,
+  type MenuEntry,
+  SegmentedControl,
+  StateDot,
+  type StateDotState,
+  Tag,
+  Tooltip,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {
   InjectFace,
@@ -17,6 +43,7 @@ import type {
   PropsRenderSlots,
   PropsRuntime,
 } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
   CoursePane,
@@ -46,7 +73,7 @@ import {
   updateMockQaSession,
   updateStageSimParams,
 } from '../beat-player.ts'
-import type { MockCourseScript } from '../beat-player.ts'
+import type { MockCourseScript, StageLayoutMode } from '../beat-player.ts'
 import { buildMockQaAnswerChunks } from '../../qa-context.ts'
 import type { SerializedQaContext } from '../../qa-context.ts'
 import {
@@ -84,24 +111,29 @@ import {
 } from '../qa-live-session.ts'
 import { MathBoard } from './MathBoard.tsx'
 import { CodeStage } from './CodeStage.tsx'
-import { SimStage } from './SimStage.tsx'
+import { SimStage, type SimHostTheme } from './SimStage.tsx'
 import { QaOverlay } from './QaOverlay.tsx'
-import { CourseCheckpointCard, CourseQuickStartCard } from './CoursePanels.tsx'
+import { CourseCheckpointCard, CourseIdleHero, CoursePlanningCard } from './CoursePanels.tsx'
 import css from './CourseStage.module.css'
+
+/** Container width breakpoint (px) below which the stage defaults to single-pane Focus mode. */
+const NARROW_STAGE_BREAKPOINT_PX = 780
 
 /** Standalone props for {@link CourseStageView}. */
 export interface CourseStageViewProps extends PropsLocale<typeof NS> {
-  /** Live backend projection from `useProjection('course')`; absent/null falls back to Mock mode. */
+  /** Live backend projection from `useProjection('course')`; absent/null shows the Idle landing view. */
   readonly projection?: CourseState | null | undefined
-  /** Initial data source preference (`'auto'` uses live projection when active, else Mock). */
+  /** Initial data source preference (`'auto'` uses live projection when active, else Idle hero). */
   readonly initialSourcePreference?: StageSourcePreference | undefined
-  /** Mock course script played in Mock mode; defaults to {@link MOCK_PENDULUM_COURSE_SCRIPT}. */
+  /** Mock course script played in Mock demo mode; defaults to {@link MOCK_PENDULUM_COURSE_SCRIPT}. */
   readonly script?: MockCourseScript | undefined
+  /** Resolved host theme slice forwarded from `useTheme(s => s.active)` for Sim iframe syncing. */
+  readonly theme?: SimHostTheme | undefined
   /** Optional controlled voice toggle; omit to manage voice state internally. */
   readonly voiceEnabled?: boolean | undefined
   /** Initial internal voice toggle when `voiceEnabled` is uncontrolled (defaults to `true`). */
   readonly initialVoiceEnabled?: boolean | undefined
-  /** Optional callback when the user toggles voice inside the stage toolbar. */
+  /** Optional callback when the user toggles voice inside the stage dock. */
   readonly onVoiceEnabledChange?: ((enabled: boolean) => void) | undefined
   /** Optional primary TTS backend (e.g. Host `ctx.textToSpeech` transport); falls back to browser `speechSynthesis`. */
   readonly ttsBackend?: TtsBackend | undefined
@@ -118,11 +150,11 @@ export interface CourseStageViewProps extends PropsLocale<typeof NS> {
    * observed on mount (prevents spurious audio replay on page refresh). Defaults to `true`.
    */
   readonly skipHistoricalOnAttach?: boolean | undefined
-  /** Optional external hook invoked when the learner submits a topic from the idle quick-start card. */
+  /** Optional external hook invoked when the learner submits a topic from the idle hero. */
   readonly onStartCourse?: ((topic: string) => void | Promise<void>) | undefined
-  /** Optional external hook invoked when the learner clicks End course in Live mode. */
+  /** Optional external hook invoked when the learner ends/cancels an active course in Live mode. */
   readonly onAbortCourse?: (() => void | Promise<void>) | undefined
-  /** Optional external hook invoked whenever the learner clicks a math step, code line, or sim question button. */
+  /** Optional external hook invoked whenever the learner raises a hand on a math step, code line, sim, or dock. */
   readonly onRaiseHand?: ((
     anchor: QaAnchor,
     detail?: {
@@ -164,13 +196,14 @@ function toRemoteQaAnchor(anchor: QaAnchor): CourseRemoteQaAnchor {
   }
 }
 
-function phaseLocaleKey(phase: CoursePhase): CourseLocaleKey {
+function phaseDotState(phase: CoursePhase | null): StateDotState {
   switch (phase) {
-    case 'IDLE': return 'stage.phaseIdle'
-    case 'PLANNING': return 'stage.phasePlanning'
-    case 'TEACHING': return 'stage.phaseTeaching'
-    case 'PAUSED_QA': return 'stage.phasePausedQa'
-    case 'CHECKPOINT': return 'stage.phaseCheckpoint'
+    case 'PLANNING': return 'ongoing'
+    case 'TEACHING': return 'done'
+    case 'CHECKPOINT':
+    case 'PAUSED_QA': return 'warning'
+    case 'IDLE':
+    case null: return 'idle'
   }
 }
 
@@ -184,10 +217,10 @@ function audioBackendLocaleKey(kind: TtsBackendKind | null): CourseLocaleKey | n
 }
 
 /**
- * Resolve which TTS backend badge to display in the Live top status bar
+ * Resolve which TTS backend is active for status reporting
  * (`'host-text-to-speech' | 'browser-speech-synthesis' | 'silent-timer'`).
  * @param params - voice toggle, autoplay state, active queue backend, Host status, and local capabilities.
- * @returns resolved backend kind for status-bar presentation.
+ * @returns resolved backend kind for status presentation.
  */
 export function resolveDisplayedTtsBackend(params: {
   readonly voiceEnabled: boolean
@@ -215,14 +248,15 @@ export function resolveDisplayedTtsBackend(params: {
 
 /**
  * Render the three-in-one course stage from either the live Host Session
- * Projection or the local Mock Course Beat Player fallback.
- * @param props - optional backend projection, mock script, localized translator, and ask callback.
- * @returns tri-pane course stage shell.
+ * Projection, the clean Idle landing screen, or the optional Pendulum Mock Demo.
+ * @param props - optional backend projection, mock script, host theme, localized translator, and callbacks.
+ * @returns interactive classroom stage shell.
  */
 export function CourseStageView({
   projection = null,
   initialSourcePreference = 'auto',
   script = MOCK_PENDULUM_COURSE_SCRIPT,
+  theme,
   voiceEnabled: controlledVoiceEnabled,
   initialVoiceEnabled = true,
   onVoiceEnabledChange,
@@ -243,10 +277,36 @@ export function CourseStageView({
   onDismissRemoteError,
   t,
 }: CourseStageViewProps): ReactNode {
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const [containerNarrow, setContainerNarrow] = useState(false)
+  const [layoutOverride, setLayoutOverride] = useState<StageLayoutMode | null>(null)
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false)
+  const [captionExpanded, setCaptionExpanded] = useState(false)
+  const [idleLaunchRequested, setIdleLaunchRequested] = useState(false)
+
   const [player, setPlayer] = useState(() => createBeatPlayerState(script, true))
   const [liveUi, setLiveUi] = useState(() => createLiveStageUiState(initialSourcePreference))
   const [uncontrolledVoiceEnabled, setUncontrolledVoiceEnabled] = useState(initialVoiceEnabled)
   const [liveSimReadouts, setLiveSimReadouts] = useState<Readonly<Record<string, number | string>>>({})
+
+  // Track container width so narrow right-sidebar panes (< 780px) default automatically
+  // to single-pane Focus mode while wide panes default to smart asymmetric Split mode.
+  useEffect(() => {
+    const el = rootRef.current
+    if (el === null) return
+    if (el.clientWidth > 0) {
+      setContainerNarrow(el.clientWidth < NARROW_STAGE_BREAKPOINT_PX)
+    }
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width ?? 0
+      if (width > 0) {
+        setContainerNarrow(width < NARROW_STAGE_BREAKPOINT_PX)
+      }
+    })
+    observer.observe(el)
+    return () => { observer.disconnect() }
+  }, [])
 
   const resolvedAudioOutput = useMemo(
     () => audioOutput ?? getSharedCourseAudioOutput(),
@@ -363,8 +423,6 @@ export function CourseStageView({
     }
   }, [ttsBackend, resolvedPlayer])
 
-  // Dedicated Live-mode ordered beat visual buffer (Decision 5-A + committedBeatSeq cursor)
-  // backed by its own TtsQueue so Live and Mock playback never collide or duplicate.
   useEffect(() => {
     let controller: LiveBeatBufferController | null = null
     const liveQueue = new TtsQueue({
@@ -401,13 +459,11 @@ export function CourseStageView({
     }
   }, [ttsBackend, resolvedPlayer, skipHistoricalOnAttach])
 
-  // Sync voice toggle into both Mock and Live TtsQueues.
   useEffect(() => {
     ttsQueueRef.current?.setVoiceEnabled(voiceEnabled)
     liveTtsQueueRef.current?.setVoiceEnabled(voiceEnabled)
   }, [voiceEnabled])
 
-  // Reset Mock player when script prop changes.
   const [prevScript, setPrevScript] = useState(script)
   if (prevScript !== script) {
     setPrevScript(script)
@@ -427,10 +483,17 @@ export function CourseStageView({
 
   const backendActive = hasActiveCourseProjection(projection)
   const effectiveSource = resolveEffectiveStageSource(projection, liveUi.sourcePreference)
-  const isLive = effectiveSource === 'live' && projection !== null
+  const isLive = effectiveSource === 'live' && projection !== null && !idleLaunchRequested
+  const isMock = !isLive && liveUi.sourcePreference === 'mock'
+  const isIdleHero = !isLive && !isMock
 
-  // Feed incoming live Host projections into the ordered per-beat visual buffer.
-  // While Live mode is active, suspend the standalone Mock queue so only one queue speaks.
+  // Clear manual "start new course" idle override as soon as a live course becomes non-IDLE.
+  useEffect(() => {
+    if (projection !== null && projection.phase !== 'IDLE') {
+      setIdleLaunchRequested(false)
+    }
+  }, [projection?.phase])
+
   useEffect(() => {
     const controller = liveBufferRef.current
     if (controller === null) return
@@ -450,7 +513,6 @@ export function CourseStageView({
     return projection
   }, [isLive, projection, liveBufferSnapshot.effectiveProjection])
 
-  // Track previous effective projection for +1 revision incremental CodeMirror diffing.
   const projectedView = useMemo(() => {
     if (!isLive || effectiveLiveProjection === null) return null
     return projectCourseStateToStage(effectiveLiveProjection, liveUi, prevProjectionRef.current)
@@ -460,7 +522,6 @@ export function CourseStageView({
     prevProjectionRef.current = effectiveLiveProjection
   }, [effectiveLiveProjection])
 
-  // Clear ephemeral pane/step overrides when buffered live stage advances to a new pane or math step.
   useEffect(() => {
     if (!isLive || effectiveLiveProjection === null) return
     setLiveUi(prev => ({
@@ -475,9 +536,11 @@ export function CourseStageView({
     effectiveLiveProjection?.beats.length,
   ])
 
-  // Align Mock playback with the Mock TtsQueue exclusively when in Mock mode.
   useEffect(() => {
-    if (isLive) return
+    if (!isMock) {
+      ttsQueueRef.current?.stop()
+      return
+    }
     const queue = ttsQueueRef.current
     if (queue === null) return
     const snap = queue.getSnapshot()
@@ -491,7 +554,7 @@ export function CourseStageView({
     } else if (snap.status === 'playing') {
       queue.pause()
     }
-  }, [isLive, player.isPlaying, player.currentBeatIndex])
+  }, [isMock, player.isPlaying, player.currentBeatIndex])
 
   const mockQaTimersRef = useRef<number[]>([])
   const cancelMockQaStream = useCallback(() => {
@@ -524,13 +587,12 @@ export function CourseStageView({
     [cancelMockQaStream],
   )
 
-  const activeLayoutMode = isLive ? liveUi.layoutMode : player.layoutMode
+  const activeLayoutMode: StageLayoutMode = layoutOverride ?? (containerNarrow ? 'tabs' : 'split')
   const activePane = isLive && projectedView !== null ? projectedView.activePane : player.activePane
   const raisedQuestion = isLive ? liveUi.raisedQuestion : player.raisedQuestion
 
   const triggerRaiseHand = useCallback(
     (anchor: QaAnchor, label: string) => {
-      // Immediately pause active voice playback AND abort any in-flight N+1 prefetch
       ttsQueueRef.current?.pause({ abortPrefetch: true })
       if (isLive) {
         liveBufferRef.current?.pauseForQa()
@@ -548,7 +610,7 @@ export function CourseStageView({
         })
       }
       const simSnapshot = isLive && projectedView !== null ? projectedView.simParams : undefined
-      if (onRaiseHand !== undefined) {
+      if (isLive && onRaiseHand !== undefined) {
         const detail = {
           ...(simSnapshot !== undefined && Object.keys(simSnapshot).length > 0 ? { simParamsSnapshot: simSnapshot } : {}),
           audioOffsetMs: 0,
@@ -600,16 +662,16 @@ export function CourseStageView({
   )
 
   const handleAskSim = useCallback(
-    (sim: SimStageState, readouts: Readonly<Record<string, number | string>>) => {
+    (simState: SimStageState, readouts: Readonly<Record<string, number | string>>) => {
       const summary = Object.entries(readouts)
         .map(([k, v]) => `${k}=${String(v)}`)
         .join(', ')
       const anchor: QaAnchor = {
         pane: 'sim',
-        refId: sim.simId,
-        excerpt: summary.length > 0 ? `${sim.title} (${summary})` : sim.title,
+        refId: simState.simId,
+        excerpt: summary.length > 0 ? `${simState.title} (${summary})` : simState.title,
       }
-      triggerRaiseHand(anchor, anchor.excerpt ?? sim.title)
+      triggerRaiseHand(anchor, anchor.excerpt ?? simState.title)
     },
     [triggerRaiseHand],
   )
@@ -658,13 +720,11 @@ export function CourseStageView({
     [isLive, projectedView?.sim],
   )
 
-  const handleSetLayoutMode = useCallback(
-    (mode: 'split' | 'tabs') => {
-      setLiveUi(prev => ({ ...prev, layoutMode: mode }))
-      setPlayer(prev => setStageLayoutMode(prev, mode))
-    },
-    [],
-  )
+  const handleSetLayoutMode = useCallback((mode: StageLayoutMode) => {
+    setLayoutOverride(mode)
+    setLiveUi(prev => ({ ...prev, layoutMode: mode }))
+    setPlayer(prev => setStageLayoutMode(prev, mode))
+  }, [])
 
   const handleSelectPane = useCallback(
     (pane: CoursePane) => {
@@ -709,16 +769,35 @@ export function CourseStageView({
     }
   }, [isLive])
 
+  const handleEnterDemo = useCallback(() => {
+    setIdleLaunchRequested(false)
+    setLiveUi(prev => ({ ...prev, sourcePreference: 'mock' }))
+  }, [])
+
+  const handleReturnToLive = useCallback(() => {
+    setIdleLaunchRequested(false)
+    setLiveUi(prev => ({ ...prev, sourcePreference: 'auto' }))
+  }, [])
+
+  const handleExitDemo = useCallback(() => {
+    ttsQueueRef.current?.stop()
+    setPlayer(prev => (prev.isPlaying ? { ...prev, isPlaying: false } : prev))
+    setLiveUi(prev => ({ ...prev, sourcePreference: 'auto' }))
+  }, [])
+
+  const handleStartFromIdle = useCallback(
+    async (topic: string) => {
+      if (onStartCourse === undefined) return
+      setIdleLaunchRequested(false)
+      await onStartCourse(topic)
+    },
+    [onStartCourse],
+  )
+
   const totalMockBeats = player.script.beats.length
   const displayMockIndex = player.currentBeatIndex >= 0 ? player.currentBeatIndex + 1 : 0
   const canStepPrev = player.currentBeatIndex > 0
   const canStepNext = player.currentBeatIndex < totalMockBeats - 1
-
-  const panes: readonly { readonly id: CoursePane; readonly label: string }[] = [
-    { id: 'math', label: t('stage.paneMath') },
-    { id: 'code', label: t('stage.paneCode') },
-    { id: 'sim', label: t('stage.paneSim') },
-  ]
 
   const headerTitle = isLive && projectedView !== null
     ? (projectedView.title.length > 0 ? projectedView.title : t('tab.title'))
@@ -726,6 +805,9 @@ export function CourseStageView({
   const headerSubtitle = isLive && projectedView !== null
     ? projectedView.subtitle
     : player.script.subtitle
+  const titleTooltip = headerSubtitle.length > 0
+    ? `${headerTitle} · ${headerSubtitle}`
+    : headerTitle
 
   const mathSteps = isLive && projectedView !== null ? projectedView.mathSteps : player.mathSteps
   const highlightedMathStepId = isLive && projectedView !== null
@@ -741,6 +823,15 @@ export function CourseStageView({
   const sim = isLive && projectedView !== null ? projectedView.sim : player.sim
   const simParams = isLive && projectedView !== null ? projectedView.simParams : player.simParams
 
+  const codeFileCount = Object.keys(codeFiles).length
+  const hasMath = mathSteps.length > 0
+  const hasCode = codeFileCount > 0
+  const hasSim = sim !== null
+  const populatedCount = Number(hasMath) + Number(hasCode) + Number(hasSim)
+
+  // Primary visual anchor for asymmetric 3-pane Split layout (Sim gets the 56% left stage by default).
+  const primarySplitPane: CoursePane = hasSim ? 'sim' : activePane
+
   const simSnapshotSummary = useMemo(() => {
     const entries: string[] = []
     for (const [key, value] of Object.entries(simParams)) {
@@ -753,13 +844,17 @@ export function CourseStageView({
   }, [simParams, liveSimReadouts])
 
   const activeCheckpoint = isLive ? (projectedView?.activeCheckpoint ?? null) : null
+  const activeQaOpen = (isLive && projectedView?.qa !== null && projectedView?.qa !== undefined)
+    || (isMock && player.activeQa !== null)
 
-  const captionTitle = isLive && projectedView !== null
-    ? (projectedView.latestBeat?.prefetchHint ?? projectedView.latestBeat?.beatId ?? '')
-    : (player.currentBeat?.title ?? '')
   const captionScript = isLive && projectedView !== null
     ? (projectedView.latestBeat?.spokenScript ?? null)
     : (player.currentBeat?.spokenScript ?? null)
+
+  // Reset expanded caption when beat changes so the dock stays compact.
+  useEffect(() => {
+    setCaptionExpanded(false)
+  }, [captionScript])
 
   const browserSpeechAvailable = typeof globalThis.window !== 'undefined'
     && (globalThis.window as { speechSynthesis?: SpeechSynthesis }).speechSynthesis !== undefined
@@ -774,437 +869,810 @@ export function CourseStageView({
     browserSpeechAvailable,
   })
   const liveBackendLabelKey = audioBackendLocaleKey(liveDisplayedBackend) ?? 'stage.audioBackendSilent'
-  const mockAudioBackendKey = audioBackendLocaleKey(ttsSnapshot.activeBackend)
+  const activeEngineLabel = isLive
+    ? t(liveBackendLabelKey)
+    : t(audioBackendLocaleKey(ttsSnapshot.activeBackend) ?? (voiceEnabled ? 'stage.audioBackendSpeech' : 'stage.audioBackendSilent'))
 
   const handleReplayCurrentBeat = useCallback(() => {
     void resolvedAudioOutput.unlock()
     liveBufferRef.current?.replayCurrentBeat()
   }, [resolvedAudioOutput])
 
-  const showMath = activeLayoutMode === 'split' || activePane === 'math'
-  const showCode = activeLayoutMode === 'split' || activePane === 'code'
-  const showSim = activeLayoutMode === 'split' || activePane === 'sim'
+  const handleDockRaiseHand = useCallback(() => {
+    if (activePane === 'math' && mathSteps.length > 0) {
+      const target = mathSteps.find(step => step.stepId === highlightedMathStepId)
+        ?? mathSteps[mathSteps.length - 1]
+      if (target !== undefined) {
+        handleAskStep(target)
+        return
+      }
+    }
+    if (activePane === 'code' && activeCodeFile !== null) {
+      const file = codeFiles[activeCodeFile]
+      if (file !== undefined) {
+        const lineNo = file.highlightLines[0] ?? 1
+        const lineText = file.content.split('\n')[lineNo - 1] ?? ''
+        handleAskLine(file.filePath, lineNo, lineText)
+        return
+      }
+    }
+    if (activePane === 'sim' && sim !== null) {
+      handleAskSim(sim, liveSimReadouts)
+      return
+    }
+    const fallbackExcerpt = captionScript ?? headerTitle
+    triggerRaiseHand({ pane: activePane, excerpt: fallbackExcerpt }, fallbackExcerpt)
+  }, [
+    activePane,
+    mathSteps,
+    highlightedMathStepId,
+    handleAskStep,
+    activeCodeFile,
+    codeFiles,
+    handleAskLine,
+    sim,
+    liveSimReadouts,
+    handleAskSim,
+    captionScript,
+    headerTitle,
+    triggerRaiseHand,
+  ])
+
+  const isPlanning = isLive && projectedView !== null && projectedView.phase === 'PLANNING'
+  const showLayoutToggle = !isPlanning && populatedCount >= 2
+
+  const headerDotState: StateDotState = isLive && projectedView !== null
+    ? phaseDotState(projectedView.phase)
+    : 'done'
+
+  const moreMenuItems = useMemo<readonly MenuEntry[]>(() => {
+    const entries: MenuEntry[] = [
+      {
+        type: 'label',
+        id: 'engine-status',
+        text: t('stage.audioEngineLabel', { engine: activeEngineLabel }),
+      },
+    ]
+    if (isLive && hostTtsStatus?.state === 'sign-in-required' && onSignInForTts !== undefined) {
+      entries.push({
+        id: 'tts-signin',
+        label: t('stage.ttsSignInRequired'),
+        icon: <IconUserOutlineRegular size={16} />,
+      })
+    }
+    entries.push({ type: 'separator', id: 'sep-mode' })
+    if (isLive) {
+      entries.push({
+        id: 'switch-mock',
+        label: t('stage.switchToMock'),
+        icon: <IconPlayOutlineRegular size={16} />,
+      })
+      if (projectedView?.phase === 'IDLE' && onStartCourse !== undefined) {
+        entries.push({
+          id: 'new-course',
+          label: t('stage.newCourse'),
+          icon: <IconSparkleRegular size={16} />,
+        })
+      }
+      if (projectedView !== null && projectedView.phase !== 'IDLE' && onAbortCourse !== undefined) {
+        entries.push({ type: 'separator', id: 'sep-danger' })
+        entries.push({
+          id: 'abort-course',
+          label: t('stage.abortCourse'),
+          icon: <IconCloseOutlineRegular size={16} />,
+          danger: true,
+        })
+      }
+    } else {
+      if (backendActive) {
+        entries.push({
+          id: 'switch-live',
+          label: t('stage.switchToLive'),
+          icon: <IconSparkleRegular size={16} />,
+        })
+      } else {
+        entries.push({
+          id: 'exit-demo',
+          label: t('stage.exitDemo'),
+          icon: <IconChevronLeftOutlineRegular size={16} />,
+        })
+      }
+    }
+    return entries
+  }, [
+    t,
+    activeEngineLabel,
+    isLive,
+    hostTtsStatus?.state,
+    onSignInForTts,
+    projectedView,
+    onStartCourse,
+    onAbortCourse,
+    backendActive,
+  ])
+
+  const handleMoreMenuSelect = useCallback((id: string) => {
+    setMoreMenuOpen(false)
+    if (id === 'tts-signin') {
+      onSignInForTts?.()
+    } else if (id === 'switch-mock') {
+      handleEnterDemo()
+    } else if (id === 'switch-live') {
+      handleReturnToLive()
+    } else if (id === 'exit-demo') {
+      handleExitDemo()
+    } else if (id === 'new-course') {
+      setIdleLaunchRequested(true)
+    } else if (id === 'abort-course') {
+      void onAbortCourse?.()
+    }
+  }, [onSignInForTts, handleEnterDemo, handleReturnToLive, handleExitDemo, onAbortCourse])
+
+  const layoutOptions = useMemo(
+    () => [
+      { value: 'tabs' as const, label: t('stage.layoutTabs') },
+      { value: 'split' as const, label: t('stage.layoutSplit') },
+    ],
+    [t],
+  )
+
+  const paneTabs = useMemo(
+    () => [
+      {
+        id: 'math' as const,
+        label: t('stage.paneMath'),
+        count: mathSteps.length,
+        populated: hasMath,
+        icon: <IconSparkleRegular size={14} />,
+      },
+      {
+        id: 'code' as const,
+        label: t('stage.paneCode'),
+        count: codeFileCount,
+        populated: hasCode,
+        icon: <IconCodeOutlineRegular size={14} />,
+      },
+      {
+        id: 'sim' as const,
+        label: t('stage.paneSim'),
+        count: 0,
+        populated: hasSim,
+        icon: <IconGaugeOutlineRegular size={14} />,
+      },
+    ],
+    [t, mathSteps.length, hasMath, codeFileCount, hasCode, hasSim],
+  )
+
+  // Live vs Mock progress metrics for the segmented beat progress track.
+  const liveCurrentCount = isLive && projectedView !== null
+    ? (liveBufferSnapshot.totalFrames > 0 ? liveBufferSnapshot.displayIndex + 1 : projectedView.beats.length)
+    : 0
+  const liveDeliveredTotal = isLive && projectedView !== null
+    ? Math.max(liveBufferSnapshot.totalFrames, projectedView.beats.length)
+    : 0
+  const livePlannedTotal = isLive && projectedView !== null
+    ? Math.max(projectedView.plannedBeatsCount ?? 0, liveDeliveredTotal)
+    : 0
+
+  const segmentTotal = isLive ? livePlannedTotal : totalMockBeats
+  const segmentActiveIndex = isLive ? liveCurrentCount - 1 : player.currentBeatIndex
+  const segmentDeliveredCount = isLive ? liveDeliveredTotal : totalMockBeats
+
+  // Decide pane visibility while preserving mounted DOM identity for CodeMirror & Sim iframe.
+  const showMath = activeLayoutMode === 'split'
+    ? (populatedCount === 0 ? activePane === 'math' : hasMath)
+    : activePane === 'math'
+  const showCode = activeLayoutMode === 'split'
+    ? (populatedCount === 0 ? activePane === 'code' : hasCode)
+    : activePane === 'code'
+  const showSim = activeLayoutMode === 'split'
+    ? (populatedCount === 0 ? activePane === 'sim' : hasSim)
+    : activePane === 'sim'
+
+  const voiceTooltip = t('stage.voiceToggleTooltip', {
+    state: voiceEnabled ? t('stage.voiceOn') : t('stage.voiceOff'),
+    engine: activeEngineLabel,
+  })
+
+  if (isIdleHero) {
+    return (
+      <div
+        ref={rootRef}
+        className={css.root}
+        data-testid="course-stage-root"
+        data-stage-source="idle"
+        data-course-phase="IDLE"
+      >
+        {remoteError !== null && remoteError.length > 0 && (
+          <div className={css.errorBanner} role="alert" data-testid="course-remote-error">
+            <span>{t('stage.remoteActionError', { message: remoteError })}</span>
+            {onDismissRemoteError !== undefined && (
+              <button
+                type="button"
+                className={css.iconBtn}
+                aria-label={t('stage.qaDismiss')}
+                onClick={onDismissRemoteError}
+              >
+                <IconCloseOutlineRegular size={14} />
+              </button>
+            )}
+          </div>
+        )}
+        <CourseIdleHero
+          onStartCourse={onStartCourse === undefined ? undefined : handleStartFromIdle}
+          onOpenDemo={handleEnterDemo}
+          completedSummary={projection?.lastSummary ?? null}
+          t={t}
+        />
+      </div>
+    )
+  }
 
   return (
     <div
+      ref={rootRef}
       className={css.root}
       data-testid="course-stage-root"
       data-stage-source={isLive ? 'live' : 'mock'}
+      data-course-phase={isLive && projectedView !== null ? projectedView.phase : 'TEACHING'}
     >
       <header className={css.topBar}>
-        <div className={css.titleRow}>
-          <div>
+        <div className={css.topLeft}>
+          <StateDot state={headerDotState} size={headerDotState === 'ongoing' ? 14 : 8} />
+          <Tooltip
+            label={titleTooltip}
+            side="bottom"
+            portal
+            onlyWhenClipped={headerSubtitle.length === 0}
+          >
             <h2 className={css.courseTitle}>{headerTitle}</h2>
-            {headerSubtitle.length > 0 && <p className={css.courseSubtitle}>{headerSubtitle}</p>}
-          </div>
-          <div className={css.badgeGroup}>
-            {isLive && projectedView !== null ? (
-              <>
-                <span className={css.liveBadge}>{t('stage.liveBadge')}</span>
-                <span className={css.phaseBadge}>{t(phaseLocaleKey(projectedView.phase))}</span>
-                {projectedView.phase !== 'IDLE' && onAbortCourse !== undefined && (
-                  <button
-                    type="button"
-                    className={css.btn}
-                    data-testid="course-abort-button"
-                    onClick={() => { void onAbortCourse() }}
-                  >
-                    {t('stage.abortCourse')}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className={css.btn}
-                  onClick={() => { setLiveUi(prev => ({ ...prev, sourcePreference: 'mock' })) }}
-                >
-                  {t('stage.switchToMock')}
-                </button>
-              </>
-            ) : (
-              <>
-                <span className={css.mockBadge}>{t('stage.mockBadge')}</span>
-                {backendActive && (
-                  <button
-                    type="button"
-                    className={`${css.btn} ${css.btnPrimary}`}
-                    onClick={() => { setLiveUi(prev => ({ ...prev, sourcePreference: 'auto' })) }}
-                  >
-                    {t('stage.switchToLive')}
-                  </button>
-                )}
-              </>
-            )}
-          </div>
+          </Tooltip>
+          {isMock && <Tag tone="info">{t('stage.mockBadge')}</Tag>}
         </div>
 
-        <div className={css.playerRow}>
-          {isLive && projectedView !== null ? (
-            <div className={css.playerControls}>
-              <span className={css.progressPill} data-testid="course-live-beat-progress">
-                {projectedView.plannedBeatsCount !== null
-                  ? t('stage.liveBeatProgress', {
-                    count: String(
-                      liveBufferSnapshot.totalFrames > 0
-                        ? liveBufferSnapshot.displayIndex + 1
-                        : projectedView.beats.length,
-                    ),
-                    total: String(projectedView.plannedBeatsCount),
-                  })
-                  : t('stage.liveBeatCount', {
-                    count: String(
-                      liveBufferSnapshot.totalFrames > 0
-                        ? liveBufferSnapshot.displayIndex + 1
-                        : projectedView.beats.length,
-                    ),
-                  })}
-              </span>
-              {liveBufferSnapshot.totalFrames > 0 && liveBufferSnapshot.pauseReason !== 'qa' && liveBufferSnapshot.pauseReason !== 'qa-pending' && (
-                <>
-                  <button
-                    type="button"
-                    className={css.btn}
-                    data-testid="course-live-pause-toggle"
-                    onClick={() => liveBufferRef.current?.toggleManualPause()}
-                  >
-                    {liveBufferSnapshot.paused ? t('stage.play') : t('stage.pause')}
-                  </button>
-                  <button
-                    type="button"
-                    className={css.btn}
-                    data-testid="course-replay-beat"
-                    onClick={handleReplayCurrentBeat}
-                  >
-                    {t('stage.replayBeat')}
-                  </button>
-                </>
-              )}
-              {liveBufferSnapshot.isBehindLatest && (
-                <>
-                  <span className={css.phaseBadge} data-testid="course-live-buffered-badge">
-                    {t('stage.liveBufferedBehind', { count: String(liveBufferSnapshot.bufferedBehindCount) })}
-                  </span>
-                  <button
-                    type="button"
-                    className={`${css.btn} ${css.btnPrimary}`}
-                    data-testid="course-jump-to-latest"
-                    onClick={() => liveBufferRef.current?.jumpToLatest()}
-                  >
-                    {t('stage.jumpToLatest')}
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                className={voiceEnabled ? `${css.btn} ${css.btnPrimary}` : css.btn}
-                aria-pressed={voiceEnabled}
-                onClick={handleToggleVoice}
-              >
-                {voiceEnabled ? t('stage.voiceOn') : t('stage.voiceOff')}
-              </button>
-              <span
-                className={css.phaseBadge}
-                data-testid="course-tts-backend-badge"
-                data-tts-backend={liveDisplayedBackend}
-              >
-                {t(liveBackendLabelKey)}
-              </span>
-              {voiceEnabled && hostTtsStatus?.state === 'sign-in-required' && (
-                <>
-                  <span className={css.phaseBadge} data-testid="course-tts-signin-notice">
-                    {t('stage.ttsSignInRequired')}
-                  </span>
-                  {onSignInForTts !== undefined && (
-                    <button
-                      type="button"
-                      className={`${css.btn} ${css.btnPrimary}`}
-                      data-testid="course-tts-signin-button"
-                      onClick={onSignInForTts}
-                    >
-                      {t('stage.ttsSignInAction')}
-                    </button>
-                  )}
-                </>
-              )}
-              {voiceEnabled && hostTtsStatus?.state === 'unavailable' && (
-                <span className={css.phaseBadge} data-testid="course-tts-unavailable-notice">
-                  {t('stage.ttsUnavailableFallback')}
-                </span>
-              )}
-            </div>
-          ) : (
-            <div className={css.playerControls}>
-              <button
-                type="button"
-                className={css.btn}
-                disabled={!canStepPrev}
-                onClick={() => {
-                  ttsQueueRef.current?.stop()
-                  setPlayer(prev => stepBeatBackward(prev))
-                }}
-              >
-                {t('stage.prevBeat')}
-              </button>
-              <button
-                type="button"
-                className={`${css.btn} ${css.btnPrimary}`}
-                disabled={totalMockBeats === 0}
-                onClick={() => {
-                  if (!player.isPlaying) void resolvedAudioOutput.unlock()
-                  setPlayer(prev => toggleBeatPlayback(prev))
-                }}
-              >
-                {player.isPlaying ? t('stage.pause') : t('stage.play')}
-              </button>
-              <button
-                type="button"
-                className={css.btn}
-                disabled={!canStepNext}
-                onClick={() => {
-                  ttsQueueRef.current?.stop()
-                  setPlayer(prev => stepBeatForward(prev))
-                }}
-              >
-                {t('stage.nextBeat')}
-              </button>
-              <button
-                type="button"
-                className={css.btn}
-                onClick={() => {
-                  ttsQueueRef.current?.stop()
-                  setPlayer(prev => resetBeatPlayer(prev))
-                }}
-              >
-                {t('stage.reset')}
-              </button>
-              <button
-                type="button"
-                className={voiceEnabled ? `${css.btn} ${css.btnPrimary}` : css.btn}
-                aria-pressed={voiceEnabled}
-                onClick={handleToggleVoice}
-              >
-                {voiceEnabled ? t('stage.voiceOn') : t('stage.voiceOff')}
-              </button>
-              <span className={css.progressPill}>
-                {t('stage.beatProgress', {
-                  current: String(displayMockIndex),
-                  total: String(totalMockBeats),
-                })}
-              </span>
-              {ttsSnapshot.status === 'playing' && mockAudioBackendKey !== null && (
-                <span className={css.phaseBadge}>
-                  {t(mockAudioBackendKey)}
-                </span>
-              )}
-              {ttsSnapshot.status === 'playing' && ttsSnapshot.prefetchedIndex !== null && (
-                <span className={css.phaseBadge}>
-                  {ttsSnapshot.prefetchStatus === 'fetching'
-                    ? t('stage.audioPrefetching', { next: String(ttsSnapshot.prefetchedIndex + 1) })
-                    : t('stage.audioPrefetchReady', { next: String(ttsSnapshot.prefetchedIndex + 1) })}
-                </span>
-              )}
-              {ttsSnapshot.degraded && (
-                <span className={css.phaseBadge}>{t('stage.audioDegraded')}</span>
-              )}
-            </div>
+        <div className={css.topRight}>
+          {showLayoutToggle && (
+            <SegmentedControl
+              id="course-stage-layout"
+              value={activeLayoutMode}
+              options={layoutOptions}
+              onChange={handleSetLayoutMode}
+              label={t('stage.layoutSwitcher')}
+              className={css.layoutControl}
+            />
           )}
 
-          <div className={css.paneSwitcher}>
-            <button
-              type="button"
-              className={activeLayoutMode === 'split' ? `${css.btn} ${css.btnPrimary}` : css.btn}
-              onClick={() => { handleSetLayoutMode('split') }}
-            >
-              {t('stage.layoutSplit')}
-            </button>
-            <button
-              type="button"
-              className={activeLayoutMode === 'tabs' ? `${css.btn} ${css.btnPrimary}` : css.btn}
-              onClick={() => { handleSetLayoutMode('tabs') }}
-            >
-              {t('stage.layoutTabs')}
-            </button>
-          </div>
+          <Menu
+            open={moreMenuOpen}
+            onClose={() => { setMoreMenuOpen(false) }}
+            align="end"
+            side="bottom"
+            portal
+            items={moreMenuItems}
+            onSelect={handleMoreMenuSelect}
+            anchor={(
+              <Tooltip label={t('stage.moreActions')} side="bottom" portal disabled={moreMenuOpen}>
+                <button
+                  type="button"
+                  className={css.iconBtn}
+                  aria-label={t('stage.moreActions')}
+                  aria-haspopup="menu"
+                  aria-expanded={moreMenuOpen}
+                  data-testid="course-more-menu-button"
+                  onClick={() => { setMoreMenuOpen(prev => !prev) }}
+                >
+                  <IconEllipsisOutlineRegular size={16} />
+                </button>
+              </Tooltip>
+            )}
+          />
         </div>
-
-        {activeLayoutMode === 'tabs' && (
-          <div className={css.paneSwitcher} role="tablist">
-            {panes.map(pane => (
-              <button
-                key={pane.id}
-                type="button"
-                role="tab"
-                aria-selected={activePane === pane.id}
-                className={activePane === pane.id ? `${css.btn} ${css.btnPrimary}` : css.btn}
-                onClick={() => { handleSelectPane(pane.id) }}
-              >
-                {pane.label}
-              </button>
-            ))}
-          </div>
-        )}
       </header>
 
-      {!isLive && !backendActive && onStartCourse !== undefined && (
-        <CourseQuickStartCard onStartCourse={onStartCourse} t={t} />
-      )}
-
-      {isLive && projectedView !== null && projectedView.phase === 'PLANNING' && (
-        <div className={css.infoBanner} role="status">
-          {t('stage.planningNotice', { topic: projectedView.title })}
+      {remoteError !== null && remoteError.length > 0 && (
+        <div className={css.errorBanner} role="alert" data-testid="course-remote-error">
+          <span className={css.bannerText}>{t('stage.remoteActionError', { message: remoteError })}</span>
+          {onDismissRemoteError !== undefined && (
+            <button
+              type="button"
+              className={css.iconBtn}
+              aria-label={t('stage.qaDismiss')}
+              onClick={onDismissRemoteError}
+            >
+              <IconCloseOutlineRegular size={14} />
+            </button>
+          )}
         </div>
       )}
 
       {isLive && projectedView !== null && projectedView.phase === 'IDLE' && projectedView.lastSummary !== null && (
         <div className={css.infoBanner} role="status">
-          {t('stage.completedNotice', { summary: projectedView.lastSummary })}
-        </div>
-      )}
-
-      {captionScript !== null && (
-        <div className={css.captionCard}>
-          <div className={css.captionHeader}>
-            <span>{t('stage.captionLabel')}</span>
-            {captionTitle.length > 0 && <span>{captionTitle}</span>}
+          <div className={css.infoBannerMain}>
+            <StateDot state="done" size={8} />
+            <span>{t('stage.completedNotice', { summary: projectedView.lastSummary })}</span>
           </div>
-          <p className={css.captionText}>{captionScript}</p>
-        </div>
-      )}
-
-      {audioOutputSnapshot.autoplayState === 'blocked' && (
-        <div className={css.autoplayBanner} role="alert" data-testid="course-autoplay-banner">
-          <span>{t('stage.autoplayBlocked')}</span>
-          <div className={css.checkpointButtons}>
-            <button
-              type="button"
-              className={`${css.btn} ${css.btnPrimary}`}
-              data-testid="course-autoplay-unlock"
-              onClick={handleUnlockAutoplay}
+          {onStartCourse !== undefined && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => { setIdleLaunchRequested(true) }}
             >
-              {t('stage.autoplayUnlock')}
-            </button>
-            <button
-              type="button"
-              className={css.btn}
-              data-testid="course-autoplay-silent"
-              onClick={handleChooseSilentAutoplay}
-            >
-              {t('stage.autoplayUseSilent')}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {remoteError !== null && remoteError.length > 0 && (
-        <div className={css.errorBanner} role="alert" data-testid="course-remote-error">
-          <span>{t('stage.remoteActionError', { message: remoteError })}</span>
-          {onDismissRemoteError !== undefined && (
-            <button type="button" className={css.btn} onClick={onDismissRemoteError}>
-              {t('stage.qaDismiss')}
-            </button>
+              {t('stage.newCourse')}
+            </Button>
           )}
         </div>
       )}
 
-      {activeCheckpoint !== null && (
-        <CourseCheckpointCard
-          checkpoint={activeCheckpoint}
-          simSnapshotSummary={simSnapshotSummary}
-          onSubmitCheckpoint={onSubmitCheckpoint}
-          onSkipCheckpoint={onSkipCheckpoint}
-          t={t}
-        />
-      )}
-
-      {isLive && projectedView?.qa !== null && projectedView?.qa !== undefined && (
-        <QaOverlay
-          qaSessionId={projectedView.qa.qaSessionId}
-          contextTitle={projectedView.qa.anchor.refId ?? projectedView.qa.anchor.pane}
-          serializedContext={projectedView.qa.serializedContext ?? projectedView.qa.anchor.excerpt ?? ''}
-          question={projectedView.qa.question}
-          answerStatus={projectedView.qa.answerStatus}
-          answerText={projectedView.qa.answerText}
-          resumeBeatLabel={projectedView.qa.resumeCursor.beatId ?? t('stage.phaseTeaching')}
-          liveSession={liveQaHost}
-          onBackToClass={handleBackToClass}
-          t={t}
-        />
-      )}
-
-      {!isLive && player.activeQa !== null && (
-        <QaOverlay
-          qaSessionId={player.activeQa.qaSessionId}
-          contextTitle={player.activeQa.serialized.title}
-          serializedContext={player.activeQa.serialized.promptBlock}
-          question={player.activeQa.question}
-          answerStatus={player.activeQa.answerStatus}
-          answerText={player.activeQa.answerText}
-          resumeBeatLabel={player.activeQa.resumeCursor.beatId ?? t('stage.beatProgress', {
-            current: String(player.activeQa.resumeCursor.beatIndex + 1),
-            total: String(totalMockBeats),
-          })}
-          onSubmitQuestion={handleSubmitMockQaFollowup}
-          onBackToClass={handleBackToClass}
-          t={t}
-        />
-      )}
-
       {isLive && projectedView?.qa === null && raisedQuestion !== null && (
-        <div className={css.qaBanner} role="status">
-          <div className={css.qaBannerBody}>
-            <span className={css.qaBannerTitle}>{t('stage.qaBannerTitle')}</span>
-            <span className={css.qaBannerDetail}>
-              [{raisedQuestion.anchor.pane}] {raisedQuestion.label}
-            </span>
-          </div>
+        <div className={css.qaNoticeBanner} role="status">
+          <span className={css.bannerText}>
+            {t('stage.qaBannerTitle')} · {raisedQuestion.label}
+          </span>
           <button
             type="button"
-            className={css.btn}
+            className={css.iconBtn}
+            aria-label={t('stage.qaDismiss')}
             onClick={handleDismissQa}
           >
-            {t('stage.qaDismiss')}
+            <IconCloseOutlineRegular size={14} />
           </button>
         </div>
       )}
 
-      {!isLive && player.lastError !== null && (
+      {isMock && player.lastError !== null && (
         <div className={css.errorBanner} role="alert">
-          {t('stage.errorPrefix', { message: player.lastError })}
+          <span className={css.bannerText}>{t('stage.errorPrefix', { message: player.lastError })}</span>
         </div>
       )}
 
-      <div className={activeLayoutMode === 'split' ? css.stageSplit : css.stageFocused}>
-        <div className={showMath ? css.paneVisible : css.paneHidden} hidden={!showMath}>
-          <MathBoard
-            steps={mathSteps}
-            highlightedStepId={highlightedMathStepId}
-            onSelectStep={handleSelectMathStep}
-            onAskStep={handleAskStep}
+      <div className={css.stageWorkspace}>
+        {isPlanning && projection !== null ? (
+          <CoursePlanningCard
+            topic={projectedView.title.length > 0 ? projectedView.title : t('tab.title')}
+            goal={projection.planningGoal}
+            targetLevel={projection.outline?.targetLevel ?? projection.planningTargetLevel}
+            verifiedArtifacts={projection.outline?.verifiedArtifacts ?? []}
+            onAbortCourse={onAbortCourse}
             t={t}
           />
-        </div>
+        ) : (
+          <>
+            {activeLayoutMode === 'tabs' && (
+              <div className={css.focusTabBar} role="tablist" aria-label={t('stage.paneSwitcher')}>
+                {paneTabs.map((pane) => {
+                  const selected = activePane === pane.id
+                  return (
+                    <button
+                      key={pane.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      data-populated={pane.populated ? 'true' : 'false'}
+                      className={clsx(
+                        css.focusTab,
+                        selected && css.focusTabActive,
+                        !pane.populated && css.focusTabDimmed,
+                      )}
+                      onClick={() => { handleSelectPane(pane.id) }}
+                    >
+                      {pane.icon}
+                      <span>{pane.label}</span>
+                      {pane.count > 0 && <span className={css.focusTabCount}>{pane.count}</span>}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
 
-        <div className={showCode ? css.paneVisible : css.paneHidden} hidden={!showCode}>
-          <CodeStage
-            files={codeFiles}
-            activeFilePath={activeCodeFile}
-            latestPatch={latestCodePatch}
-            onSelectFile={handleSelectCodeFile}
-            onAskLine={handleAskLine}
-            t={t}
-          />
-        </div>
+            <div
+              className={clsx(
+                css.stageGrid,
+                activeLayoutMode === 'split' ? css.stageSplit : css.stageFocus,
+              )}
+              data-populated-count={String(populatedCount)}
+              data-has-sim={hasSim ? 'true' : 'false'}
+            >
+              <div
+                className={clsx(
+                  css.paneSlot,
+                  !showMath && css.paneHidden,
+                  activeLayoutMode === 'split' && populatedCount === 1 && hasMath && css.paneCentered,
+                  activeLayoutMode === 'split' && populatedCount === 3 && primarySplitPane === 'math' && css.panePrimary,
+                )}
+                data-pane="math"
+                hidden={!showMath}
+              >
+                <MathBoard
+                  steps={mathSteps}
+                  highlightedStepId={highlightedMathStepId}
+                  onSelectStep={handleSelectMathStep}
+                  onAskStep={handleAskStep}
+                  t={t}
+                />
+              </div>
 
-        <div className={showSim ? css.paneVisible : css.paneHidden} hidden={!showSim}>
-          <SimStage
-            sim={sim}
-            params={simParams}
-            onParamsChange={handleSimParamsChange}
-            onAskSim={handleAskSim}
-            onReadoutsChange={setLiveSimReadouts}
-            t={t}
-          />
-        </div>
+              <div
+                className={clsx(
+                  css.paneSlot,
+                  !showCode && css.paneHidden,
+                  activeLayoutMode === 'split' && populatedCount === 3 && primarySplitPane === 'code' && css.panePrimary,
+                )}
+                data-pane="code"
+                hidden={!showCode}
+              >
+                <CodeStage
+                  files={codeFiles}
+                  activeFilePath={activeCodeFile}
+                  latestPatch={latestCodePatch}
+                  onSelectFile={handleSelectCodeFile}
+                  onAskLine={handleAskLine}
+                  t={t}
+                />
+              </div>
+
+              <div
+                className={clsx(
+                  css.paneSlot,
+                  !showSim && css.paneHidden,
+                  activeLayoutMode === 'split' && populatedCount === 3 && primarySplitPane === 'sim' && css.panePrimary,
+                )}
+                data-pane="sim"
+                hidden={!showSim}
+              >
+                <SimStage
+                  sim={sim}
+                  params={simParams}
+                  theme={theme}
+                  onParamsChange={handleSimParamsChange}
+                  onAskSim={handleAskSim}
+                  onReadoutsChange={setLiveSimReadouts}
+                  t={t}
+                />
+              </div>
+            </div>
+
+            {activeCheckpoint !== null && (
+              <CourseCheckpointCard
+                checkpoint={activeCheckpoint}
+                simSnapshotSummary={simSnapshotSummary}
+                onSubmitCheckpoint={onSubmitCheckpoint}
+                onSkipCheckpoint={onSkipCheckpoint}
+                t={t}
+              />
+            )}
+
+            {isLive && projectedView?.qa !== null && projectedView?.qa !== undefined && (
+              <QaOverlay
+                qaSessionId={projectedView.qa.qaSessionId}
+                contextTitle={projectedView.qa.anchor.refId ?? projectedView.qa.anchor.pane}
+                serializedContext={projectedView.qa.serializedContext ?? projectedView.qa.anchor.excerpt ?? ''}
+                question={projectedView.qa.question}
+                answerStatus={projectedView.qa.answerStatus}
+                answerText={projectedView.qa.answerText}
+                resumeBeatLabel={projectedView.qa.resumeCursor.beatId ?? t('stage.phaseTeaching')}
+                liveSession={liveQaHost}
+                onBackToClass={handleBackToClass}
+                t={t}
+              />
+            )}
+
+            {isMock && player.activeQa !== null && (
+              <QaOverlay
+                qaSessionId={player.activeQa.qaSessionId}
+                contextTitle={player.activeQa.serialized.title}
+                serializedContext={player.activeQa.serialized.promptBlock}
+                question={player.activeQa.question}
+                answerStatus={player.activeQa.answerStatus}
+                answerText={player.activeQa.answerText}
+                resumeBeatLabel={player.activeQa.resumeCursor.beatId ?? t('stage.beatProgress', {
+                  current: String(player.activeQa.resumeCursor.beatIndex + 1),
+                  total: String(totalMockBeats),
+                })}
+                onSubmitQuestion={handleSubmitMockQaFollowup}
+                onBackToClass={handleBackToClass}
+                t={t}
+              />
+            )}
+          </>
+        )}
       </div>
+
+      {!isPlanning && (
+        <footer className={css.stageDock}>
+          {audioOutputSnapshot.autoplayState === 'blocked' && (
+            <div className={css.dockNotice} role="alert" data-testid="course-autoplay-banner">
+              <span className={css.dockNoticeText}>{t('stage.autoplayBlocked')}</span>
+              <div className={css.dockNoticeActions}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  data-testid="course-autoplay-unlock"
+                  onClick={handleUnlockAutoplay}
+                >
+                  {t('stage.autoplayUnlock')}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  data-testid="course-autoplay-silent"
+                  onClick={handleChooseSilentAutoplay}
+                >
+                  {t('stage.autoplayUseSilent')}
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {isLive && voiceEnabled && hostTtsStatus?.state === 'sign-in-required' && (
+            <div className={css.dockNotice} role="status">
+              <span className={css.dockNoticeText} data-testid="course-tts-signin-notice">
+                {t('stage.ttsSignInRequired')}
+              </span>
+              {onSignInForTts !== undefined && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  data-testid="course-tts-signin-button"
+                  onClick={onSignInForTts}
+                >
+                  {t('stage.ttsSignInAction')}
+                </Button>
+              )}
+            </div>
+          )}
+
+          {isLive && voiceEnabled && hostTtsStatus?.state === 'unavailable' && (
+            <div className={css.dockNotice} role="status">
+              <span className={css.dockNoticeText} data-testid="course-tts-unavailable-notice">
+                {t('stage.ttsUnavailableFallback')}
+              </span>
+            </div>
+          )}
+
+          {captionScript !== null && (
+            <div className={css.captionRow}>
+              <button
+                type="button"
+                className={css.captionToggle}
+                aria-expanded={captionExpanded}
+                aria-label={captionExpanded ? t('stage.captionCollapse') : t('stage.captionExpand')}
+                onClick={() => { setCaptionExpanded(prev => !prev) }}
+              >
+                <StateDot
+                  state={
+                    (isLive ? liveTtsSnapshot.status === 'playing' : player.isPlaying)
+                      ? 'done'
+                      : 'idle'
+                  }
+                  size={7}
+                  className={css.captionDot}
+                />
+                <span className={clsx(css.captionText, !captionExpanded && css.captionClamped)}>
+                  {captionScript}
+                </span>
+                {captionExpanded
+                  ? <IconChevronDownOutlineRegular size={14} className={css.captionChevron} />
+                  : <IconChevronUpOutlineRegular size={14} className={css.captionChevron} />}
+              </button>
+            </div>
+          )}
+
+          <div className={css.dockControls}>
+            <div className={css.dockLeft}>
+              {isLive ? (
+                <>
+                  {liveBufferSnapshot.totalFrames > 0
+                    && liveBufferSnapshot.pauseReason !== 'qa'
+                    && liveBufferSnapshot.pauseReason !== 'qa-pending' && (
+                    <>
+                      <Tooltip
+                        label={liveBufferSnapshot.paused ? t('stage.play') : t('stage.pause')}
+                        side="top"
+                        portal
+                      >
+                        <button
+                          type="button"
+                          className={css.iconBtn}
+                          aria-label={liveBufferSnapshot.paused ? t('stage.play') : t('stage.pause')}
+                          data-testid="course-live-pause-toggle"
+                          onClick={() => liveBufferRef.current?.toggleManualPause()}
+                        >
+                          {liveBufferSnapshot.paused
+                            ? <IconPlayOutlineRegular size={15} />
+                            : <IconPauseOutlineRegular size={15} />}
+                        </button>
+                      </Tooltip>
+
+                      <Tooltip label={t('stage.replayBeat')} side="top" portal>
+                        <button
+                          type="button"
+                          className={css.iconBtn}
+                          aria-label={t('stage.replayBeat')}
+                          data-testid="course-replay-beat"
+                          onClick={handleReplayCurrentBeat}
+                        >
+                          <IconRefreshOutlineRegular size={14} />
+                        </button>
+                      </Tooltip>
+                    </>
+                  )}
+                </>
+              ) : (
+                <>
+                  <Tooltip label={t('stage.prevBeat')} side="top" portal>
+                    <button
+                      type="button"
+                      className={css.iconBtn}
+                      aria-label={t('stage.prevBeat')}
+                      disabled={!canStepPrev}
+                      onClick={() => {
+                        ttsQueueRef.current?.stop()
+                        setPlayer(prev => stepBeatBackward(prev))
+                      }}
+                    >
+                      <IconChevronLeftOutlineRegular size={15} />
+                    </button>
+                  </Tooltip>
+
+                  <Tooltip label={player.isPlaying ? t('stage.pause') : t('stage.play')} side="top" portal>
+                    <button
+                      type="button"
+                      className={clsx(css.iconBtn, css.playBtn)}
+                      aria-label={player.isPlaying ? t('stage.pause') : t('stage.play')}
+                      disabled={totalMockBeats === 0}
+                      onClick={() => {
+                        if (!player.isPlaying) void resolvedAudioOutput.unlock()
+                        setPlayer(prev => toggleBeatPlayback(prev))
+                      }}
+                    >
+                      {player.isPlaying
+                        ? <IconPauseOutlineRegular size={15} />
+                        : <IconPlayOutlineRegular size={15} />}
+                    </button>
+                  </Tooltip>
+
+                  <Tooltip label={t('stage.nextBeat')} side="top" portal>
+                    <button
+                      type="button"
+                      className={css.iconBtn}
+                      aria-label={t('stage.nextBeat')}
+                      disabled={!canStepNext}
+                      onClick={() => {
+                        ttsQueueRef.current?.stop()
+                        setPlayer(prev => stepBeatForward(prev))
+                      }}
+                    >
+                      <IconChevronRightOutlineRegular size={15} />
+                    </button>
+                  </Tooltip>
+
+                  <Tooltip label={t('stage.reset')} side="top" portal>
+                    <button
+                      type="button"
+                      className={css.iconBtn}
+                      aria-label={t('stage.reset')}
+                      onClick={() => {
+                        ttsQueueRef.current?.stop()
+                        setPlayer(prev => resetBeatPlayer(prev))
+                      }}
+                    >
+                      <IconRefreshOutlineRegular size={14} />
+                    </button>
+                  </Tooltip>
+                </>
+              )}
+            </div>
+
+            <div className={css.dockCenter}>
+              {segmentTotal > 0 && (
+                <div className={css.progressTrack} aria-hidden={isLive}>
+                  {Array.from({ length: segmentTotal }, (_, idx) => {
+                    const segState = idx < segmentActiveIndex
+                      ? 'played'
+                      : idx === segmentActiveIndex
+                        ? 'active'
+                        : idx < segmentDeliveredCount
+                          ? 'buffered'
+                          : 'upcoming'
+                    if (isMock) {
+                      return (
+                        <Tooltip key={idx} label={t('stage.beatSegment', { index: String(idx + 1) })} side="top" portal>
+                          <button
+                            type="button"
+                            className={css.progressSegmentBtn}
+                            data-segment-state={segState}
+                            aria-label={t('stage.beatSegment', { index: String(idx + 1) })}
+                            onClick={() => {
+                              ttsQueueRef.current?.stop()
+                              setPlayer(prev => ({ ...seekBeat(prev, idx), isPlaying: false }))
+                            }}
+                          />
+                        </Tooltip>
+                      )
+                    }
+                    return (
+                      <span
+                        key={idx}
+                        className={css.progressSegment}
+                        data-segment-state={segState}
+                      />
+                    )
+                  })}
+                </div>
+              )}
+
+              {isLive && projectedView !== null ? (
+                <span className={css.progressLabel} data-testid="course-live-beat-progress">
+                  {projectedView.plannedBeatsCount !== null
+                    ? t('stage.liveBeatProgress', {
+                      count: String(liveCurrentCount),
+                      total: String(projectedView.plannedBeatsCount),
+                    })
+                    : t('stage.liveBeatCount', {
+                      count: String(liveCurrentCount),
+                    })}
+                </span>
+              ) : (
+                <span className={css.progressLabel}>
+                  {t('stage.beatProgress', {
+                    current: String(displayMockIndex),
+                    total: String(totalMockBeats),
+                  })}
+                </span>
+              )}
+
+              {isLive && liveBufferSnapshot.isBehindLatest && (
+                <div className={css.behindGroup}>
+                  <span className={css.behindCount} data-testid="course-live-buffered-badge">
+                    {t('stage.liveBufferedBehind', { count: String(liveBufferSnapshot.bufferedBehindCount) })}
+                  </span>
+                  <button
+                    type="button"
+                    className={css.jumpLatestButton}
+                    data-testid="course-jump-to-latest"
+                    onClick={() => liveBufferRef.current?.jumpToLatest()}
+                  >
+                    {t('stage.jumpToLatest')}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className={css.dockRight}>
+              <Tooltip label={voiceTooltip} side="top" portal>
+                <button
+                  type="button"
+                  className={clsx(css.iconBtn, !voiceEnabled && css.voiceMuted)}
+                  aria-pressed={voiceEnabled}
+                  aria-label={voiceEnabled ? t('stage.voiceOn') : t('stage.voiceOff')}
+                  onClick={handleToggleVoice}
+                >
+                  <IconSpeakerOutlineRegular size={15} />
+                  {isLive && (
+                    <span
+                      className={css.srOnly}
+                      data-testid="course-tts-backend-badge"
+                      data-tts-backend={liveDisplayedBackend}
+                    >
+                      {t(liveBackendLabelKey)}
+                    </span>
+                  )}
+                </button>
+              </Tooltip>
+
+              <button
+                type="button"
+                className={css.raiseHandBtn}
+                disabled={activeQaOpen}
+                onClick={handleDockRaiseHand}
+              >
+                <IconQuestionOutlineRegular size={14} />
+                <span>{t('stage.raiseHand')}</span>
+              </button>
+            </div>
+          </div>
+        </footer>
+      )}
     </div>
   )
 }
@@ -1212,14 +1680,14 @@ export function CourseStageView({
 /**
  * Right-Sidebar tab body registered under `sidebar.right.pane.tab` with key
  * `@deepseek-ai/dsh-course`. Subscribes to the Session's `'course'` projection
- * via `useProjection('course')`, wires live `course` Remote actions and the
- * embedded native Q&A child-session host when mounted inside DSH, and falls
- * back to the local Mock Beat Player whenever no backend course is active.
- * @param props - composed slot runtime, Session projection hook, injected remote actions, and locale props.
+ * via `useProjection('course')` and the active DSH theme via `useTheme(s => s.active)`,
+ * wiring live `course` Remote actions and the embedded native Q&A child-session host.
+ * @param props - composed slot runtime, Session projection hook, theme hook, remote actions, and locale props.
  * @returns three-in-one course stage tab body.
  */
 export function CourseStageTab({
   useProjection,
+  useTheme,
   SessionProvider,
   renderSlot,
   courseActions,
@@ -1231,6 +1699,7 @@ export function CourseStageTab({
   t,
 }: CourseStageTabProps): ReactNode {
   const projection = useProjection('course')
+  const activeTheme = typeof useTheme === 'function' ? useTheme(s => s.active) : undefined
   const [remoteError, setRemoteError] = useState<string | null>(null)
   const [hostTtsStatus, setHostTtsStatus] = useState<CourseTtsStatus | undefined>(
     () => ttsStatus?.getSnapshot(),
@@ -1406,6 +1875,7 @@ export function CourseStageTab({
   return (
     <CourseStageView
       projection={projection}
+      theme={activeTheme}
       ttsBackend={liveTtsBackend}
       audioOutput={audioOutput}
       hostTtsStatus={hostTtsStatus}

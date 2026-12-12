@@ -1,8 +1,8 @@
 /**
  * Lazy-loaded CodeMirror 6 editor surface for {@link CodeStage}.
  * Isolated behind a dynamic `import()` boundary so `@codemirror/*` and `@lezer/*`
- * split into on-demand `client.<chunk>.js` chunks and language grammars load only
- * for the language actually displayed.
+ * split into on-demand `client.<chunk>.js` chunks and syntax colors ride DSH's
+ * `--shiki-token-*` CSS variables across light and dark palettes automatically.
  * @module @deepseek-ai/dsh-course/client/stage/CodeMirrorEditor
  */
 import type { ReactNode } from 'react';
@@ -12,6 +12,7 @@ import type { LatestCodePatchEffect } from '../beat-player.ts';
 export interface CodeMirrorEditorProps {
     readonly activeFile: CodeFileState;
     readonly latestPatch: LatestCodePatchEffect | null;
+    readonly selectedLineNumber?: number | null | undefined;
     readonly onSelectLine: (selection: {
         readonly line: number;
         readonly text: string;
@@ -19,9 +20,9 @@ export interface CodeMirrorEditorProps {
 }
 /**
  * Render a mounted read-only CodeMirror 6 editor with incremental patch sync,
- * line highlight decorations, click-to-select line reporting, and cached lazy
- * language grammar loading.
- * @param props - active file state, latest incremental patch, and line-select callback.
+ * teacher line highlights, learner line selection, DSH shiki-token syntax coloring,
+ * and cached lazy language grammar loading.
+ * @param props - active file state, latest incremental patch, selected line, and callback.
  * @returns CodeMirror host container element.
  */
-export default function CodeMirrorEditor({ activeFile, latestPatch, onSelectLine, }: CodeMirrorEditorProps): ReactNode;
+export default function CodeMirrorEditor({ activeFile, latestPatch, selectedLineNumber, onSelectLine, }: CodeMirrorEditorProps): ReactNode;

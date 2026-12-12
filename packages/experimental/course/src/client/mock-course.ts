@@ -14,8 +14,8 @@ import type { MockCourseScript } from './beat-player.ts'
  * - Reports live mechanical telemetry (angle, angular velocity, period, energy).
  */
 export const PENDULUM_SIM_HTML_BUNDLE = `<div id="sim-root" style="position:relative;width:100%;height:100%;display:flex;flex-direction:column;">
-  <canvas id="pendulum-canvas" style="width:100%;height:100%;display:block;cursor:grab;"></canvas>
-  <div id="sim-hud" style="position:absolute;left:10px;top:8px;font-size:12px;line-height:1.4;padding:4px 8px;border-radius:6px;background:rgba(15,23,42,0.08);pointer-events:none;"></div>
+  <canvas id="pendulum-canvas" style="width:100%;height:100%;display:block;cursor:grab;touch-action:none;"></canvas>
+  <div id="sim-hud" style="position:absolute;left:12px;top:10px;font-size:11px;line-height:1.45;font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regular,monospace);font-variant-numeric:tabular-nums;padding:4px 9px;border-radius:8px;backdrop-filter:blur(8px);pointer-events:none;"></div>
 </div>
 <script>
 (function () {
@@ -81,15 +81,81 @@ export const PENDULUM_SIM_HTML_BUNDLE = `<div id="sim-root" style="position:rela
     };
   }
 
+  function drawArrow(x1, y1, x2, y2, color) {
+    var dx = x2 - x1;
+    var dy = y2 - y1;
+    var len = Math.hypot(dx, dy);
+    if (len < 3) return;
+    var ux = dx / len;
+    var uy = dy / len;
+    var head = Math.min(8, len * 0.4);
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - ux * head - uy * head * 0.55, y2 - uy * head + ux * head * 0.55);
+    ctx.lineTo(x2 - ux * head + uy * head * 0.55, y2 - uy * head - ux * head * 0.55);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function applyHudTheme() {
+    hud.style.background = state.dark ? 'rgba(24,26,32,0.72)' : 'rgba(255,255,255,0.78)';
+    hud.style.color = state.dark ? '#d1d5db' : '#334155';
+    hud.style.boxShadow = state.dark ? '0 0 0 0.5px rgba(255,255,255,0.14)' : '0 0 0 0.5px rgba(15,23,42,0.12)';
+  }
+
   function draw() {
     var g = geometry();
     ctx.clearRect(0, 0, g.w, g.h);
 
+    var gridColor = state.dark ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.035)';
     var strokeMuted = state.dark ? 'rgba(226,232,240,0.22)' : 'rgba(15,23,42,0.16)';
+    var arcColor = state.dark ? 'rgba(148,163,184,0.16)' : 'rgba(100,116,139,0.16)';
     var rodColor = state.dark ? '#cbd5e1' : '#334155';
-    var bobFill = state.dark ? '#60a5fa' : '#2563eb';
+    var pivotFill = state.dark ? '#94a3b8' : '#475569';
+    var bobFill = state.dark ? '#60a5fa' : '#4d6bfe';
+    var bobRing = state.dark ? 'rgba(96,165,250,0.28)' : 'rgba(77,107,254,0.18)';
     var vecVel = state.dark ? '#34d399' : '#059669';
-    var vecForce = state.dark ? '#f87171' : '#dc2626';
+    var vecForce = state.dark ? '#fb7185' : '#dc2626';
+
+    // Subtle lab grid
+    ctx.save();
+    ctx.strokeStyle = gridColor;
+    ctx.lineWidth = 1;
+    var step = 28;
+    for (var gx = step; gx < g.w; gx += step) {
+      ctx.beginPath();
+      ctx.moveTo(gx, 0);
+      ctx.lineTo(gx, g.h);
+      ctx.stroke();
+    }
+    for (var gy = step; gy < g.h; gy += step) {
+      ctx.beginPath();
+      ctx.moveTo(0, gy);
+      ctx.lineTo(g.w, gy);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Swing path arc
+    ctx.save();
+    ctx.strokeStyle = arcColor;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 4]);
+    var maxRad = Math.max(Math.abs(state.theta), state.initialAngle * Math.PI / 180);
+    ctx.beginPath();
+    ctx.arc(g.pivotX, g.pivotY, g.armPx, Math.PI / 2 - maxRad, Math.PI / 2 + maxRad);
+    ctx.stroke();
+    ctx.restore();
 
     // Equilibrium dashed vertical axis
     ctx.save();
@@ -101,12 +167,13 @@ export const PENDULUM_SIM_HTML_BUNDLE = `<div id="sim-root" style="position:rela
     ctx.stroke();
     ctx.restore();
 
-    // Pivot bar
+    // Pivot bar & pin
     ctx.strokeStyle = rodColor;
     ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(g.pivotX - 24, g.pivotY);
-    ctx.lineTo(g.pivotX + 24, g.pivotY);
+    ctx.moveTo(g.pivotX - 28, g.pivotY);
+    ctx.lineTo(g.pivotX + 28, g.pivotY);
     ctx.stroke();
 
     // Rod
@@ -115,34 +182,35 @@ export const PENDULUM_SIM_HTML_BUNDLE = `<div id="sim-root" style="position:rela
     ctx.lineTo(g.bobX, g.bobY);
     ctx.stroke();
 
-    // Optional tangential velocity & restoring acceleration vectors
+    ctx.fillStyle = pivotFill;
+    ctx.beginPath();
+    ctx.arc(g.pivotX, g.pivotY, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Optional tangential velocity & restoring acceleration vectors with arrowheads
     if (state.showVectors) {
       var tx = Math.cos(state.theta);
       var ty = -Math.sin(state.theta);
       var vScale = Math.max(-56, Math.min(56, state.omega * state.length * 16));
-      ctx.strokeStyle = vecVel;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(g.bobX, g.bobY);
-      ctx.lineTo(g.bobX + tx * vScale, g.bobY + ty * vScale);
-      ctx.stroke();
+      drawArrow(g.bobX, g.bobY, g.bobX + tx * vScale, g.bobY + ty * vScale, vecVel);
 
       var fScale = Math.max(-56, Math.min(56, -Math.sin(state.theta) * 44));
-      ctx.strokeStyle = vecForce;
-      ctx.beginPath();
-      ctx.moveTo(g.bobX, g.bobY);
-      ctx.lineTo(g.bobX + tx * fScale, g.bobY + ty * fScale);
-      ctx.stroke();
+      drawArrow(g.bobX, g.bobY, g.bobX + tx * fScale, g.bobY + ty * fScale, vecForce);
     }
 
-    // Bob
+    // Bob outer halo & sphere
+    ctx.fillStyle = bobRing;
+    ctx.beginPath();
+    ctx.arc(g.bobX, g.bobY, 18, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.fillStyle = bobFill;
     ctx.beginPath();
-    ctx.arc(g.bobX, g.bobY, 13, 0, Math.PI * 2);
+    ctx.arc(g.bobX, g.bobY, 12.5, 0, Math.PI * 2);
     ctx.fill();
 
     var r = computeReadouts();
-    hud.textContent = 'θ = ' + r.angleDeg + '°  |  ω = ' + r.omegaRadS + ' rad/s  |  T ≈ ' + r.periodS + ' s';
+    hud.textContent = 'θ ' + r.angleDeg + '° · ω ' + r.omegaRadS + ' rad/s · T ≈ ' + r.periodS + ' s';
   }
 
   function applyParams(params) {
@@ -207,6 +275,7 @@ export const PENDULUM_SIM_HTML_BUNDLE = `<div id="sim-root" style="position:rela
   window.DshSim.onInit(function (init) {
     state.dark = !!(init.theme && init.theme.mode === 'dark');
     state.running = init.autoPlay !== false;
+    applyHudTheme();
     resize();
     applyParams(init.params || {});
     window.DshSim.reportTelemetry(computeReadouts());
@@ -236,6 +305,7 @@ export const PENDULUM_SIM_HTML_BUNDLE = `<div id="sim-root" style="position:rela
 
   window.DshSim.onTheme(function (theme) {
     state.dark = theme.mode === 'dark';
+    applyHudTheme();
     draw();
   });
 

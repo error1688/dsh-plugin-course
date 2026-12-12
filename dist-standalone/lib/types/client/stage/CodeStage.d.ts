@@ -1,7 +1,7 @@
 /**
- * Code Stage pane: renders file tabs, click-to-ask line selection, annotations,
- * sandbox run output echoes, and lazy-loads the CodeMirror 6 editor chunk
- * ({@link CodeMirrorEditor}) only once a code buffer is active.
+ * Code Stage pane: IDE-style single-row file bar with FileTypeIcon tabs,
+ * DSH shiki-themed lazy CodeMirror 6 editor, distinct teacher vs learner line
+ * highlights, compact annotations, and an on-demand collapsible run-output drawer.
  * @module @deepseek-ai/dsh-course/client/stage/CodeStage
  */
 import type { ReactNode } from 'react';
@@ -18,8 +18,8 @@ export interface CodeStageProps extends PropsLocale<typeof NS> {
     readonly onAskLine: (filePath: string, lineNumber: number, lineText: string) => void;
 }
 /**
- * Render the Code Stage with lazy-loaded CodeMirror 6 incremental patch sync,
- * line highlights, click-to-ask line selection, and run output echo panel.
+ * Render the Code Stage with an integrated file bar, lazy-loaded CodeMirror 6
+ * incremental patch sync, annotations, and collapsible run-output drawer.
  * @param props - file buffers, active file, latest incremental patch, and callbacks.
  * @returns Code Stage panel element.
  */

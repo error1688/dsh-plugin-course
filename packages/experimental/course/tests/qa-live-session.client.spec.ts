@@ -435,8 +435,10 @@ describe('CourseStageView interactive Checkpoint card and Mock fallback', () => 
     })
     expect(onSubmitCheckpoint.mock.calls[0]![1]).toContain('length=2')
 
-    // Mock fallback remains intact when projection is null (harness ?demo= compatibility)
+    // Idle landing screen appears when projection is null, and the demo link launches the Mock Pendulum Demo
     view.rerender(createElement(CourseStageView, { projection: null, initialVoiceEnabled: false, t }))
+    expect(view.getByTestId('course-stage-root').getAttribute('data-stage-source')).toBe('idle')
+    fireEvent.click(view.getByTestId('course-enter-demo'))
     expect(view.getByTestId('course-stage-root').getAttribute('data-stage-source')).toBe('mock')
   })
 })

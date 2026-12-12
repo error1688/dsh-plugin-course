@@ -1,15 +1,27 @@
 /**
- * Raised-hand Q&A side-session overlay: displays the forked child session id,
- * circled context snapshot (`math` / `code` / `sim`), either the live embedded
- * DSH native Conversation (`SessionProvider` + `conversation.content`, Decision 2-A)
- * or the standalone Mock follow-up form, an auto-extracted `summaryNote` candidate
- * after the child session's `turn/end`, and the "Back to class" control.
+ * Raised-hand Q&A side-session overlay sheet: slides over the stage canvas
+ * (bottom sheet on narrow panes, right drawer on wide panes) without unmounting
+ * the underlying classroom or reloading simulation iframes. Displays a compact
+ * collapsible circled-context strip, the native embedded DSH Conversation (or
+ * Mock Q&A view), and an auto-expanding takeaway bar once `turn/end` settles.
  * @module @deepseek-ai/dsh-course/client/stage/QaOverlay
  */
 
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode, SyntheticEvent } from 'react'
+import clsx from 'clsx'
 import type { SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
+import {
+  Button,
+  IconChevronDownOutlineRegular,
+  IconChevronLeftOutlineRegular,
+  IconChevronUpOutlineRegular,
+  IconQuoteOutlineRegular,
+  IconSendOutlineRegular,
+  Input,
+  StateDot,
+  type StateDotState,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { QaAnswerStatus } from '../../types.ts'
@@ -50,17 +62,17 @@ function statusKey(status: QaAnswerStatus): CourseLocaleKey {
   }
 }
 
-function statusStyle(status: QaAnswerStatus): string {
-  if (status === 'streaming') return `${css.statusBadge} ${css.statusStreaming}`
-  if (status === 'completed') return `${css.statusBadge} ${css.statusCompleted}`
-  if (status === 'error') return `${css.statusBadge} ${css.statusError}`
-  return css.statusBadge ?? ''
+function statusDotState(status: QaAnswerStatus, liveLoading: boolean): StateDotState {
+  if (liveLoading || status === 'streaming') return 'ongoing'
+  if (status === 'completed') return 'done'
+  if (status === 'error') return 'error'
+  return 'warning'
 }
 
 /**
- * Render the isolated Q&A side-session overlay card.
+ * Render the isolated Q&A slide-over sheet without disrupting the stage behind it.
  * @param props - child session metadata, circled context, optional live embedded host, and back-to-class handler.
- * @returns Q&A overlay element.
+ * @returns Q&A overlay sheet element.
  */
 export function QaOverlay({
   qaSessionId,
@@ -79,6 +91,8 @@ export function QaOverlay({
   const [liveState, setLiveState] = useState<LiveRetainState>({ phase: 'loading' })
   const [turnEnded, setTurnEnded] = useState(false)
   const [summaryDraft, setSummaryDraft] = useState('')
+  const [summaryExpanded, setSummaryExpanded] = useState(false)
+  const [contextExpanded, setContextExpanded] = useState(false)
   const summaryManuallyEditedRef = useRef(false)
 
   useEffect(() => {
@@ -88,6 +102,8 @@ export function QaOverlay({
   useEffect(() => {
     setTurnEnded(false)
     setSummaryDraft('')
+    setSummaryExpanded(false)
+    setContextExpanded(false)
     summaryManuallyEditedRef.current = false
     if (liveSession === undefined) {
       setLiveState({ phase: 'loading' })
@@ -118,8 +134,8 @@ export function QaOverlay({
     }
   }, [qaSessionId, liveSession])
 
-  // Watch the retained Q&A child Session's durable event window and populate a
-  // `summaryNote` candidate once a `turn/end` settles.
+  // Watch the retained Q&A child Session's durable event window and auto-expand
+  // the takeaway bar once a `turn/end` settles with an extracted candidate.
   useEffect(() => {
     if (liveState.phase !== 'ready') return
     const { eventSource } = liveState.reference.binding
@@ -131,6 +147,7 @@ export function QaOverlay({
       const candidate = extractQaSummaryCandidate(entries)
       if (candidate !== null && !summaryManuallyEditedRef.current) {
         setSummaryDraft(candidate)
+        setSummaryExpanded(true)
       }
     }
     syncFromEvents()
@@ -140,6 +157,8 @@ export function QaOverlay({
   const effectiveStatus: QaAnswerStatus = liveSession !== undefined
     ? (liveState.phase === 'error' ? 'error' : turnEnded ? 'completed' : answerStatus)
     : answerStatus
+
+  const dotState = statusDotState(effectiveStatus, liveSession !== undefined && liveState.phase === 'loading')
 
   const handleSubmit = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -153,6 +172,8 @@ export function QaOverlay({
     onBackToClass(trimmedSummary.length > 0 ? trimmedSummary : undefined)
   }
 
+  const hasContextBody = serializedContext.trim().length > 0
+
   return (
     <aside
       className={css.backdrop}
@@ -161,38 +182,59 @@ export function QaOverlay({
       data-qa-status={effectiveStatus}
       data-qa-mode={liveSession !== undefined ? 'live' : 'mock'}
     >
-      <div className={css.card}>
+      <div className={css.sheet}>
         <header className={css.header}>
           <div className={css.titleGroup}>
-            <h3 className={css.title}>{t('qa.title')}</h3>
-            <span className={css.sessionBadge}>
-              {t('qa.sessionBadge', { id: qaSessionId })}
-            </span>
-            <span className={statusStyle(effectiveStatus)}>
-              {t(statusKey(effectiveStatus))}
-            </span>
+            <StateDot state={dotState} size={dotState === 'ongoing' ? 14 : 9} />
+            <div className={css.titleStack}>
+              <h3 className={css.title}>{t('qa.title')}</h3>
+              <span className={css.subtitle}>
+                {t('qa.resumeHint', { beat: resumeBeatLabel })} · {t(statusKey(effectiveStatus))}
+              </span>
+            </div>
           </div>
-          <button
-            type="button"
-            className={css.backButton}
+          <Button
+            variant="primary"
+            size="sm"
+            icon={<IconChevronLeftOutlineRegular size={14} />}
             onClick={handleBack}
           >
             {t('qa.backToClass')}
-          </button>
+          </Button>
         </header>
 
-        <div className={css.contextBox}>
-          <span className={css.contextLabel}>
-            {t('qa.contextTitle')} · {contextTitle}
-          </span>
-          <pre className={css.contextPre}>{serializedContext}</pre>
+        <div className={css.contextStrip}>
+          <button
+            type="button"
+            className={css.contextToggle}
+            aria-expanded={contextExpanded}
+            aria-label={contextExpanded ? t('qa.contextCollapse') : t('qa.contextExpand')}
+            disabled={!hasContextBody}
+            onClick={() => { setContextExpanded(prev => !prev) }}
+          >
+            <IconQuoteOutlineRegular size={14} className={css.contextIcon} />
+            <span className={css.contextSummary}>
+              {contextTitle.length > 0 ? contextTitle : t('qa.contextTitle')}
+            </span>
+            {hasContextBody && (
+              contextExpanded
+                ? <IconChevronUpOutlineRegular size={14} className={css.contextChevron} />
+                : <IconChevronDownOutlineRegular size={14} className={css.contextChevron} />
+            )}
+          </button>
+          {contextExpanded && hasContextBody && (
+            <pre className={css.contextPre}>{serializedContext}</pre>
+          )}
         </div>
 
         {liveSession !== undefined ? (
           <>
             <div className={css.liveBody} data-testid="course-qa-live-container">
               {liveState.phase === 'loading' && (
-                <p className={css.liveStatus} role="status">{t('qa.liveLoading')}</p>
+                <div className={css.liveStatus} role="status">
+                  <StateDot state="ongoing" size={16} />
+                  <span>{t('qa.liveLoading')}</span>
+                </div>
               )}
               {liveState.phase === 'error' && (
                 <p className={css.liveError} role="alert">
@@ -208,62 +250,75 @@ export function QaOverlay({
               )}
             </div>
 
-            <div className={css.summaryBox}>
-              <label className={css.summaryLabel} htmlFor={`course-qa-summary-${qaSessionId}`}>
-                {t('qa.summaryLabel')}
-              </label>
-              <textarea
-                id={`course-qa-summary-${qaSessionId}`}
-                className={css.summaryInput}
-                rows={2}
-                data-testid="course-qa-summary-input"
-                placeholder={t('qa.summaryPlaceholder')}
-                value={summaryDraft}
-                onChange={(event) => {
-                  summaryManuallyEditedRef.current = true
-                  setSummaryDraft(event.target.value)
-                }}
-              />
-              {!turnEnded && summaryDraft.trim().length === 0 && (
-                <span className={css.summaryHint}>{t('qa.summaryWaiting')}</span>
-              )}
+            <div className={clsx(css.summaryDrawer, summaryExpanded && css.summaryDrawerOpen)}>
+              <button
+                type="button"
+                className={css.summaryToggle}
+                aria-expanded={summaryExpanded}
+                onClick={() => { setSummaryExpanded(prev => !prev) }}
+              >
+                <span className={css.summaryToggleLabel}>
+                  {turnEnded || summaryDraft.trim().length > 0 ? t('qa.summaryToggle') : t('qa.summaryAdd')}
+                </span>
+                {summaryExpanded
+                  ? <IconChevronDownOutlineRegular size={14} className={css.contextChevron} />
+                  : <IconChevronUpOutlineRegular size={14} className={css.contextChevron} />}
+              </button>
+
+              <div className={css.summaryBody} hidden={!summaryExpanded}>
+                <textarea
+                  id={`course-qa-summary-${qaSessionId}`}
+                  className={css.summaryInput}
+                  rows={2}
+                  aria-label={t('qa.summaryLabel')}
+                  data-testid="course-qa-summary-input"
+                  placeholder={t('qa.summaryPlaceholder')}
+                  value={summaryDraft}
+                  onChange={(event) => {
+                    summaryManuallyEditedRef.current = true
+                    setSummaryDraft(event.target.value)
+                  }}
+                />
+                {!turnEnded && summaryDraft.trim().length === 0 && (
+                  <span className={css.summaryHint}>{t('qa.summaryWaiting')}</span>
+                )}
+              </div>
             </div>
           </>
         ) : (
-          <>
-            {onSubmitQuestion !== undefined && (
-              <form className={css.questionForm} onSubmit={handleSubmit}>
-                <input
-                  type="text"
-                  className={css.questionInput}
-                  aria-label={t('qa.questionLabel')}
-                  placeholder={t('qa.questionPlaceholder')}
-                  value={draft}
-                  onChange={(event) => { setDraft(event.target.value) }}
-                />
-                <button
-                  type="submit"
-                  className={css.askButton}
-                  disabled={draft.trim().length === 0}
-                >
-                  {t('qa.askSubmit')}
-                </button>
-              </form>
-            )}
-
+          <div className={css.mockBody}>
             <div className={css.answerBox}>
               <span className={css.answerTitle}>{t('qa.answerTitle')}</span>
               <p className={css.answerBody} data-testid="course-qa-answer">
                 {answerText.length > 0 ? answerText : t(statusKey(answerStatus))}
               </p>
             </div>
-          </>
-        )}
 
-        <footer className={css.footer}>
-          <span>{t('qa.isolationNote')}</span>
-          <span>{t('qa.resumeHint', { beat: resumeBeatLabel })}</span>
-        </footer>
+            {onSubmitQuestion !== undefined && (
+              <form className={css.questionForm} onSubmit={handleSubmit}>
+                <Input
+                  type="text"
+                  className={css.questionInput ?? ''}
+                  aria-label={t('qa.questionLabel')}
+                  placeholder={t('qa.questionPlaceholder')}
+                  value={draft}
+                  onChange={(event) => { setDraft(event.target.value) }}
+                />
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  icon={<IconSendOutlineRegular size={14} />}
+                  disabled={draft.trim().length === 0}
+                >
+                  {t('qa.askSubmit')}
+                </Button>
+              </form>
+            )}
+
+            <p className={css.isolationNote}>{t('qa.isolationNote')}</p>
+          </div>
+        )}
       </div>
     </aside>
   )

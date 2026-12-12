@@ -1,9 +1,9 @@
 /**
- * Raised-hand Q&A side-session overlay: displays the forked child session id,
- * circled context snapshot (`math` / `code` / `sim`), either the live embedded
- * DSH native Conversation (`SessionProvider` + `conversation.content`, Decision 2-A)
- * or the standalone Mock follow-up form, an auto-extracted `summaryNote` candidate
- * after the child session's `turn/end`, and the "Back to class" control.
+ * Raised-hand Q&A side-session overlay sheet: slides over the stage canvas
+ * (bottom sheet on narrow panes, right drawer on wide panes) without unmounting
+ * the underlying classroom or reloading simulation iframes. Displays a compact
+ * collapsible circled-context strip, the native embedded DSH Conversation (or
+ * Mock Q&A view), and an auto-expanding takeaway bar once `turn/end` settles.
  * @module @deepseek-ai/dsh-course/client/stage/QaOverlay
  */
 import type { ReactNode } from 'react';
@@ -26,8 +26,8 @@ export interface QaOverlayProps extends PropsLocale<typeof NS> {
     readonly onBackToClass: (summaryNote?: string) => void;
 }
 /**
- * Render the isolated Q&A side-session overlay card.
+ * Render the isolated Q&A slide-over sheet without disrupting the stage behind it.
  * @param props - child session metadata, circled context, optional live embedded host, and back-to-class handler.
- * @returns Q&A overlay element.
+ * @returns Q&A overlay sheet element.
  */
 export declare function QaOverlay({ qaSessionId, contextTitle, serializedContext, question, answerStatus, answerText, resumeBeatLabel, liveSession, onSubmitQuestion, onBackToClass, t, }: QaOverlayProps): ReactNode;

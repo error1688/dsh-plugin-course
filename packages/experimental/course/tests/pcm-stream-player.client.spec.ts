@@ -759,6 +759,7 @@ describe('CourseAudioOutput seamless PCM streaming and Autoplay unlock state mac
     ctx.provide('sidebarRightTabs', { register: () => () => {} } as never)
     ctx.provide('commandUi', { register: () => () => {} } as never)
     ctx.provide('uiConversation', { binding: vi.fn() } as never)
+    ctx.provide('theme', {} as never)
 
     const contribution: TypertRemoteContribution = { package: '@deepseek-ai/dsh-course', descriptors: [] }
     const fiber = ctx.plugin({ inject: [...inject], apply: (child: Context) => mountCourse(child, contribution) })

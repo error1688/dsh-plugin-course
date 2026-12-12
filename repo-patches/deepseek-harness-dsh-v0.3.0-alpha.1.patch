@@ -14,10 +14,10 @@ index 8db52e4b..b2ccf36d 100644
    "references": [
      { "path": "../../packages/experimental/auto-review" },
 diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
-index 815cd4e7..ab6bf4cb 100644
+index 815cd4e7..99155979 100644
 --- a/pnpm-lock.yaml
 +++ b/pnpm-lock.yaml
-@@ -12701,6 +12701,167 @@ importers:
+@@ -12701,6 +12701,170 @@ importers:
          specifier: ^4.3.2
          version: 4.3.2
  
@@ -99,6 +99,9 @@ index 815cd4e7..ab6bf4cb 100644
 +      '@deepseek-ai/dsh-client-ui-slots':
 +        specifier: workspace:*
 +        version: link:../../client/ui-slots
++      '@deepseek-ai/dsh-client-ui-theme':
++        specifier: workspace:*
++        version: link:../../client/ui-theme
 +      '@deepseek-ai/dsh-llm':
 +        specifier: workspace:*
 +        version: link:../../llm/llm
@@ -141,9 +144,9 @@ index 815cd4e7..ab6bf4cb 100644
 +      '@types/node':
 +        specifier: ^22.20.1
 +        version: 22.20.1
-+      '@types/react':
-+        specifier: ~19.3.2
-+        version: 19.3.2
++      clsx:
++        specifier: ^2.0.0
++        version: 2.1.1
 +      react:
 +        specifier: ^19.3.1
 +        version: 19.3.1
@@ -185,7 +188,7 @@ index 815cd4e7..ab6bf4cb 100644
    packages/experimental/cua:
      dependencies:
        '@deepseek-ai/dsh-atomic-write':
-@@ -36629,7 +36790,7 @@ snapshots:
+@@ -36629,7 +36793,7 @@ snapshots:
    '@types/body-parser@1.19.6':
      dependencies:
        '@types/connect': 3.4.38
@@ -194,7 +197,7 @@ index 815cd4e7..ab6bf4cb 100644
  
    '@types/cacheable-request@6.0.3':
      dependencies:
-@@ -36646,11 +36807,11 @@ snapshots:
+@@ -36646,11 +36810,11 @@ snapshots:
    '@types/compression@1.8.1':
      dependencies:
        '@types/express': 5.0.6
@@ -208,7 +211,7 @@ index 815cd4e7..ab6bf4cb 100644
  
    '@types/d3-array@3.2.2': {}
  
-@@ -36783,7 +36944,7 @@ snapshots:
+@@ -36783,7 +36947,7 @@ snapshots:
  
    '@types/express-serve-static-core@5.1.3':
      dependencies:
@@ -217,7 +220,7 @@ index 815cd4e7..ab6bf4cb 100644
        '@types/qs': 6.15.1
        '@types/range-parser': 1.2.7
        '@types/send': 1.2.1
-@@ -36850,7 +37011,7 @@ snapshots:
+@@ -36850,7 +37014,7 @@ snapshots:
  
    '@types/node-fetch@2.6.13':
      dependencies:
@@ -226,7 +229,7 @@ index 815cd4e7..ab6bf4cb 100644
        form-data: 4.0.6
  
    '@types/node@14.18.63': {}
-@@ -36906,7 +37067,7 @@ snapshots:
+@@ -36906,7 +37070,7 @@ snapshots:
  
    '@types/readable-stream@4.0.24':
      dependencies:
@@ -235,7 +238,7 @@ index 815cd4e7..ab6bf4cb 100644
  
    '@types/regenerator-runtime@0.13.8': {}
  
-@@ -36920,12 +37081,12 @@ snapshots:
+@@ -36920,12 +37084,12 @@ snapshots:
  
    '@types/send@1.2.1':
      dependencies:
@@ -250,7 +253,7 @@ index 815cd4e7..ab6bf4cb 100644
  
    '@types/spdx-expression-parse@4.0.0': {}
  
-@@ -40851,7 +41012,7 @@ snapshots:
+@@ -40851,7 +41015,7 @@ snapshots:
        '@protobufjs/path': 1.1.2
        '@protobufjs/pool': 1.1.0
        '@protobufjs/utf8': 1.1.1

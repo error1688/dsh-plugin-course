@@ -1,7 +1,8 @@
 /**
- * Math Board pane: renders step-by-step KaTeX derivations via `@deepseek-ai/dsh-client-ui-primitives/client`
- * (`FenceMathBlock`), highlights the active derivation step, and invokes `onAskStep` when a learner clicks
- * a step to ask a question.
+ * Math Board pane: renders step-by-step KaTeX derivations as a clean academic
+ * timeline with derivation-lineage hover linking, LaTeX copy action, and explicit
+ * per-step question triggers (clicking a step selects it without accidentally
+ * raising a hand).
  * @module @deepseek-ai/dsh-course/client/stage/MathBoard
  */
 import type { ReactNode } from 'react';
@@ -16,7 +17,8 @@ export interface MathBoardProps extends PropsLocale<typeof NS> {
     readonly onAskStep: (step: MathStep) => void;
 }
 /**
- * Render the Math Board derivation list with KaTeX typesetting and click-to-ask triggers.
+ * Render the Math Board derivation timeline with KaTeX display math,
+ * lineage hover highlighting, LaTeX copy, and explicit ask-step controls.
  * @param props - current math steps, active step highlight, and ask/select callbacks.
  * @returns Math Board panel element.
  */

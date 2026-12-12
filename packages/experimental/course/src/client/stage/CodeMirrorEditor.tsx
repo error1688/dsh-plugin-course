@@ -1,8 +1,8 @@
 /**
  * Lazy-loaded CodeMirror 6 editor surface for {@link CodeStage}.
  * Isolated behind a dynamic `import()` boundary so `@codemirror/*` and `@lezer/*`
- * split into on-demand `client.<chunk>.js` chunks and language grammars load only
- * for the language actually displayed.
+ * split into on-demand `client.<chunk>.js` chunks and syntax colors ride DSH's
+ * `--shiki-token-*` CSS variables across light and dark palettes automatically.
  * @module @deepseek-ai/dsh-course/client/stage/CodeMirrorEditor
  */
 
@@ -12,7 +12,8 @@ import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField } fr
 import type { Extension } from '@codemirror/state'
 import { Decoration, EditorView, lineNumbers } from '@codemirror/view'
 import type { DecorationSet } from '@codemirror/view'
-import { defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { tags } from '@lezer/highlight'
 import { python } from '@codemirror/lang-python'
 import { javascript } from '@codemirror/lang-javascript'
 import type { CodeFileState } from '../../types.ts'
@@ -23,15 +24,21 @@ import css from './CodeStage.module.css'
 export interface CodeMirrorEditorProps {
   readonly activeFile: CodeFileState
   readonly latestPatch: LatestCodePatchEffect | null
+  readonly selectedLineNumber?: number | null | undefined
   readonly onSelectLine: (selection: { readonly line: number; readonly text: string }) => void
 }
 
 const setHighlightedLinesEffect = StateEffect.define<readonly number[]>()
+const setSelectedLineEffect = StateEffect.define<number | null>()
 
-function buildLineDecorations(doc: EditorState['doc'], lines: readonly number[]): DecorationSet {
+function buildLineDecorations(
+  doc: EditorState['doc'],
+  lines: readonly number[],
+  className: string,
+): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>()
   const unique = [...new Set(lines)].sort((a, b) => a - b)
-  const lineDeco = Decoration.line({ class: css.highlightedLine ?? '' })
+  const lineDeco = Decoration.line({ class: className })
   for (const lineNo of unique) {
     if (lineNo >= 1 && lineNo <= doc.lines) {
       const line = doc.line(lineNo)
@@ -49,7 +56,25 @@ const highlightedLinesField = StateField.define<DecorationSet>({
     let next = decorations.map(tr.changes)
     for (const effect of tr.effects) {
       if (effect.is(setHighlightedLinesEffect)) {
-        next = buildLineDecorations(tr.state.doc, effect.value)
+        next = buildLineDecorations(tr.state.doc, effect.value, css.highlightedLine ?? '')
+      }
+    }
+    return next
+  },
+  provide: field => EditorView.decorations.from(field),
+})
+
+const selectedLineField = StateField.define<DecorationSet>({
+  create() {
+    return Decoration.none
+  },
+  update(decorations, tr) {
+    let next = decorations.map(tr.changes)
+    for (const effect of tr.effects) {
+      if (effect.is(setSelectedLineEffect)) {
+        next = effect.value === null
+          ? Decoration.none
+          : buildLineDecorations(tr.state.doc, [effect.value], css.selectedLine ?? '')
       }
     }
     return next
@@ -85,40 +110,116 @@ function languageExtensionFor(languageKey: string): Extension {
   return ext
 }
 
+/** Syntax highlight rules bound directly to ui-theme's `--shiki-token-*` variables. */
+const shikiHighlightStyle = HighlightStyle.define([
+  {
+    tag: [
+      tags.keyword,
+      tags.operatorKeyword,
+      tags.controlKeyword,
+      tags.definitionKeyword,
+      tags.moduleKeyword,
+      tags.modifier,
+    ],
+    color: 'var(--shiki-token-keyword)',
+  },
+  {
+    tag: [tags.string, tags.special(tags.string), tags.docString, tags.character],
+    color: 'var(--shiki-token-string)',
+  },
+  {
+    tag: [tags.regexp, tags.escape],
+    color: 'var(--shiki-token-string-expression)',
+  },
+  {
+    tag: [tags.number, tags.bool, tags.null, tags.atom, tags.self, tags.constant(tags.variableName)],
+    color: 'var(--shiki-token-constant)',
+  },
+  {
+    tag: [tags.comment, tags.lineComment, tags.blockComment, tags.docComment, tags.meta],
+    color: 'var(--shiki-token-comment)',
+    fontStyle: 'italic',
+  },
+  {
+    tag: [
+      tags.function(tags.variableName),
+      tags.function(tags.propertyName),
+      tags.definition(tags.function(tags.variableName)),
+      tags.className,
+      tags.typeName,
+      tags.tagName,
+    ],
+    color: 'var(--shiki-token-function)',
+  },
+  {
+    tag: [tags.definition(tags.variableName), tags.attributeName],
+    color: 'var(--shiki-token-parameter)',
+  },
+  {
+    tag: [tags.variableName, tags.propertyName],
+    color: 'var(--shiki-foreground)',
+  },
+  {
+    tag: [
+      tags.operator,
+      tags.punctuation,
+      tags.bracket,
+      tags.paren,
+      tags.squareBracket,
+      tags.brace,
+      tags.separator,
+    ],
+    color: 'var(--shiki-token-punctuation)',
+  },
+  {
+    tag: [tags.link, tags.url],
+    color: 'var(--shiki-token-link)',
+  },
+])
+
 const editorTheme = EditorView.theme({
   '&': {
-    fontSize: '12.5px',
-    fontFamily: 'var(--dsw-font-mono, ui-monospace, SFMono-Regular, monospace)',
-    backgroundColor: 'transparent',
+    height: '100%',
+    font: 'var(--dsw-font-markdown-code-block)',
+    fontSize: 'var(--dsw-font-markdown-code-font-size)',
+    lineHeight: 'var(--dsw-font-markdown-code-line-height)',
+    color: 'var(--shiki-foreground, var(--dsw-alias-label-primary))',
+    backgroundColor: 'var(--dsw-alias-markdown-code-block)',
   },
   '.cm-scroller': {
     overflow: 'auto',
-    lineHeight: '1.55',
+    fontFamily: 'var(--ds-font-family-code)',
+    lineHeight: 'var(--dsw-font-markdown-code-line-height)',
   },
   '.cm-gutters': {
-    backgroundColor: 'transparent',
-    borderRight: '1px solid var(--dsw-border-subtle, rgba(15, 23, 42, 0.08))',
-    color: 'var(--dsw-ink-muted, #94a3b8)',
+    backgroundColor: 'var(--dsw-alias-markdown-code-block)',
+    borderRight: '0.5px solid var(--dsw-alias-border-l2)',
+    color: 'var(--dsw-alias-label-tertiary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  '.cm-gutterElement': {
+    padding: '0 8px 0 12px',
   },
   '.cm-content': {
-    padding: '8px 0',
+    padding: '10px 0',
   },
   '.cm-line': {
-    padding: '0 10px',
+    padding: '0 14px 0 12px',
     cursor: 'pointer',
   },
 })
 
 /**
  * Render a mounted read-only CodeMirror 6 editor with incremental patch sync,
- * line highlight decorations, click-to-select line reporting, and cached lazy
- * language grammar loading.
- * @param props - active file state, latest incremental patch, and line-select callback.
+ * teacher line highlights, learner line selection, DSH shiki-token syntax coloring,
+ * and cached lazy language grammar loading.
+ * @param props - active file state, latest incremental patch, selected line, and callback.
  * @returns CodeMirror host container element.
  */
 export default function CodeMirrorEditor({
   activeFile,
   latestPatch,
+  selectedLineNumber = null,
   onSelectLine,
 }: CodeMirrorEditorProps): ReactNode {
   const hostRef = useRef<HTMLDivElement | null>(null)
@@ -142,9 +243,10 @@ export default function CodeMirrorEditor({
         EditorState.readOnly.of(true),
         EditorView.editable.of(false),
         lineNumbers(),
-        syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+        syntaxHighlighting(shikiHighlightStyle, { fallback: true }),
         languageCompartmentRef.current.of(initialLang),
         highlightedLinesField,
+        selectedLineField,
         editorTheme,
         EditorView.domEventHandlers({
           click(event, view) {
@@ -159,7 +261,12 @@ export default function CodeMirrorEditor({
     })
 
     const view = new EditorView({ state, parent: container })
-    view.dispatch({ effects: setHighlightedLinesEffect.of(activeFile.highlightLines) })
+    view.dispatch({
+      effects: [
+        setHighlightedLinesEffect.of(activeFile.highlightLines),
+        setSelectedLineEffect.of(selectedLineNumber),
+      ],
+    })
     viewRef.current = view
     mountedFileRef.current = { path: activeFile.filePath, revision: activeFile.revision }
     appliedLanguageRef.current = initialLangKey
@@ -204,6 +311,13 @@ export default function CodeMirrorEditor({
 
     mountedFileRef.current = { path: activeFile.filePath, revision: activeFile.revision }
   }, [activeFile, latestPatch])
+
+  // Sync learner-clicked line highlight independently from teacher highlight lines.
+  useEffect(() => {
+    const view = viewRef.current
+    if (view === null) return
+    view.dispatch({ effects: setSelectedLineEffect.of(selectedLineNumber) })
+  }, [selectedLineNumber])
 
   // Reconfigure language grammar ONLY when the normalized language actually changes.
   const langKey = normalizeLanguageKey(activeFile.language)

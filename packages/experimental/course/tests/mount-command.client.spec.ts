@@ -54,7 +54,7 @@ function installMountingRemote(ctx: Context, namespaces: Record<string, object>)
 describe('mountCourse, /course command, hot-enable projection refresh, and tab title', () => {
   it('mounts Remote, registers /course + slots + title, refreshes retained sessions, wires actions, and disposes cleanly', async () => {
     expect(inject).toEqual(expect.arrayContaining([
-      'remote', 'slots', 'locale', 'sessions', 'sidebarRight', 'sidebarRightTabs', 'commandUi', 'uiConversation',
+      'remote', 'slots', 'locale', 'sessions', 'sidebarRight', 'sidebarRightTabs', 'commandUi', 'uiConversation', 'theme',
     ]))
 
     const ctx = new Context()
@@ -102,6 +102,7 @@ describe('mountCourse, /course command, hot-enable projection refresh, and tab t
       retain: vi.fn(),
     } as never)
     ctx.provide('uiConversation', { binding: vi.fn() } as never)
+    ctx.provide('theme', {} as never)
 
     let tabDefinition: { id: string; kind: string; title: () => string } | undefined
     const unregisterTabs = vi.fn()
@@ -195,7 +196,7 @@ describe('mountCourse, /course command, hot-enable projection refresh, and tab t
     onTestFinished(() => ctx.fiber.dispose())
     const remote = installMountingRemote(ctx, { course: {} })
     ctx.provide('locale', { register: () => { throw new Error('no dictionaries') }, bind: () => (key: string) => key } as never)
-    for (const name of ['slots', 'sessions', 'sidebarRight', 'sidebarRightTabs', 'commandUi', 'uiConversation']) {
+    for (const name of ['slots', 'sessions', 'sidebarRight', 'sidebarRightTabs', 'commandUi', 'uiConversation', 'theme']) {
       ctx.provide(name, {} as never)
     }
     const fiber = ctx.plugin({
@@ -311,6 +312,7 @@ describe('mountCourse, /course command, hot-enable projection refresh, and tab t
     }
     ctx.provide('sidebarRight', { mounted: createSnapshotStore(undefined), openTabIn: vi.fn() } as never)
     ctx.provide('uiConversation', {} as never)
+    ctx.provide('theme', {} as never)
 
     const fiber = ctx.plugin({ inject: [...browser.inject], apply: browser.apply })
     await fiber.await()

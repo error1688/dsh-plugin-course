@@ -1,13 +1,27 @@
 /**
  * Interactive Sim pane: mounts a sandboxed iframe (`sandbox="allow-scripts"`,
  * strictly without `allow-same-origin`), executes the `dsh-course-sim/v1`
- * handshake + `MessagePort` transfer, enforces four-layer validation on every
- * incoming message, and synchronizes controls bidirectionally with the iframe.
+ * handshake + `MessagePort` transfer, synchronizes live DSH theme changes over
+ * `THEME_UPDATE` without reloading, and renders custom sliders, `Switch` toggles,
+ * and a tabular-nums telemetry readout grid.
  * @module @deepseek-ai/dsh-course/client/stage/SimStage
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
+import clsx from 'clsx'
+import {
+  Button,
+  IconChevronRightOutlineRegular,
+  IconGaugeOutlineRegular,
+  IconPauseOutlineRegular,
+  IconPlayOutlineRegular,
+  IconQuestionOutlineRegular,
+  IconRefreshOutlineRegular,
+  StateDot,
+  Switch,
+  Tooltip,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   SIM_HANDSHAKE_TIMEOUT_MS,
@@ -21,16 +35,25 @@ import {
   computeSimMountKey,
   createSimControlMessage,
   createSimParamSetMessage,
+  createSimThemeUpdateMessage,
   reconcileSimMount,
 } from '../sim-lifecycle.ts'
 import type { SimMountDescriptor } from '../sim-lifecycle.ts'
 import type { NS } from '../locales.ts'
 import css from './SimStage.module.css'
 
+/** Minimal resolved host theme slice forwarded from `useTheme(s => s.active)`. */
+export interface SimHostTheme {
+  readonly colorScheme: 'light' | 'dark'
+  readonly id?: string | undefined
+  readonly tokens?: Readonly<Record<string, string>> | undefined
+}
+
 /** Inputs of {@link SimStage}. */
 export interface SimStageProps extends PropsLocale<typeof NS> {
   readonly sim: SimStageState | null
   readonly params: Readonly<Record<string, SimParamValue>>
+  readonly theme?: SimHostTheme | undefined
   readonly onParamsChange: (patch: Readonly<Record<string, SimParamValue>>) => void
   readonly onAskSim: (sim: SimStageState, readouts: Readonly<Record<string, number | string>>) => void
   readonly onReadoutsChange?: ((readouts: Readonly<Record<string, number | string>>) => void) | undefined
@@ -38,44 +61,72 @@ export interface SimStageProps extends PropsLocale<typeof NS> {
 
 type SimConnectionStatus = 'connecting' | 'running' | 'timeout' | 'error'
 
+const HOST_THEME_TOKEN_KEYS = [
+  '--dsw-alias-bg-base',
+  '--dsw-alias-bg-layer-1',
+  '--dsw-alias-card-fill',
+  '--dsw-alias-label-primary',
+  '--dsw-alias-label-secondary',
+  '--dsw-alias-label-tertiary',
+  '--dsw-alias-border-l2',
+  '--dsw-alias-state-business-primary',
+  '--dsw-alias-state-success-primary',
+  '--dsw-alias-state-error-primary',
+  '--dsw-font-family',
+  '--ds-font-family-code',
+] as const
+
 function aspectClass(ratio: SimAspectRatio): string {
   if (ratio === '4:3') return css.aspect4x3 ?? ''
   if (ratio === '1:1') return css.aspect1x1 ?? ''
   return css.aspect16x9 ?? ''
 }
 
-function readHostThemeSnapshot(): SimThemePayload {
+function readHostThemeSnapshot(
+  theme: SimHostTheme | undefined,
+  hostElement: HTMLElement | null,
+): SimThemePayload {
   /* v8 ignore next -- browser-only DOM guard; document always exists in jsdom/browser */
-  if (typeof document === 'undefined') return { mode: 'light', tokens: {} }
-  const root = document.documentElement
-  const attr = root.getAttribute('data-theme')
-  const mode: 'light' | 'dark' = attr === 'dark' ? 'dark' : 'light'
-  const computed = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(root) : null
-  const tokenKeys = ['--dsw-surface-base', '--dsw-ink-primary', '--dsw-accent-primary', '--dsw-font-sans']
+  if (typeof document === 'undefined') return { mode: theme?.colorScheme ?? 'light', tokens: {} }
+  const mode: 'light' | 'dark' = theme?.colorScheme === 'dark' ? 'dark' : 'light'
+  const sampleNode = hostElement ?? document.body ?? document.documentElement
+  const computed = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(sampleNode) : null
   const tokens: Record<string, string> = {}
   if (computed !== null) {
-    for (const key of tokenKeys) {
+    for (const key of HOST_THEME_TOKEN_KEYS) {
       const val = computed.getPropertyValue(key).trim()
       if (val.length > 0) tokens[key] = val
     }
   }
+  // Map real DSH semantic aliases to legacy sim-bundle variables so bundles authored
+  // against either token set inherit accurate light/dark colors automatically.
+  const bg = tokens['--dsw-alias-bg-base']
+  const ink = tokens['--dsw-alias-label-primary']
+  const accent = tokens['--dsw-alias-state-business-primary']
+  const sans = tokens['--dsw-font-family']
+  if (bg !== undefined) tokens['--dsw-surface-base'] = bg
+  if (ink !== undefined) tokens['--dsw-ink-primary'] = ink
+  if (accent !== undefined) tokens['--dsw-accent-primary'] = accent
+  if (sans !== undefined) tokens['--dsw-font-sans'] = sans
   return { mode, tokens }
 }
 
 /**
- * Render the sandboxed Interactive Sim iframe, bidirectional controls,
- * play/pause/step/reset controls, and live telemetry readouts.
- * @param props - simulation specification, current parameter values, and callbacks.
+ * Render the sandboxed Interactive Sim iframe with runtime light/dark theme sync,
+ * compact icon toolbar, custom sliders, `Switch` toggles, and a tabular telemetry grid.
+ * @param props - simulation specification, current parameter values, active theme, and callbacks.
  * @returns Interactive Sim panel element.
  */
 export function SimStage({
   sim,
   params,
+  theme,
   onParamsChange,
   onAskSim,
   onReadoutsChange,
   t,
 }: SimStageProps): ReactNode {
+  const rootRef = useRef<HTMLElement | null>(null)
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const portRef = useRef<MessagePort | null>(null)
   const outSeqRef = useRef(0)
@@ -93,6 +144,8 @@ export function SimStage({
   simRef.current = sim
   const paramsRef = useRef(params)
   paramsRef.current = params
+  const themeRef = useRef(theme)
+  themeRef.current = theme
   const onParamsChangeRef = useRef(onParamsChange)
   onParamsChangeRef.current = onParamsChange
   const onReadoutsChangeRef = useRef(onReadoutsChange)
@@ -119,7 +172,7 @@ export function SimStage({
   }, [])
 
   // Manage handshake lifecycle and private MessagePort strictly per `mountDescriptor`.
-  // Never re-runs on parameter changes or parent re-renders while `mountKey` is unchanged.
+  // Never re-runs on parameter or theme changes while `mountKey` is unchanged.
   useEffect(() => {
     if (mountDescriptor === null) {
       portRef.current?.close()
@@ -211,7 +264,6 @@ export function SimStage({
       inSeqRef.current = msg.seq
       if (iframeWindow === null || iframeWindow === undefined) return
 
-      // Close any previous port and upgrade to a dedicated MessageChannel
       portRef.current?.close()
       const channel = new MessageChannel()
       portRef.current = channel.port1
@@ -244,7 +296,7 @@ export function SimStage({
         seq,
         type: 'HOST_INIT',
         initialParams,
-        theme: readHostThemeSnapshot(),
+        theme: readHostThemeSnapshot(themeRef.current, rootRef.current),
         locale: document.documentElement.lang || globalThis.navigator.language || 'en-US',
         autoPlay,
       }
@@ -262,8 +314,14 @@ export function SimStage({
     }
   }, [mountDescriptor, postOverPort])
 
-  // Push externally driven parameter updates (e.g. beat slicing or RESUME_FROM_QA restore)
-  // over the live MessagePort without re-handshaking the iframe.
+  // Push live theme changes over MessagePort so the iframe repaints without reloading.
+  useEffect(() => {
+    if (mountDescriptor === null || status !== 'running' || theme === undefined) return
+    const snapshot = readHostThemeSnapshot(theme, rootRef.current)
+    postOverPort(seq => createSimThemeUpdateMessage(mountDescriptor, seq, snapshot))
+  }, [theme, mountDescriptor, status, postOverPort])
+
+  // Push externally driven parameter updates over the live MessagePort without re-handshaking.
   useEffect(() => {
     if (mountDescriptor === null || status !== 'running') return
     const diff: Record<string, SimParamValue> = {}
@@ -313,86 +371,84 @@ export function SimStage({
     sendControlAction('reset')
   }, [mountDescriptor, onParamsChange, postOverPort, sendControlAction])
 
-  const statusLabel =
-    status === 'running'
-      ? t('sim.statusRunning')
-      : status === 'timeout'
-        ? t('sim.statusTimeout')
-        : status === 'error'
-          ? t('sim.statusError', { message: errorMessage ?? '' })
-          : t('sim.statusConnecting')
-
-  const statusClass =
-    status === 'running'
-      ? `${css.statusBadge} ${css.statusRunning}`
-      : status === 'timeout' || status === 'error'
-        ? `${css.statusBadge} ${css.statusError}`
-        : css.statusBadge
+  const errorNoticeText =
+    status === 'timeout'
+      ? t('sim.statusTimeout')
+      : t('sim.statusError', { message: errorMessage ?? '' })
 
   const readoutEntries = Object.entries(readouts)
+  const playPauseLabel = isPaused ? t('sim.play') : t('sim.pause')
 
   return (
-    <section className={css.root} aria-label={t('sim.title')}>
+    <section
+      ref={rootRef}
+      className={css.root}
+      aria-label={t('sim.title')}
+      data-sim-status={sim === null ? 'empty' : status}
+    >
       <header className={css.header}>
         <div className={css.titleGroup}>
+          <IconGaugeOutlineRegular size={14} className={css.headerIcon} />
           <h3 className={css.title}>{sim !== null ? sim.title : t('sim.title')}</h3>
-          {sim !== null && <span className={statusClass}>{statusLabel}</span>}
         </div>
         {sim !== null && (
           <div className={css.actionBar}>
+            <Tooltip label={playPauseLabel} side="bottom" portal>
+              <button
+                type="button"
+                className={css.iconBtn}
+                aria-label={playPauseLabel}
+                disabled={status !== 'running'}
+                onClick={() => { sendControlAction(isPaused ? 'play' : 'pause') }}
+              >
+                {isPaused ? <IconPlayOutlineRegular size={15} /> : <IconPauseOutlineRegular size={15} />}
+              </button>
+            </Tooltip>
+
+            <Tooltip label={t('sim.step')} side="bottom" portal>
+              <button
+                type="button"
+                className={css.iconBtn}
+                aria-label={t('sim.step')}
+                disabled={status !== 'running'}
+                onClick={() => { sendControlAction('step') }}
+              >
+                <IconChevronRightOutlineRegular size={15} />
+              </button>
+            </Tooltip>
+
+            <Tooltip label={t('sim.reset')} side="bottom" portal>
+              <button
+                type="button"
+                className={css.iconBtn}
+                aria-label={t('sim.reset')}
+                disabled={status !== 'running'}
+                onClick={handleResetDefaults}
+              >
+                <IconRefreshOutlineRegular size={14} />
+              </button>
+            </Tooltip>
+
             <button
               type="button"
-              className={css.btn}
-              disabled={status !== 'running'}
-              onClick={() => { sendControlAction(isPaused ? 'play' : 'pause') }}
-            >
-              {isPaused ? t('sim.play') : t('sim.pause')}
-            </button>
-            <button
-              type="button"
-              className={css.btn}
-              disabled={status !== 'running'}
-              onClick={() => { sendControlAction('step') }}
-            >
-              {t('sim.step')}
-            </button>
-            <button
-              type="button"
-              className={css.btn}
-              disabled={status !== 'running'}
-              onClick={handleResetDefaults}
-            >
-              {t('sim.reset')}
-            </button>
-            <button
-              type="button"
-              className={css.btn}
+              className={css.askButton}
               onClick={() => { onAskSim(sim, readouts) }}
             >
-              {t('sim.askSim')}
+              <IconQuestionOutlineRegular size={14} />
+              <span>{t('sim.askSim')}</span>
             </button>
           </div>
         )}
       </header>
 
       {sim === null ? (
-        <div className={css.empty}>{t('sim.empty')}</div>
+        <div className={css.empty}>
+          <IconGaugeOutlineRegular size={20} className={css.emptyIcon} />
+          <span>{t('sim.empty')}</span>
+        </div>
       ) : (
-        <>
-          {(status === 'timeout' || status === 'error') && (
-            <div className={css.notice} role="alert">
-              <span>{statusLabel}</span>
-              <button
-                type="button"
-                className={css.btn}
-                onClick={() => { setReloadCount(count => count + 1) }}
-              >
-                {t('sim.reload')}
-              </button>
-            </div>
-          )}
-
-          <div className={`${css.frameWrap} ${aspectClass(sim.aspectRatio)}`}>
+        <div className={css.body}>
+          <div className={clsx(css.frameWrap, aspectClass(sim.aspectRatio))}>
             <iframe
               key={mountKey}
               ref={iframeRef}
@@ -401,9 +457,49 @@ export function SimStage({
               srcDoc={mountDescriptor?.srcDoc ?? ''}
               title={sim.title}
             />
+
+            {status === 'connecting' && (
+              <div className={css.frameOverlay} role="status">
+                <StateDot state="ongoing" size={16} />
+                <span>{t('sim.statusConnecting')}</span>
+              </div>
+            )}
+
+            {(status === 'timeout' || status === 'error') && (
+              <div className={css.frameErrorOverlay} role="alert">
+                <div className={css.errorCard}>
+                  <div className={css.errorTitleRow}>
+                    <StateDot state="error" size={10} />
+                    <span>{errorNoticeText}</span>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    icon={<IconRefreshOutlineRegular size={14} />}
+                    onClick={() => { setReloadCount(count => count + 1) }}
+                  >
+                    {t('sim.reload')}
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
 
-          <div className={css.hint}>{t('sim.sandboxHint')}</div>
+          {readoutEntries.length > 0 && (
+            <div className={css.telemetryGrid} aria-label={t('sim.telemetryTitle')}>
+              {readoutEntries.map(([key, value]) => (
+                <div
+                  key={key}
+                  className={css.telemetryCell}
+                  data-readout-key={key}
+                  aria-label={`${key}: ${String(value)}`}
+                >
+                  <span className={css.telemetryKey}>{key}</span>
+                  <span className={css.telemetryValue}>{String(value)}</span>
+                </div>
+              ))}
+            </div>
+          )}
 
           {sim.controls.length > 0 && (
             <div className={css.controlsGrid} aria-label={t('sim.controlsTitle')}>
@@ -411,10 +507,14 @@ export function SimStage({
                 const currentVal = params[control.name] ?? control.default_value
                 if (control.kind === 'slider') {
                   const numVal = typeof currentVal === 'number' ? currentVal : control.default_value
+                  const span = control.max - control.min
+                  const rawPct = span > 0 ? ((numVal - control.min) / span) * 100 : 0
+                  const pct = Math.max(0, Math.min(100, rawPct))
+                  const sliderStyle = { '--sim-slider-progress': `${pct}%` } as CSSProperties
                   return (
                     <label key={control.name} className={css.controlItem}>
                       <span className={css.controlLabelRow}>
-                        <span>{control.label}</span>
+                        <span className={css.controlLabel}>{control.label}</span>
                         <span className={css.controlValue}>
                           {numVal}
                           {control.unit ? ` ${control.unit}` : ''}
@@ -422,6 +522,8 @@ export function SimStage({
                       </span>
                       <input
                         type="range"
+                        className={css.slider}
+                        style={sliderStyle}
                         min={control.min}
                         max={control.max}
                         step={control.step}
@@ -434,20 +536,20 @@ export function SimStage({
                 if (control.kind === 'toggle') {
                   const boolVal = typeof currentVal === 'boolean' ? currentVal : control.default_value
                   return (
-                    <label key={control.name} className={css.toggleRow}>
-                      <input
-                        type="checkbox"
+                    <div key={control.name} className={css.toggleRow}>
+                      <span className={css.controlLabel}>{control.label}</span>
+                      <Switch
                         checked={boolVal}
-                        onChange={(event) => { handleControlChange(control, event.target.checked) }}
+                        label={control.label}
+                        onChange={(next) => { handleControlChange(control, next) }}
                       />
-                      <span>{control.label}</span>
-                    </label>
+                    </div>
                   )
                 }
                 const strVal = typeof currentVal === 'string' ? currentVal : control.default_value
                 return (
                   <label key={control.name} className={css.controlItem}>
-                    <span>{control.label}</span>
+                    <span className={css.controlLabel}>{control.label}</span>
                     <select
                       className={css.selectInput}
                       value={strVal}
@@ -462,17 +564,7 @@ export function SimStage({
               })}
             </div>
           )}
-
-          {readoutEntries.length > 0 && (
-            <div className={css.telemetryRow} aria-label={t('sim.telemetryTitle')}>
-              {readoutEntries.map(([key, value]) => (
-                <span key={key} className={css.telemetryChip}>
-                  {key}: {String(value)}
-                </span>
-              ))}
-            </div>
-          )}
-        </>
+        </div>
       )}
     </section>
   )

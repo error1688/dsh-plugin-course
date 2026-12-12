@@ -24,7 +24,7 @@ export { advanceLiveBeatBufferTo, beatFramesToTtsBeats, codeSnapshotKey, createL
 export type { LiveBeatBufferOptions, LiveBeatBufferSnapshot, LiveBeatBufferState, LiveBeatPauseReason, LiveVisualSnapshotCache, ReconcileLiveBeatBufferResult, } from './live-beat-buffer.ts';
 export { computeIncrementalCodePatchFromProjections, computeMinimalTextChange, createLiveStageUiState, hasActiveCourseProjection, mergeLiveSimParamOverrides, projectCourseStateToStage, resolveEffectiveStageSource, simMountKeyOf, } from './projection-stage.ts';
 export type { EffectiveStageSource, LiveStageUiState, ProjectedCourseStageView, ProjectedQaView, StageSourcePreference, } from './projection-stage.ts';
-export { computeSimMountKey, createSimControlMessage, createSimParamSetMessage, reconcileSimMount, } from './sim-lifecycle.ts';
+export { computeSimMountKey, createSimControlMessage, createSimParamSetMessage, createSimThemeUpdateMessage, reconcileSimMount, } from './sim-lifecycle.ts';
 export type { SimMountDescriptor, SimMountReconciliation, } from './sim-lifecycle.ts';
 export { checkPureSpokenScript, clampSpeechRate, estimateSpokenDurationMs, } from '../tts-types.ts';
 export type { PcmAudioChunk, SpokenScriptCheckResult, TtsBackend, TtsBackendKind, TtsPreparedAudio, TtsSynthesizeRequest, } from '../tts-types.ts';

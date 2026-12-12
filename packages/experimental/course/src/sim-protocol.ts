@@ -462,6 +462,7 @@ export function buildSandboxedSimDocument(input: BuildSimDocumentInput): string 
     if (!theme || typeof theme !== 'object') return;
     if (theme.mode === 'dark' || theme.mode === 'light') {
       document.documentElement.setAttribute('data-theme', theme.mode);
+      document.documentElement.style.colorScheme = theme.mode;
     }
     var tokens = theme.tokens;
     if (tokens && typeof tokens === 'object') {
@@ -642,9 +643,9 @@ export function buildSandboxedSimDocument(input: BuildSimDocumentInput): string 
     width: 100%;
     height: 100%;
     overflow: hidden;
-    background: var(--dsw-surface-base, #ffffff);
-    color: var(--dsw-ink-primary, #111827);
-    font-family: var(--dsw-font-sans, system-ui, -apple-system, sans-serif);
+    background: var(--dsw-alias-bg-base, var(--dsw-surface-base, #ffffff));
+    color: var(--dsw-alias-label-primary, var(--dsw-ink-primary, #111827));
+    font-family: var(--dsw-font-family, var(--dsw-font-sans, system-ui, -apple-system, sans-serif));
   }
 </style>
 ${bridgeScript}

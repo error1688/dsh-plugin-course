@@ -7,13 +7,28 @@
 
 ## [Unreleased]
 
-### 新增
+## [0.4.0] - 2026-12-12
+
+> 兼容 DSH `^0.3.0-alpha.1`（Node `^24.22.3 || >=26.13.1`）· 独立包安装：Tag `v0.4.0` · [Release 说明](docs/releases/v0.4.0.md)
+
+### 变更
+
+- 课程界面整体重设计：顶栏（状态点、课程标题、聚焦/分栏切换、`···` 菜单收纳语音引擎、演示与结束课程）、中间大画布（窄屏标签切换并跟随老师自动切换，宽屏按有内容的面板自动分栏，空面板隐藏）、吸底播控坞（字幕、播放/重播、分段节拍进度、声音、举手提问）。
+- 新的开课页（主题输入、推荐主题、单摆演示入口）、备课进度卡、可折叠的随堂检查卡；举手答疑改为抽屉（窄屏底部、宽屏右侧），背后课堂保留不重载。
+- 公式板改为推导时间轴，点击只选中不再误触举手；代码区改为文件标签栏，语法配色跟随 DSH 亮/暗主题；仿真去掉技术文案，换新滑块/开关与等宽读数，并通过 `THEME_UPDATE` 实时跟随亮/暗主题。
+- 全部样式改用 DSH 真实主题变量，暗色模式不再出现白块；8 种语言文案去掉工程术语。
+
+### 工程
 
 - 在仓库根目录补充 MIT `LICENSE` 文件。
 - 补充更新日志 `CHANGELOG.md` 以及 `v0.3.0` / `v0.3.1` 双语 Release 说明（`docs/releases/`）。
 - 新增 GitHub Actions CI 工作流（`.github/workflows/ci.yml`）与本地独立包校验脚本（`scripts/verify-standalone.mjs`），覆盖独立包完整性校验及基于 `deepseek-harness@dsh-v0.3.0-alpha.1` 的构建、Lint 与单元测试。
 - 新增 GitHub Release 自动发布工作流（`.github/workflows/release.yml`）与 Release 自动分类配置（`.github/release.yml`）。
 - 在中英文 README 中新增实际授课界面截图（`docs/screenshot.png`）。
+
+### 测试
+
+- 更新客户端单测与 `apps/web/tests/course.e2e.ts`；E2E 在真实 Chromium 中通过，0 控制台错误。
 
 ## [0.3.1] - 2026-12-12
 
@@ -78,7 +93,8 @@
 - **实时 RPC、举手答疑与流式语音**：接入 Typert `@Remote`（`CourseRemoteController`）、`/course` 命令、独立侧栏子会话 Q&A Fork、N+1 节拍预取、流式 PCM 播放与三层语音回退（DeepSeek 云端语音 → 浏览器朗读 → 静音字幕节奏）。
 - **多语言、隔离 Bundle 与独立分发包**：内置 8 种界面语言（`zh`/`en`/`ja`/`es`/`fr`/`de`/`ru`/`pt`）、隔离 `textToSpeech` 的 `course-bundle`（`cordis.patch.yml`）、预构建独立包 `dist-standalone/` 及导出脚本 `export-standalone.ts`，并补齐单元测试与 Web E2E 测试脚本。
 
-[Unreleased]: https://github.com/error1688/dsh-plugin-course/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/error1688/dsh-plugin-course/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/error1688/dsh-plugin-course/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/error1688/dsh-plugin-course/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/error1688/dsh-plugin-course/compare/2c170a1...v0.3.0
 [0.2.0]: https://github.com/error1688/dsh-plugin-course/compare/cc936e4...2c170a1

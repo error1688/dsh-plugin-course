@@ -180,16 +180,10 @@ describe.skipIf(MODE === 'record')('web e2e: interactive course stage, streamed 
       await autoplayUnlock.click()
     }
 
-    // Ensure tri-pane split layout so Math, Code, and Sim are simultaneously visible.
-    const triPaneButton = stageRoot.getByRole('button', { name: 'Tri-pane', exact: true })
-    if (await triPaneButton.isVisible()) {
-      await triPaneButton.click()
-    }
-
     // Wait for all 3 beats to reach the stage (jump to latest if still buffering earlier beats).
     const jumpLatest = page.getByTestId('course-jump-to-latest')
     await expect.poll(() => stageRoot.getByText(COURSE_TITLE).count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(1)
-    await expect.poll(() => page.getByTestId('course-tts-backend-badge').textContent(), { timeout: 15_000 }).toContain('Host PCM')
+    await expect.poll(() => page.getByTestId('course-tts-backend-badge').textContent(), { timeout: 15_000 }).toContain('Cloud voice')
 
     // 3. Verify per-beat authenticated `/v1/tools/tts` streaming requests.
     await expect.poll(() => services.requests.length, { timeout: 30_000 }).toBeGreaterThanOrEqual(3)
@@ -209,35 +203,40 @@ describe.skipIf(MODE === 'record')('web e2e: interactive course stage, streamed 
       await jumpLatest.click()
     }
 
+    // Switch from narrow-sidebar auto-Focus to Split layout so Math, Code, and Sim are simultaneously visible.
+    const splitTab = stageRoot.getByRole('tab', { name: 'Split', exact: true })
+    await splitTab.waitFor({ timeout: 15_000 })
+    await splitTab.click()
+
     // 4. Verify Math / Code / Sim 3-pane rendering.
-    const mathPane = stageRoot.locator('section[aria-label="Math board · Step-by-step derivation"]')
+    const mathPane = stageRoot.locator('section[aria-label="Math board"]')
     const mathStep = mathPane.locator(`[data-step-id="${MATH_STEP_ID}"]`)
     await mathStep.waitFor({ timeout: 15_000 })
     await expect.poll(() => mathStep.locator('.katex').count(), { timeout: 10_000 }).toBeGreaterThanOrEqual(1)
 
-    const codePane = stageRoot.locator('section[aria-label="Code stage · Incremental patch editor"]')
+    const codePane = stageRoot.locator('section[aria-label="Code stage"]')
     await codePane.getByText(CODE_FILE_PATH, { exact: true }).waitFor({ timeout: 15_000 })
     await codePane.getByTestId('course-codemirror-host').waitFor({ timeout: 10_000 })
     await codePane.getByText(CODE_STDOUT).waitFor({ timeout: 10_000 })
 
-    const simPane = stageRoot.locator('section[aria-label="Interactive sim · Sandboxed simulation"]')
+    const simPane = stageRoot.locator('section[aria-label="Interactive sim"]')
     await simPane.getByText(SIM_TITLE, { exact: true }).waitFor({ timeout: 15_000 })
-    await simPane.getByText('Connected (MessagePort)', { exact: true }).waitFor({ timeout: 15_000 })
+    await expect.poll(() => simPane.getAttribute('data-sim-status'), { timeout: 15_000 }).toBe('running')
     const simIframe = simPane.locator('iframe[sandbox="allow-scripts"]')
     expect(await simIframe.count()).toBe(1)
 
     // 5. Adjust Sim slider parameter without triggering a re-handshake (`ackCount: 1` unchanged).
     const telemetry = simPane.locator('[aria-label="Live readouts"]')
-    await telemetry.getByText('ackCount: 1', { exact: true }).waitFor({ timeout: 15_000 })
-    await telemetry.getByText('k: 4', { exact: true }).waitFor({ timeout: 10_000 })
+    await expect.poll(() => telemetry.locator('[data-readout-key="ackCount"]').textContent(), { timeout: 15_000 }).toContain('1')
+    await expect.poll(() => telemetry.locator('[data-readout-key="k"]').textContent(), { timeout: 10_000 }).toContain('4')
 
     await simIframe.evaluate((el) => { el.setAttribute('data-e2e-mount-marker', 'initial-mount') })
     const stiffnessSlider = simPane.locator('input[type="range"]').first()
     await stiffnessSlider.fill('16')
     await stiffnessSlider.dispatchEvent('change')
 
-    await telemetry.getByText('k: 16', { exact: true }).waitFor({ timeout: 10_000 })
-    await telemetry.getByText('ackCount: 1', { exact: true }).waitFor({ timeout: 10_000 })
+    await expect.poll(() => telemetry.locator('[data-readout-key="k"]').textContent(), { timeout: 10_000 }).toContain('16')
+    await expect.poll(() => telemetry.locator('[data-readout-key="ackCount"]').textContent(), { timeout: 10_000 }).toContain('1')
     expect(await simIframe.getAttribute('data-e2e-mount-marker')).toBe('initial-mount')
 
     // 6. Raise hand on Math Board step -> forked side Q&A session streams real replayed answer.
@@ -261,8 +260,8 @@ describe.skipIf(MODE === 'record')('web e2e: interactive course stage, streamed 
     // 7. Back to class restores Teaching state and preserves stage + slider progress without polluting main chat.
     await qaOverlay.getByRole('button', { name: 'Back to class', exact: true }).click()
     await expect.poll(() => qaOverlay.count(), { timeout: 15_000 }).toBe(0)
-    await stageRoot.getByText('Teaching', { exact: true }).waitFor({ timeout: 15_000 })
-    await telemetry.getByText('k: 16', { exact: true }).waitFor({ timeout: 10_000 })
+    await expect.poll(() => stageRoot.getAttribute('data-course-phase'), { timeout: 15_000 }).toBe('TEACHING')
+    await expect.poll(() => telemetry.locator('[data-readout-key="k"]').textContent(), { timeout: 10_000 }).toContain('16')
     expect(await page.locator('[data-chat-flow]').first().getByText(QA_ANSWER_TEXT).count()).toBe(0)
 
     // 8. Console tripwires remain completely clean.

@@ -8,7 +8,7 @@ import type { AgentFactory, AgentHandle } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
-import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionStore, { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
@@ -1102,7 +1102,7 @@ describe('Host tts-host, index, remote, and tools coverage', () => {
 
     // Replaying all records through a fresh projection recovers the complete htmlBundle & code content
     const proj = createCourseProjection()
-    let folded: CourseState | null = proj.init(session.header)
+    let folded: CourseState | null = proj.init(session.header, SessionLogOffset(0))
     for (const ev of events) {
       folded = proj.apply(folded, ev)
     }

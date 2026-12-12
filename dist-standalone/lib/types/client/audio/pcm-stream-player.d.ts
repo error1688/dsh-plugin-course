@@ -11,7 +11,7 @@
  *   handing off to silent estimated-duration timing on `chooseSilentFallback()`.
  * @module @deepseek-ai/dsh-course/client/audio/pcm-stream-player
  */
-import type { PcmAudioChunk } from '../../tts-types.ts';
+import { type PcmAudioChunk } from '../../tts-types.ts';
 import type { TtsPlaybackHandle } from './tts-backends.ts';
 /** Seconds between queuing a chunk and its earliest start so leading samples are not clipped. */
 export declare const PCM_LEAD_SECONDS = 0.03;
@@ -27,6 +27,9 @@ export interface AudioBufferLike {
 /** Minimal AudioBufferSourceNode surface consumed by {@link CourseAudioOutput}. */
 export interface AudioBufferSourceNodeLike {
     buffer: AudioBufferLike | null;
+    readonly playbackRate?: {
+        value: number;
+    };
     connect(destination: unknown): unknown;
     start(when?: number): void;
     stop(when?: number): void;
@@ -103,7 +106,7 @@ export declare class CourseAudioOutput {
      * @param signal - cancellation signal.
      * @returns pausable, cancellable {@link TtsPlaybackHandle}.
      */
-    playPcmBuffer(pcmBytes: Uint8Array, sampleRate: number, durationMs: number, signal: AbortSignal): TtsPlaybackHandle;
+    playPcmBuffer(pcmBytes: Uint8Array, sampleRate: number, durationMs: number, signal: AbortSignal, speechRate?: number): TtsPlaybackHandle;
     /**
      * Stream and schedule 16-bit mono PCM chunks seamlessly back-to-back using
      * `PCM_LEAD_SECONDS`. Handles `AudioContext.state === 'suspended'` without
@@ -111,9 +114,10 @@ export declare class CourseAudioOutput {
      * @param chunks - async iterable of decoded PCM chunks in playback order.
      * @param estimatedDurationMs - fallback duration if Web Audio is unsupported or user picks silent captions.
      * @param signal - cancellation signal.
+     * @param speechRate - relative Web Audio playback rate multiplier clamped to `[0.7, 1.5]`.
      * @returns pausable, cancellable {@link TtsPlaybackHandle}.
      */
-    playPcmStream(chunks: AsyncIterable<PcmAudioChunk>, estimatedDurationMs: number, signal: AbortSignal): TtsPlaybackHandle;
+    playPcmStream(chunks: AsyncIterable<PcmAudioChunk>, estimatedDurationMs: number, signal: AbortSignal, speechRate?: number): TtsPlaybackHandle;
     /** Close the singleton `AudioContext`, stop all active sources, and release listeners. */
     dispose(): void;
     private ensureContext;

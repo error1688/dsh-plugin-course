@@ -14,7 +14,11 @@ import type {} from '@deepseek-ai/dsh-session-data'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import type {} from '@deepseek-ai/dsh-tools'
-import { COURSE_STATE_RECORD, createCourseProjection } from './projection.ts'
+import {
+  compactCourseStateForRecord,
+  COURSE_STATE_RECORD,
+  createCourseProjection,
+} from './projection.ts'
 import {
   canTransition,
   createInitialCourseState,
@@ -105,12 +109,9 @@ export type { CodePatchApplication, ValidatedSimControls } from './validators.ts
 export {
   checkPureSpokenScript,
   clampSpeechRate,
-  createEdgeTtsStubBackend,
-  DEFAULT_EDGE_TTS_CONFIG,
   estimateSpokenDurationMs,
 } from './tts-types.ts'
 export type {
-  EdgeTtsConfig,
   SpokenScriptCheckResult,
   TtsBackend,
   TtsBackendKind,
@@ -137,9 +138,7 @@ export type {
 } from './qa-fork.ts'
 export { CourseRemoteController, pcmFrames } from './remote.ts'
 export {
-  createEdgeTtsSynthesisProviderStub,
   createHostTextToSpeechBackend,
-  EDGE_TTS_PROVIDER_ID,
   followHostTtsStatus,
   PCM_FRAME_MS,
   PCM_SAMPLE_BYTES,
@@ -257,6 +256,7 @@ export class CourseService extends Service {
 
   private projectionHandle: ProjectionHandle<CourseState | null> | undefined
   private readonly sessionLocks = new WeakMap<Session, Promise<void>>()
+  private readonly qaInterruptedSessions = new WeakSet<Session>()
   private readonly config: CourseConfig
   /** Host TTS backend backed by optional `ctx.textToSpeech`. */
   readonly ttsBackend: TtsBackend
@@ -308,12 +308,13 @@ export class CourseService extends Service {
    * @returns transition result with previous/next phases and committed state.
    */
   dispatch(session: Session, event: CourseEvent): CourseTransitionResult {
-    const current = this.getState(session)
+    const projected = this.projectionHandle?.stateOf(session) ?? null
+    const current = projected ?? createInitialCourseState()
     const result = transitionCourseState(current, event, this.config)
     appendPluginRecord(session, COURSE_STATE_RECORD, {
-      version: 1,
+      version: 2,
       eventType: event.type,
-      state: result.state,
+      state: compactCourseStateForRecord(projected, result.state),
     })
     return result
   }
@@ -513,6 +514,7 @@ export class CourseService extends Service {
       )
 
       const shouldFork = input.forkSession === true || input.qaSessionId === undefined
+      let forkedHandle: { dispose(): Promise<void> } | undefined
       let resolvedQaSessionId: SessionId
       if (shouldFork) {
         const forked = await forkCourseQaSession(this.ctx, session, {
@@ -523,26 +525,45 @@ export class CourseService extends Service {
           ...(input.simParamsSnapshot === undefined ? {} : { simParamsSnapshot: input.simParamsSnapshot }),
           ...(input.signal === undefined ? {} : { signal: input.signal }),
         })
+        forkedHandle = forked.handle
         resolvedQaSessionId = forked.qaSessionId
       } else {
         resolvedQaSessionId = input.qaSessionId
       }
 
-      const agent = this.ctx.get('agents')?.get(session.id)
-      if (agent !== undefined && agent.status === 'running') {
-        agent.cancel({ kind: 'hook', reason: 'course-paused-qa' }, { keepInbox: true })
+      try {
+        if (input.signal?.aborted) {
+          if (input.signal.reason instanceof Error) {
+            throw input.signal.reason
+          }
+          throw new Error('raiseHand aborted')
+        }
+        const result = this.dispatch(session, {
+          type: 'RAISE_HAND',
+          qaSessionId: resolvedQaSessionId,
+          anchor: input.anchor,
+          question: input.question ?? serialized.defaultQuestion,
+          serializedContext: serialized.promptBlock,
+          answerStatus: 'streaming',
+          ...(input.simParamsSnapshot === undefined ? {} : { simParamsSnapshot: input.simParamsSnapshot }),
+          audioOffsetMs: input.audioOffsetMs,
+        })
+        const agent = this.ctx.get('agents')?.get(session.id)
+        if (agent !== undefined && agent.status === 'running') {
+          agent.cancel({ kind: 'hook', reason: 'course-paused-qa' }, { keepInbox: true })
+          this.qaInterruptedSessions.add(session)
+        }
+        return result
+      } catch (error) {
+        if (forkedHandle !== undefined) {
+          try {
+            await forkedHandle.dispose()
+          } catch (disposeError) {
+            this.ctx.logger.warn(`course: failed to dispose orphaned Q&A handle "${resolvedQaSessionId}": ${String(disposeError)}`)
+          }
+        }
+        throw error
       }
-
-      return this.dispatch(session, {
-        type: 'RAISE_HAND',
-        qaSessionId: resolvedQaSessionId,
-        anchor: input.anchor,
-        question: input.question ?? serialized.defaultQuestion,
-        serializedContext: serialized.promptBlock,
-        answerStatus: 'streaming',
-        ...(input.simParamsSnapshot === undefined ? {} : { simParamsSnapshot: input.simParamsSnapshot }),
-        audioOffsetMs: input.audioOffsetMs,
-      })
     })
   }
 
@@ -578,13 +599,25 @@ export class CourseService extends Service {
         qaSessionId: input.qaSessionId,
         ...(input.summaryNote === undefined ? {} : { summaryNote: input.summaryNote }),
       })
+      const wasInterrupted = this.qaInterruptedSessions.delete(session)
       const note = input.summaryNote?.trim()
       const agent = this.ctx.get('agents')?.get(session.id)
-      if (agent !== undefined && note !== undefined && note.length > 0) {
-        agent.inject(createUserMessage({
-          content: [{ type: 'text', text: `[Course QA resolved] ${note}` }],
-          source: { kind: 'course', reason: 'qa-resume' },
-        }))
+      if (agent !== undefined && result.nextPhase === 'TEACHING') {
+        if (wasInterrupted) {
+          let text = '[Course QA resolved] Learner returned to class. Continue teaching from the paused beat.'
+          if (note !== undefined && note.length > 0) {
+            text = `[Course QA resolved] ${note} Continue teaching from the paused beat.`
+          }
+          agent.followup(createUserMessage({
+            content: [{ type: 'text', text }],
+            source: { kind: 'course', reason: 'qa-resume' },
+          }))
+        } else if (note !== undefined && note.length > 0) {
+          agent.inject(createUserMessage({
+            content: [{ type: 'text', text: `[Course QA resolved] ${note}` }],
+            source: { kind: 'course', reason: 'qa-resume' },
+          }))
+        }
       }
       return result
     })
@@ -597,10 +630,12 @@ export class CourseService extends Service {
    * @returns committed transition result.
    */
   completeCourse(session: Session, summary?: string): CourseTransitionResult {
-    return this.dispatch(session, {
+    const result = this.dispatch(session, {
       type: 'COMPLETE_COURSE',
       ...(summary === undefined ? {} : { summary }),
     })
+    this.qaInterruptedSessions.delete(session)
+    return result
   }
 
   /**
@@ -610,10 +645,12 @@ export class CourseService extends Service {
    * @returns committed transition result.
    */
   abortCourse(session: Session, reason: string): CourseTransitionResult {
-    return this.dispatch(session, {
+    const result = this.dispatch(session, {
       type: 'ABORT_COURSE',
       reason,
     })
+    this.qaInterruptedSessions.delete(session)
+    return result
   }
 
   /**

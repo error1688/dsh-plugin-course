@@ -18,6 +18,7 @@ import type {
   CodeHunk,
   CodeRunOutput,
   CoursePhase,
+  CourseState,
   SimControl,
   VerifiedArtifact,
 } from './types.ts'
@@ -91,19 +92,11 @@ function formatAdvisorySuffix(advisories: readonly string[] | undefined): string
  * @returns disposer that unregisters all course tools.
  */
 export function registerCourseTools(ctx: Context, service: CourseService): () => void {
-  const unspokenVisualCounts = new WeakMap<Session, number>()
-
-  function recordVisualAndCollectAdvisories(
-    session: Session,
+  function visualAdvisoriesAfterMutation(
+    state: CourseState,
     extra: readonly string[] = [],
   ): readonly string[] {
-    const nextCount = (unspokenVisualCounts.get(session) ?? 0) + 1
-    unspokenVisualCounts.set(session, nextCount)
-    return [...collectConsecutiveVisualAdvisories(nextCount), ...extra]
-  }
-
-  function resetUnspokenVisualCount(session: Session): void {
-    unspokenVisualCounts.set(session, 0)
+    return [...collectConsecutiveVisualAdvisories(state.unspokenVisualCount ?? 0), ...extra]
   }
   const courseStartPlanning = defineTool({
     name: 'course_start_planning',
@@ -165,7 +158,6 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         ...(args.target_level === undefined ? {} : { targetLevel: args.target_level }),
         ...(args.planned_beats_count === undefined ? {} : { plannedBeatsCount: args.planned_beats_count }),
       })
-      resetUnspokenVisualCount(session)
       const plannedBeats = result.state.planningBeatsCount
       return Promise.resolve({
         ok: true,
@@ -279,7 +271,6 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         beatsCount: args.beats_count,
         ...(verifiedArtifacts === undefined ? {} : { verifiedArtifacts }),
       })
-      resetUnspokenVisualCount(session)
       const outline = result.state.outline
       return Promise.resolve({
         ok: true,
@@ -334,7 +325,6 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       assertAllowedPhase('course_complete', service, session, 'TEACHING')
       const summary = requireNonEmptyString(args.summary, 'summary')
       const result = service.completeCourse(session, summary)
-      resetUnspokenVisualCount(session)
       return Promise.resolve({
         ok: true,
         state: 'IDLE' as const,
@@ -437,7 +427,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         ...(args.clear_board === undefined ? {} : { clearBoard: args.clear_board }),
       })
       const steps = result.state.math.steps
-      const advisories = recordVisualAndCollectAdvisories(session)
+      const advisories = visualAdvisoriesAfterMutation(result.state)
       return Promise.resolve({
         ok: true,
         step_id: args.step_id.trim(),
@@ -598,7 +588,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       const normalizedPath = args.file_path.trim()
       const file = result.state.code.files[normalizedPath]
       const lineCount = file === undefined || file.content.length === 0 ? 0 : file.content.split('\n').length
-      const advisories = recordVisualAndCollectAdvisories(session)
+      const advisories = visualAdvisoriesAfterMutation(result.state)
       return Promise.resolve({
         ok: true,
         file_path: normalizedPath,
@@ -781,7 +771,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       })
 
       const bundleBytes = result.bundleBytes ?? Buffer.byteLength(args.html_bundle, 'utf8')
-      const advisories = recordVisualAndCollectAdvisories(session, collectSimBundleAdvisories(bundleBytes))
+      const advisories = visualAdvisoriesAfterMutation(result.state, collectSimBundleAdvisories(bundleBytes))
       return Promise.resolve({
         ok: true,
         sim_id: args.sim_id.trim(),
@@ -898,7 +888,6 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       })
 
       const committed = result.state.beats.at(-1)
-      resetUnspokenVisualCount(session)
       const spokenText = committed?.spokenScript ?? args.spoken_script.trim()
       const advisories = collectSpokenScriptAdvisories(spokenText)
       return Promise.resolve({
@@ -1018,7 +1007,6 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         ...(args.allow_skip === undefined ? {} : { allowSkip: args.allow_skip }),
       })
 
-      resetUnspokenVisualCount(session)
       exec.concludeTurn()
       return Promise.resolve({
         ok: true,

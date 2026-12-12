@@ -1,13 +1,11 @@
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import TextToSpeech, { SpeechSynthesisError } from '@deepseek-ai/dsh-text-to-speech'
+import TextToSpeech from '@deepseek-ai/dsh-text-to-speech'
 import type { SynthesisInput, SynthesisProvider, SynthesisProviderId } from '@deepseek-ai/dsh-text-to-speech/types'
 import {
   CourseError,
-  createEdgeTtsSynthesisProviderStub,
   createHostTextToSpeechBackend,
-  EDGE_TTS_PROVIDER_ID,
 } from '../src/index.ts'
 
 function createMockPcmProvider(
@@ -89,24 +87,5 @@ describe('Host ctx.textToSpeech backend & Edge-TTS SynthesisProvider stub', () =
       backend.synthesize({ beatId: 'b3', text: '这一拍已经被跳过了。' }, aborted.signal),
     ).rejects.toThrow()
     expect(received).toHaveLength(1)
-  })
-
-  it('registers Edge-TTS offline SynthesisProvider stub on ctx.textToSpeech without network access', async () => {
-    const ctx = new Context()
-    onTestFinished(() => ctx.fiber.dispose())
-
-    await ctx.plugin(TextToSpeech, { defaultProvider: EDGE_TTS_PROVIDER_ID })
-    const stub = createEdgeTtsSynthesisProviderStub({ voice: 'zh-CN-XiaoxiaoNeural', rate: '+5%' })
-    const dispose = ctx.textToSpeech.register(stub)
-    onTestFinished(() => dispose())
-
-    const backend = createHostTextToSpeechBackend(ctx)
-    // Stub reports failed availability so Host backend knows not to route live traffic to it
-    expect(backend.isAvailable()).toBe(false)
-    expect(stub.config.rate).toBe('+5%')
-
-    await expect(
-      backend.synthesize({ beatId: 'b1', text: '离线桩测试文本。' }, new AbortController().signal),
-    ).rejects.toThrow(SpeechSynthesisError)
   })
 })

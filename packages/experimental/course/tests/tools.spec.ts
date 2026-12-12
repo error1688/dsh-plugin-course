@@ -14,7 +14,8 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import CourseService, { COURSE_STATE_RECORD, COURSE_TOOL_NAMES } from '../src/index.ts'
+import CourseService, { COURSE_STATE_RECORD, COURSE_TOOL_NAMES, CourseError } from '../src/index.ts'
+import { MemoryTestSessionDataService } from './helpers.ts'
 
 const testSignal = new AbortController().signal
 let nextCallSeq = 0
@@ -363,7 +364,7 @@ describe('@deepseek-ai/dsh-course Cordis plugin & 5 teaching tools', () => {
     expect(childState.math.steps[0]?.stepId).toBe('f1')
   })
 
-  it('cancels a running main Agent on raiseHand, injects summary on resumeFromQa, and wakes Agent on submitCheckpoint', async () => {
+  it('cancels a running main Agent on raiseHand, wakes it via followup on resumeFromQa, and wakes Agent on submitCheckpoint', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(MemorySessionDataService)
@@ -399,7 +400,8 @@ describe('@deepseek-ai/dsh-course Cordis plugin & 5 teaching tools', () => {
       qaSessionId: qaId,
       summaryNote: '学生已理解二阶收敛条件。',
     })
-    expect(inject).toHaveBeenCalledTimes(1)
+    expect(followup).toHaveBeenCalledTimes(1)
+    expect(inject).toHaveBeenCalledTimes(0)
 
     ctx.course.enterCheckpoint(session, {
       checkpointId: 'cp-newton',
@@ -412,6 +414,79 @@ describe('@deepseek-ai/dsh-course Cordis plugin & 5 teaching tools', () => {
       answer: '切线水平，无法求得下一个交点',
       elapsedMs: 2500,
     })
-    expect(followup).toHaveBeenCalledTimes(1)
+    expect(followup).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps idle Agent quiet via inject on resumeFromQa, avoids waking when returning to CHECKPOINT, and disposes forked handle if aborted mid-fork', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(MemoryTestSessionDataService)
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(AgentRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    await ctx.plugin(CourseService)
+
+    const id = SessionId('course-qa-lifecycle-edges')
+    const data = await ctx.sessionData.create(id)
+    const session = (ctx.sessions as SessionStore).prepare(data, { mode: 'create' })
+    ctx.sessions.enter(session)
+    ctx.sessions.announce(session)
+
+    const { agent: idleAgent, followup, inject } = createStubAgent(ctx, session, 'idle')
+    ctx.agents.enter(idleAgent)
+
+    ctx.course.startPlanning(session, { topic: '微积分' })
+    ctx.course.commitOutline(session, { courseId: 'c-calc', title: '导数', beatsCount: 2 })
+
+    // 1. Idle agent on raiseHand -> resumeFromQa with summaryNote uses inject (does not trigger spurious turn)
+    const qaIdleId = SessionId('qa-idle-1')
+    await ctx.course.raiseHand(session, {
+      qaSessionId: qaIdleId,
+      anchor: { pane: 'math' },
+      audioOffsetMs: 0,
+    })
+    await ctx.course.resumeFromQa(session, { qaSessionId: qaIdleId, summaryNote: '记住链式法则' })
+    expect(inject).toHaveBeenCalledTimes(1)
+    expect(followup).toHaveBeenCalledTimes(0)
+
+    // 2. Raising hand during CHECKPOINT never wakes main Agent when returning to CHECKPOINT
+    ctx.course.enterCheckpoint(session, {
+      checkpointId: 'cp-1',
+      beatId: 'b1',
+      kind: 'short_answer',
+      question: '求导数',
+    })
+    const qaCpId = SessionId('qa-cp-1')
+    await ctx.course.raiseHand(session, {
+      qaSessionId: qaCpId,
+      anchor: { pane: 'math' },
+      audioOffsetMs: 0,
+    })
+    await ctx.course.resumeFromQa(session, { qaSessionId: qaCpId, summaryNote: '提示已看懂' })
+    expect(followup).toHaveBeenCalledTimes(0)
+    expect(ctx.course.getState(session).phase).toBe('CHECKPOINT')
+
+    // 3. Concurrent abortCourse during async fork disposes the orphaned child AgentHandle
+    const disposed = vi.fn(async () => {})
+    ctx.agents.setFactory({
+      async createAgent() { throw new Error('unused') },
+      async resume() { throw new Error('unused') },
+      async createFromData(ownerCtx, childData, options) {
+        const childSession = (ctx.sessions as SessionStore).prepare(childData, { mode: options.mode })
+        ctx.sessions.enter(childSession)
+        const child = createStubAgent(ownerCtx, childSession, 'idle')
+        // Simulate concurrent abortCourse landing before raiseHand resumes after fork
+        ctx.course.abortCourse(session, 'aborted while forking')
+        return { agent: child.agent, dispose: disposed }
+      },
+    })
+    await expect(ctx.course.raiseHand(session, {
+      anchor: { pane: 'math' },
+      audioOffsetMs: 0,
+    })).rejects.toThrow(CourseError)
+    expect(disposed).toHaveBeenCalledTimes(1)
   })
 })

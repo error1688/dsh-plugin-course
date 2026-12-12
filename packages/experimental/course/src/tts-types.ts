@@ -1,6 +1,6 @@
 /**
  * Shared pluggable TTS backend contracts, pure spoken-script validation,
- * duration estimation, and Edge-TTS configuration stub (zero Node/DOM deps).
+ * and duration estimation (zero Node/DOM deps).
  * @module @deepseek-ai/dsh-course/tts-types
  */
 
@@ -8,7 +8,6 @@
 export type TtsBackendKind =
   | 'host-text-to-speech'
   | 'browser-speech-synthesis'
-  | 'edge-tts-stub'
   | 'silent-timer'
 
 /** Request passed into a pluggable {@link TtsBackend.synthesize} call. */
@@ -37,6 +36,7 @@ export type TtsPreparedAudio =
     readonly sampleRate: number
     readonly pcmBytes: Uint8Array
     readonly durationMs: number
+    readonly speechRate?: number | undefined
     readonly backend: TtsBackendKind
   }
   | {
@@ -45,6 +45,7 @@ export type TtsPreparedAudio =
     /** Ordered stream of decoded 16-bit signed little-endian mono PCM chunks. */
     readonly chunks: AsyncIterable<PcmAudioChunk>
     readonly estimatedDurationMs: number
+    readonly speechRate?: number | undefined
     readonly backend: TtsBackendKind
   }
   | {
@@ -75,32 +76,6 @@ export interface TtsBackend {
    * @returns prepared playable audio artifact.
    */
   synthesize(request: TtsSynthesizeRequest, signal: AbortSignal): Promise<TtsPreparedAudio>
-}
-
-/** Configuration stub for the planned Edge-TTS backend (no external network in Phase 3 Step 1). */
-export interface EdgeTtsConfig {
-  /** Edge neural voice name (e.g. `'zh-CN-XiaoxiaoNeural'`). */
-  readonly voice: string
-  /** Relative speech rate string (e.g. `'+0%'`, `'+10%'`). */
-  readonly rate: string
-  /** Relative pitch shift string (e.g. `'+0Hz'`). */
-  readonly pitch: string
-  /** Target wire output format. */
-  readonly outputFormat: 'pcm-24khz-16bit-mono' | 'audio-24khz-48kbitrate-mono-mp3'
-  /** Synthesis request timeout in milliseconds. */
-  readonly timeoutMs: number
-  /** Whether Edge-TTS transport is enabled (always offline stub in Phase 3 Step 1). */
-  readonly enabled: boolean
-}
-
-/** Default Edge-TTS configuration stub values. */
-export const DEFAULT_EDGE_TTS_CONFIG: EdgeTtsConfig = {
-  voice: 'zh-CN-XiaoxiaoNeural',
-  rate: '+0%',
-  pitch: '+0Hz',
-  outputFormat: 'pcm-24khz-16bit-mono',
-  timeoutMs: 10_000,
-  enabled: false,
 }
 
 /** Result of checking whether a script satisfies the pure spoken-language invariant. */
@@ -196,46 +171,4 @@ export function estimateSpokenDurationMs(text: string, speechRate = 1): number {
   const rawSeconds = cjkCount / 4.2 + otherCount / 13 + 0.45
   const adjustedMs = Math.round((rawSeconds * 1000) / rate)
   return Math.max(800, Math.min(18_000, adjustedMs))
-}
-
-/**
- * Create the offline Edge-TTS backend stub (interface + validated config only;
- * performs zero network requests in Phase 3 Step 1).
- * @param config - optional partial Edge-TTS configuration overrides.
- * @returns pluggable {@link TtsBackend} stub together with its resolved config.
- */
-export function createEdgeTtsStubBackend(
-  config: Partial<EdgeTtsConfig> = {},
-): TtsBackend & { readonly config: EdgeTtsConfig } {
-  const resolved: EdgeTtsConfig = {
-    voice: config.voice ?? DEFAULT_EDGE_TTS_CONFIG.voice,
-    rate: config.rate ?? DEFAULT_EDGE_TTS_CONFIG.rate,
-    pitch: config.pitch ?? DEFAULT_EDGE_TTS_CONFIG.pitch,
-    outputFormat: config.outputFormat ?? DEFAULT_EDGE_TTS_CONFIG.outputFormat,
-    timeoutMs: config.timeoutMs ?? DEFAULT_EDGE_TTS_CONFIG.timeoutMs,
-    enabled: config.enabled ?? DEFAULT_EDGE_TTS_CONFIG.enabled,
-  }
-
-  return {
-    kind: 'edge-tts-stub',
-    config: resolved,
-    isAvailable(): boolean {
-      // Offline stub: never claims live network availability in Phase 3 Step 1
-      return false
-    },
-    synthesize(request: TtsSynthesizeRequest, signal: AbortSignal): Promise<TtsPreparedAudio> {
-      try {
-        signal.throwIfAborted()
-        const check = checkPureSpokenScript(request.text)
-        if (!check.ok) {
-          return Promise.reject(new Error(`Edge-TTS stub rejected input: ${check.reason}`))
-        }
-        return Promise.reject(new Error(
-          `Edge-TTS backend is an offline stub (voice=${resolved.voice}, format=${resolved.outputFormat}); external network synthesis is not enabled`,
-        ))
-      } catch (error) {
-        return Promise.reject(error instanceof Error ? error : new Error(String(error)))
-      }
-    },
-  }
 }

@@ -4,7 +4,7 @@
  * @module @deepseek-ai/dsh-course/client/beat-player
  */
 
-import { assertNever } from '@deepseek-ai/dsh-util-values'
+import { assertNever } from '../assert-never.ts'
 import type {
   BeatSyncTarget,
   CodeApplyPatchPayload,

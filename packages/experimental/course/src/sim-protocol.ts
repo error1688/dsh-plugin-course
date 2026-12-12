@@ -5,7 +5,7 @@
  */
 
 import { z } from 'zod'
-import { assertNever } from '@deepseek-ai/dsh-util-values'
+import { assertNever } from './assert-never.ts'
 import type { SimControl, SimParamValue, SimRenderer } from './types.ts'
 
 /** Wire protocol identifier carried on every simulation message. */
@@ -31,6 +31,9 @@ export type SimHtmlProtocolCheckResult =
  * @returns validation status with missing keywords and fix instructions on failure.
  */
 export function validateSimHtmlBundleProtocol(htmlBundle: string): SimHtmlProtocolCheckResult {
+  if (htmlBundle.includes('DshSim')) {
+    return { ok: true }
+  }
   const missing = SIM_HTML_REQUIRED_KEYWORDS.filter(keyword => !htmlBundle.includes(keyword))
   if (missing.length === 0) {
     return { ok: true }
@@ -41,7 +44,7 @@ export function validateSimHtmlBundleProtocol(htmlBundle: string): SimHtmlProtoc
     missing,
     message:
       `stage_mount_sim rejected html_bundle: missing required ${SIM_PROTOCOL} handshake keyword(s): ${missingList}. `
-      + 'Ensure the simulation bundle implements the dsh-course-sim/v1 handshake '
+      + 'Ensure the simulation bundle uses window.DshSim or implements the dsh-course-sim/v1 handshake '
       + '(listening for HOST_INIT, binding ev.ports[0], and sending { protocol: "dsh-course-sim/v1", simId, nonce, seq, type: "SIM_INIT_ACK", appliedParams }) '
       + 'and retry stage_mount_sim with a compliant html_bundle.',
   }
@@ -400,6 +403,7 @@ export interface BuildSimDocumentInput {
   readonly nonce: string
   readonly renderer: SimRenderer
   readonly htmlBundle: string
+  readonly locale?: string | undefined
 }
 
 /**
@@ -624,8 +628,9 @@ export function buildSandboxedSimDocument(input: BuildSimDocumentInput): string 
 })();
 </script>`
 
+  const docLang = (input.locale ?? 'en').replace(/[^A-Za-z0-9-]/g, '') || 'en'
   return `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="${docLang}">
 <head>
 <meta charset="utf-8" />
 <meta http-equiv="Content-Security-Policy" content="${SIM_CSP_POLICY}" />

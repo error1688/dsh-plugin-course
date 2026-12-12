@@ -210,7 +210,7 @@ export class TtsQueue {
     }
   }
 
-  /** Toggle audible voice vs silent word-count timer; drops prefetches synthesized under the opposite mode. */
+  /** Toggle audible voice vs silent word-count timer; drops stale prefetches and immediately mutes active audible playback. */
   setVoiceEnabled(enabled: boolean): void {
     if (this.disposed || this.voiceEnabled === enabled) return
     this.voiceEnabled = enabled
@@ -220,6 +220,11 @@ export class TtsQueue {
         entry.controller.abort()
         this.prefetches.delete(index)
       }
+    }
+    if (!enabled && this.status === 'playing' && this.currentIndex >= 0 && this.activeBackend !== 'silent-timer' && this.activePlayback !== null) {
+      // Immediately silence an actively audible beat and continue timing via silent-timer.
+      this.jumpTo(this.currentIndex)
+      return
     }
     if (this.status === 'playing' && this.currentIndex >= 0 && this.currentIndex + 1 < this.beats.length) {
       this.ensurePrefetch(this.currentIndex + 1)
@@ -554,12 +559,12 @@ export class TtsQueue {
       // Play beat audio; if browser playback rejects (e.g. autoplay policy), fall back to silent timer
       const playAbort = new AbortController()
       this.activePlayAbort = playAbort
-      const handle = this.player.play(prepared.audio, playAbort.signal)
-      this.activePlayback = handle
-      if (this.status === 'paused') handle.pause()
+      let currentHandle: TtsPlaybackHandle = this.player.play(prepared.audio, playAbort.signal)
+      this.activePlayback = currentHandle
+      if (this.status === 'paused') currentHandle.pause()
 
       try {
-        await handle.finished
+        await currentHandle.finished
       } catch (playErr) {
         if (this.isStale(gen)) return
         this.degraded = true
@@ -568,11 +573,12 @@ export class TtsQueue {
         this.emit()
         const fallbackMs = estimateSpokenDurationMs(beat.spokenScript, beat.speechRate)
         const silentHandle = createPausableTimerHandle(fallbackMs, playAbort.signal)
+        currentHandle = silentHandle
         this.activePlayback = silentHandle
         if (this.status === 'paused') silentHandle.pause()
         await silentHandle.finished
       } finally {
-        if (this.activePlayback === handle) this.activePlayback = null
+        if (this.activePlayback === currentHandle) this.activePlayback = null
         if (this.activePlayAbort === playAbort) this.activePlayAbort = null
       }
 

@@ -1,12 +1,12 @@
 /**
  * Host-side TTS adapters backed by the repository's `@deepseek-ai/dsh-text-to-speech`
- * (`ctx.textToSpeech`) service, plus the offline Edge-TTS `SynthesisProvider` stub.
+ * (`ctx.textToSpeech`) service.
  * @module @deepseek-ai/dsh-course/tts-host
  */
 import type { Context } from '@deepseek-ai/cordis';
-import type { SynthesisProvider, SynthesisProviderId, SynthesisSnapshot } from '@deepseek-ai/dsh-text-to-speech/types';
+import type { SynthesisSnapshot } from '@deepseek-ai/dsh-text-to-speech/types';
 import type { CourseBeatAudioFrame, CourseTtsStatus } from './types.ts';
-import type { EdgeTtsConfig, TtsBackend } from './tts-types.ts';
+import type { TtsBackend } from './tts-types.ts';
 /** Audio duration per streamed 16-bit mono PCM frame, in milliseconds (matches `read-aloud`). */
 export declare const PCM_FRAME_MS = 200;
 /** Bytes per sample for headerless 16-bit signed little-endian mono PCM (`pcm-s16le`). */
@@ -78,15 +78,3 @@ export declare function pcmS16LeDurationMs(byteLength: number, sampleRate: numbe
  * @returns pluggable Host {@link TtsBackend}.
  */
 export declare function createHostTextToSpeechBackend(ctx: Context, maxSpokenChars?: number): TtsBackend;
-/** Provider id reserved for the future Edge-TTS `SynthesisProvider` registration. */
-export declare const EDGE_TTS_PROVIDER_ID: SynthesisProviderId;
-/**
- * Create an offline `SynthesisProvider` stub for Edge-TTS that conforms to
- * `@deepseek-ai/dsh-text-to-speech`'s `SynthesisProvider` interface without
- * initiating any network connection.
- * @param config - optional partial Edge-TTS configuration.
- * @returns `SynthesisProvider` stub ready to register with `ctx.textToSpeech.register(...)`.
- */
-export declare function createEdgeTtsSynthesisProviderStub(config?: Partial<EdgeTtsConfig>): SynthesisProvider & {
-    readonly config: EdgeTtsConfig;
-};

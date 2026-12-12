@@ -8,11 +8,11 @@ import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session';
 import type { CourseService } from './index.ts';
 import type { CourseState } from './types.ts';
 /** SystemPrompt section name for dynamic phase-scoped course instructions. */
-export declare const COURSE_PROMPT_SECTION_NAME: "course:phase-guidance";
+export declare const COURSE_PROMPT_SECTION_NAME: 'course:phase-guidance';
 /** SystemPrompt section name injected inside forked Q&A Teaching Assistant child sessions. */
-export declare const COURSE_QA_TUTOR_SECTION_NAME: "course:qa-tutor";
+export declare const COURSE_QA_TUTOR_SECTION_NAME: 'course:qa-tutor';
 /** Bundled skill name registered on `ctx.skills` for on-demand course guidance. */
-export declare const COURSE_SKILL_NAME: "interactive-course";
+export declare const COURSE_SKILL_NAME: 'interactive-course';
 /** Parsed frontmatter + body of the bundled `skills/interactive-course.md` file. */
 export interface ParsedCourseSkill {
     readonly name: string;

@@ -22,7 +22,6 @@ import {
 import {
   createBrowserAudioPlayer,
   createBrowserSpeechSynthesisBackend,
-  createHostRpcTtsBackend,
   createHostStreamTtsBackend,
   createPausableTimerHandle,
   createSilentTimerBackend,
@@ -493,7 +492,7 @@ describe('Client pure-logic coverage: course-tab-definition, code-patch, project
 })
 
 describe('Client audio coverage: tts-backends, pcm-stream-player, tts-queue', () => {
-  it('covers createHostStreamTtsBackend, createHostRpcTtsBackend, browser/silent backends, and pausable timers', async () => {
+  it('covers createHostStreamTtsBackend, browser/silent backends, and pausable timers', async () => {
     const ac = new AbortController()
     const emptyBackend = createHostStreamTtsBackend(() => ({
       dispose() { throw new Error('already closed') },
@@ -544,18 +543,6 @@ describe('Client audio coverage: tts-backends, pcm-stream-player, tts-queue', ()
     const hangPromise = hangingBackend.synthesize({ beatId: 'b1', text: '等待中。', speechRate: 1 }, hangAc.signal)
     hangAc.abort('cancelled-wait')
     await expect(hangPromise).rejects.toThrow('aborted')
-
-    // Host RPC backend (absent vs connected)
-    const disconnectedRpc = createHostRpcTtsBackend()
-    expect(disconnectedRpc.isAvailable()).toBe(false)
-    await expect(disconnectedRpc.synthesize({ beatId: 'b1', text: '你好。', speechRate: 1 }, ac.signal))
-      .rejects.toThrow(/not connected/)
-    const connectedRpc = createHostRpcTtsBackend(() => Promise.resolve({
-      kind: 'silent', durationMs: 100, backend: 'host-text-to-speech',
-    }))
-    expect(connectedRpc.isAvailable()).toBe(true)
-    await expect(connectedRpc.synthesize({ beatId: 'b1', text: '$bad$', speechRate: 1 }, ac.signal)).rejects.toThrow()
-    expect((await connectedRpc.synthesize({ beatId: 'b1', text: '你好。', speechRate: 1 }, ac.signal)).kind).toBe('silent')
 
     // Browser speech backend errors + silent backend abort
     const noSynthBackend = createBrowserSpeechSynthesisBackend()
@@ -715,13 +702,35 @@ describe('Client audio coverage: tts-backends, pcm-stream-player, tts-queue', ()
       },
     }
     const lateHandle = out.playPcmStream(errAfter, 50, ac.signal)
-    await flushMicrotasks()
-    const lastSrc = rig.sources.at(-1)
-    if (lastSrc !== undefined) {
-      lastSrc.throwOnStop = true
-      lastSrc.end()
+    await expect(lateHandle.finished).rejects.toThrow('late error')
+
+    // Pausing then cancelling a PCM stream restores suspended AudioContext so next beat is not spuriously blocked
+    const pauseRig = createFakeAudioRig('running')
+    const pauseOut = new CourseAudioOutput({ createContext: () => pauseRig.ctx })
+    const slowStream: AsyncIterable<{ readonly pcmBytes: Uint8Array; readonly sampleRate: number }> = {
+      [Symbol.asyncIterator]() {
+        let sent = false
+        return {
+          next() {
+            if (!sent) {
+              sent = true
+              return Promise.resolve({ value: { pcmBytes: new Uint8Array(16), sampleRate: 24_000 }, done: false })
+            }
+            return new Promise(() => {})
+          },
+        }
+      },
     }
-    await lateHandle.finished
+    const pausedHandle = pauseOut.playPcmStream(slowStream, 200, ac.signal, 1.25)
+    await flushMicrotasks()
+    pausedHandle.pause()
+    await flushMicrotasks()
+    expect(pauseRig.ctx.state).toBe('suspended')
+    pausedHandle.cancel()
+    await pausedHandle.finished
+    await flushMicrotasks()
+    expect(pauseRig.ctx.state).toBe('running')
+    pauseOut.dispose()
 
     // Dispose stops active sources + closes context + subsequent unlock/chooseSilentFallback no-op
     const keepHandle = out.playPcmBuffer(new Uint8Array(16), 24_000, 100, ac.signal)
@@ -1224,5 +1233,36 @@ describe('Client state & controller coverage: live-beat-buffer and beat-player',
     await flushMicrotasks()
     expect(ttsObs.state.getSnapshot().state).toBe('unavailable')
     ttsObs.dispose()
+
+    // 8. LiveBeatBufferController preserves earlier math steps after clearBoard: true and clears caches on new course
+    let cs = createInitialCourseState()
+    cs = transitionCourseState(cs, { type: 'START_PLANNING', topic: 'Math cache' }).state
+    cs = transitionCourseState(cs, { type: 'COMMIT_OUTLINE', courseId: 'mc-1', title: 'Math Cache', beatsCount: 2 }).state
+    cs = transitionCourseState(cs, {
+      type: 'STAGE_MUTATION',
+      tool: 'math_append_step',
+      payload: { beatId: 'b1', stepId: 's1', latex: 'a = b' },
+    }).state
+    cs = transitionCourseState(cs, { type: 'SPEAK_BEAT', beatId: 'b1', spokenScript: '第一拍公式。' }).state
+
+    const mcQueue = new TtsQueue({ voiceEnabled: false })
+    const mcCtrl = new LiveBeatBufferController(mcQueue, { skipHistoricalOnAttach: false })
+    mcCtrl.ingestProjection(cs)
+    expect(mcCtrl.getSnapshot().effectiveProjection?.math.steps.map(s => s.stepId)).toEqual(['s1'])
+
+    const csCleared = transitionCourseState(
+      transitionCourseState(cs, {
+        type: 'STAGE_MUTATION',
+        tool: 'math_append_step',
+        payload: { beatId: 'b2', stepId: 's2', latex: 'c = d', clearBoard: true },
+      }).state,
+      { type: 'SPEAK_BEAT', beatId: 'b2', spokenScript: '清屏后的第二拍。' },
+    ).state
+    mcCtrl.ingestProjection(csCleared)
+    // While still displaying beat 0, mathCache keeps s1 visible even though projection.math.steps only has s2
+    expect(mcCtrl.getSnapshot().displayIndex).toBe(0)
+    expect(mcCtrl.getSnapshot().effectiveProjection?.math.steps.map(s => s.stepId)).toEqual(['s1'])
+    mcCtrl.dispose()
+    mcQueue.dispose()
   })
 })

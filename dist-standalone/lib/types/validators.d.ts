@@ -35,7 +35,8 @@ export declare const CONSECUTIVE_VISUAL_ADVISORY_THRESHOLD = 2;
 /**
  * Collect non-blocking quality advisories for an already-valid `speak_beat.spoken_script`.
  * Flags overly long beats (> {@link SPOKEN_SCRIPT_ADVISORY_MAX_CHARS} chars) and bare ASCII
- * variable/Greek tokens embedded inside Chinese narration so the model self-corrects on later beats.
+ * variable/Greek tokens embedded inside CJK narration (while ignoring ordinary CJK+letter
+ * phrases such as "选项 A", "C 语言", "B 站", or "第 N 项") so the model self-corrects on later beats.
  * @param spokenScript - trimmed, hard-validated spoken script.
  * @returns zero or more actionable advisory strings (never throws).
  */

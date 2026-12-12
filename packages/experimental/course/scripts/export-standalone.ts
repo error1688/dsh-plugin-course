@@ -40,6 +40,7 @@ interface PackageManifest {
 interface StandaloneOptions {
   targetDir: string
   repo: string
+  version: string
 }
 
 const DEFAULT_REPO = 'error1688/dsh-plugin-course'
@@ -53,15 +54,18 @@ const REQUIRED_LIB_FILES = [
   'typert.remote-client.d.ts',
 ] as const
 
-/** Version of the standalone plugin package, independent of the DSH host version. */
-const STANDALONE_VERSION = '0.2.0'
+const CLIENT_CHUNK_FILE_RE = /^client\.[A-Za-z0-9][A-Za-z0-9._-]*\.js$/
+
+/** Default version of the standalone plugin package, independent of the DSH host version. */
+const DEFAULT_STANDALONE_VERSION = '0.2.0'
 
 const SOURCE_MAP_COMMENT_RE = /\r?\n\/\/# sourceMappingURL=[^\r\n]+\s*$/
 
-/** Parse CLI arguments: `<target-dir> [--repo <owner/repo>]`. */
+/** Parse CLI arguments: `<target-dir> [--repo <owner/repo>] [--version <semver>]`. */
 function parseArgs(argv: readonly string[]): StandaloneOptions {
   let targetArg: string | undefined
   let repo = DEFAULT_REPO
+  let version = DEFAULT_STANDALONE_VERSION
 
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i]
@@ -71,6 +75,15 @@ function parseArgs(argv: readonly string[]): StandaloneOptions {
         throw new Error('Missing value after --repo (expected <owner>/<repo>)')
       }
       repo = value
+      i += 1
+      continue
+    }
+    if (token === '--version') {
+      const value = argv[i + 1]
+      if (value === undefined || value.startsWith('--') || value.trim().length === 0) {
+        throw new Error('Missing value after --version (expected semver string)')
+      }
+      version = value.trim()
       i += 1
       continue
     }
@@ -84,12 +97,13 @@ function parseArgs(argv: readonly string[]): StandaloneOptions {
   }
 
   if (targetArg === undefined || targetArg.trim() === '') {
-    throw new Error('Usage: export-standalone.ts <target-dir> [--repo <owner/repo>]')
+    throw new Error('Usage: export-standalone.ts <target-dir> [--repo <owner/repo>] [--version <semver>]')
   }
 
   return {
     targetDir: resolve(targetArg),
     repo,
+    version,
   }
 }
 
@@ -216,7 +230,7 @@ function buildStandaloneReadme(repo: string, dshRange: string): string {
 }
 
 function main(): void {
-  const { targetDir, repo } = parseArgs(process.argv.slice(2))
+  const { targetDir, repo, version } = parseArgs(process.argv.slice(2))
 
   const scriptDir = dirname(fileURLToPath(import.meta.url))
   const courseDir = resolve(scriptDir, '..')
@@ -296,9 +310,12 @@ function main(): void {
     }
   }
 
+  const clientChunkFiles = readdirSync(courseLibDir)
+    .filter(name => CLIENT_CHUNK_FILE_RE.test(name))
+    .sort()
   const standaloneManifest = {
     name: courseManifest.name,
-    version: STANDALONE_VERSION,
+    version,
     description: bundleManifest.description ?? courseManifest.description,
     license: courseManifest.license ?? 'MIT',
     icon: bundleManifest.icon ?? './icon.svg',
@@ -345,6 +362,7 @@ function main(): void {
       'skills',
       'lib/index.js',
       'lib/client.js',
+      ...clientChunkFiles.map(file => `lib/${file}`),
       'lib/typert.host.js',
       'lib/typert.host.d.ts',
       'lib/typert.remote-client.js',
@@ -376,7 +394,7 @@ function main(): void {
   const docsCount = copyDirectoryAll(join(bundleDir, 'docs'), join(targetDir, 'docs'))
   const skillsCount = copyDirectoryAll(join(courseDir, 'skills'), join(targetDir, 'skills'))
 
-  for (const file of REQUIRED_LIB_FILES) {
+  for (const file of [...REQUIRED_LIB_FILES, ...clientChunkFiles]) {
     copyTextArtifact(join(courseLibDir, file), join(targetDir, 'lib', file))
   }
   const dtsCount = copyDeclarationTree(courseTypesDir, join(targetDir, 'lib/types'))
@@ -384,7 +402,7 @@ function main(): void {
   console.log(
     `Exported standalone ${standaloneManifest.name}@${standaloneManifest.version} `
     + `(engines.dsh=${dshRange}, peers=${String(Object.keys(sortedPeers).length)}, `
-    + `lib=${String(REQUIRED_LIB_FILES.length)}, dts=${String(dtsCount)}, `
+    + `lib=${String(REQUIRED_LIB_FILES.length + clientChunkFiles.length)}, chunks=${String(clientChunkFiles.length)}, dts=${String(dtsCount)}, `
     + `locale=${String(localeCount)}, docs=${String(docsCount)}, skills=${String(skillsCount)}) `
     + `-> ${targetDir}`,
   )

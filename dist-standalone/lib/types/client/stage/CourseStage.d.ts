@@ -46,11 +46,15 @@ export interface CourseStageViewProps extends PropsLocale<typeof NS> {
      * observed on mount (prevents spurious audio replay on page refresh). Defaults to `true`.
      */
     readonly skipHistoricalOnAttach?: boolean | undefined;
+    /** Optional external hook invoked when the learner submits a topic from the idle quick-start card. */
+    readonly onStartCourse?: ((topic: string) => void | Promise<void>) | undefined;
+    /** Optional external hook invoked when the learner clicks End course in Live mode. */
+    readonly onAbortCourse?: (() => void | Promise<void>) | undefined;
     /** Optional external hook invoked whenever the learner clicks a math step, code line, or sim question button. */
     readonly onRaiseHand?: ((anchor: QaAnchor, detail?: {
         readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>;
         readonly audioOffsetMs: number;
-    }) => void | Promise<void>) | undefined;
+    }) => void | boolean | Promise<void | boolean>) | undefined;
     /** Optional external hook invoked when the learner clicks Back to class in Live mode. */
     readonly onResumeFromQa?: ((qaSessionId: string, summaryNote?: string) => void | Promise<void>) | undefined;
     /** Optional external hook invoked when the learner submits an answer on an active checkpoint. */
@@ -86,7 +90,7 @@ export declare function resolveDisplayedTtsBackend(params: {
  * @param props - optional backend projection, mock script, localized translator, and ask callback.
  * @returns tri-pane course stage shell.
  */
-export declare function CourseStageView({ projection, initialSourcePreference, script, voiceEnabled: controlledVoiceEnabled, initialVoiceEnabled, onVoiceEnabledChange, ttsBackend, ttsPlayer, audioOutput, hostTtsStatus, onSignInForTts, skipHistoricalOnAttach, onRaiseHand, onResumeFromQa, onSubmitCheckpoint, onSkipCheckpoint, liveQaHost, remoteError, onDismissRemoteError, t, }: CourseStageViewProps): ReactNode;
+export declare function CourseStageView({ projection, initialSourcePreference, script, voiceEnabled: controlledVoiceEnabled, initialVoiceEnabled, onVoiceEnabledChange, ttsBackend, ttsPlayer, audioOutput, hostTtsStatus, onSignInForTts, skipHistoricalOnAttach, onStartCourse, onAbortCourse, onRaiseHand, onResumeFromQa, onSubmitCheckpoint, onSkipCheckpoint, liveQaHost, remoteError, onDismissRemoteError, t, }: CourseStageViewProps): ReactNode;
 /**
  * Right-Sidebar tab body registered under `sidebar.right.pane.tab` with key
  * `@deepseek-ai/dsh-course`. Subscribes to the Session's `'course'` projection

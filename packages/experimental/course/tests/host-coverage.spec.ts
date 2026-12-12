@@ -4,16 +4,14 @@ import { join } from 'node:path'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import type { Agent, AgentFactory, AgentHandle, Inbox, Model } from '@deepseek-ai/dsh-agent'
+import type { AgentFactory, AgentHandle } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
-import { checkSessionLog, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
-import type { CheckSessionLogResult, Session, SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
-import { ArraySessionData, buildForkCreation, SessionDataService } from '@deepseek-ai/dsh-session-data'
-import type { SessionData, SessionDataCreateOptions, SessionForkOptions } from '@deepseek-ai/dsh-session-data'
+import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import SessionStore, { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
+import SessionStore, { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import TextToSpeech, { SpeechSynthesisError } from '@deepseek-ai/dsh-text-to-speech'
@@ -37,8 +35,6 @@ import CourseService, {
   COURSE_STATE_RECORD,
   CourseError,
   createCourseProjection,
-  createEdgeTtsStubBackend,
-  createEdgeTtsSynthesisProviderStub,
   createHostTextToSpeechBackend,
   createInitialCourseState,
   DEFAULT_COURSE_CONFIG,
@@ -63,8 +59,10 @@ import {
   generateSimMountNonce,
   SIM_PROTOCOL,
   validateIncomingSimMessage,
+  validateSimHtmlBundleProtocol,
 } from '../src/sim-protocol.ts'
-import type { CourseState, SimControl } from '../src/types.ts'
+import type { CourseRecordPayload, CourseState, SimControl } from '../src/types.ts'
+import { makeStubAgent, MemoryTestSessionDataService } from './helpers.ts'
 
 const VALID_SIM_HTML = [
   '<!doctype html><html><body><canvas id="c"></canvas><script>',
@@ -75,75 +73,6 @@ const VALID_SIM_HTML = [
   '});',
   '</script></body></html>',
 ].join('\n')
-
-class ForkableArraySessionData extends ArraySessionData {
-  constructor(
-    log: CheckSessionLogResult,
-    service: MemoryTestSessionDataService,
-  ) {
-    super(log, service)
-  }
-
-  override fork(childId: SessionId, options: SessionForkOptions): Promise<SessionData> {
-    const created = buildForkCreation(this, childId, options)
-    return this.service.create(created.header, created.options)
-  }
-}
-
-class MemoryTestSessionDataService extends SessionDataService {
-  protected override createData(
-    header: SessionHeader,
-    options: SessionDataCreateOptions,
-  ): Promise<SessionData> {
-    const log = checkSessionLog(
-      header.id,
-      header,
-      options.seed,
-      options.inheritedEventCount,
-      'snapshot',
-    )
-    return Promise.resolve(new ForkableArraySessionData(log, this))
-  }
-
-  override open(): Promise<never> {
-    return Promise.reject(new Error('open not used'))
-  }
-}
-
-function makeStubAgent(ctx: Context, session: Session, status: 'idle' | 'running' = 'idle') {
-  const cancel = vi.fn<Agent['cancel']>()
-  const followup = vi.fn<Agent['followup']>()
-  const inject = vi.fn<Agent['inject']>()
-  const inboxClear = vi.fn<Inbox['clear']>()
-  const model: Model = { current: () => undefined, select: () => {} }
-  const inbox: Inbox = {
-    nextTurn: [],
-    nextStep: [],
-    clear: inboxClear,
-    append: () => {},
-    prepend: () => {},
-    replace: () => false,
-    remove: () => false,
-    splice: () => [],
-  }
-  const agent: Agent = {
-    id: session.id,
-    options: {},
-    session,
-    model,
-    inbox,
-    status,
-    ctx,
-    cancel,
-    whenIdle: () => Promise.resolve(),
-    followup,
-    steer: () => {},
-    inject,
-    send: () => {},
-    runMaintenance: task => task(new AbortController().signal),
-  }
-  return { agent, cancel, followup, inject, inboxClear }
-}
 
 function makeTestFactory(ctx: Context, withSystemPrompt = true): AgentFactory {
   return {
@@ -220,21 +149,21 @@ describe('Host pure-logic coverage (validators, tts-types, sim-protocol, project
     ])).toThrow(/must appear in options/)
   })
 
-  it('covers tts-types guards, duration estimation, and Edge-TTS stub', async () => {
+  it('covers tts-types guards, duration estimation, CJK non-false-positives, and DshSim validation', () => {
     expect(checkPureSpokenScript('   ')).toMatchObject({ ok: false })
     expect(checkPureSpokenScript('字'.repeat(15), 10)).toMatchObject({ ok: false })
     expect(estimateSpokenDurationMs('   ')).toBe(800)
     // Includes CJK Extension A (\u3400), Latin chars, and spaces
     expect(estimateSpokenDurationMs('\u3400 hello   世界', 1)).toBeGreaterThanOrEqual(800)
 
-    const stub = createEdgeTtsStubBackend({ voice: 'zh-CN-YunxiNeural', rate: '+5%' })
-    expect(stub.isAvailable()).toBe(false)
-    expect(stub.config.voice).toBe('zh-CN-YunxiNeural')
-    const ac = new AbortController()
-    await expect(stub.synthesize({ beatId: 'b1', text: '$x$', speechRate: 1 }, ac.signal))
-      .rejects.toThrow(/Edge-TTS stub rejected input/)
-    await expect(stub.synthesize({ beatId: 'b1', text: '正常口播内容。', speechRate: 1 }, ac.signal))
-      .rejects.toThrow(/offline stub/)
+    // Ordinary CJK+letter phrases must not trigger false-positive variable advisories
+    expect(collectSpokenScriptAdvisories('请选择选项 A，并用 C 语言观察第 N 项变化。')).toEqual([])
+    expect(collectSpokenScriptAdvisories('欢迎在 B 站观看演示，查看图 A 对比。')).toEqual([])
+    // Genuine bare math variables inside CJK narration are still flagged
+    expect(collectSpokenScriptAdvisories('这里改变 k 和 omega 看振幅变化。').length).toBe(1)
+
+    // window.DshSim bundles pass protocol validation without redundant raw MessageChannel boilerplate
+    expect(validateSimHtmlBundleProtocol('<canvas></canvas><script>window.DshSim.onInit(()=>{})</script>')).toEqual({ ok: true })
   })
 
   it('covers sim-protocol non-JSON, undefined, and SIM_INIT_ACK param rejection', () => {
@@ -860,19 +789,6 @@ describe('Host tts-host, index, remote, and tools coverage', () => {
       frames.push(frame)
     }
     expect(frames.length).toBeGreaterThan(0)
-
-    // Edge-TTS SynthesisProvider stub
-    const edgeStub = createEdgeTtsSynthesisProviderStub({ voice: 'zh-CN-YunxiNeural', rate: '+10%' })
-    expect(edgeStub.config.voice).toBe('zh-CN-YunxiNeural')
-    expect(edgeStub.availability?.snapshot().phase).toBe('failed')
-    const unsub = edgeStub.availability?.subscribe(() => {})
-    unsub?.()
-    const edgeIter = edgeStub.synthesize({ text: '你好', voice: 'zh-CN-YunxiNeural' }, ac.signal)[Symbol.asyncIterator]()
-    await expect(edgeIter.next()).rejects.toThrow(SpeechSynthesisError)
-    const abortedAc = new AbortController()
-    abortedAc.abort(new Error('cancelled'))
-    const abortedIter = edgeStub.synthesize({ text: '你好', voice: 'zh-CN-YunxiNeural' }, abortedAc.signal)[Symbol.asyncIterator]()
-    await expect(abortedIter.next()).rejects.toThrow(/cancelled/)
   })
 
   it('covers CourseService config overrides, synthesizeBeatAudio, serialization, and CourseRemoteController edges', async () => {
@@ -1130,5 +1046,68 @@ describe('Host tts-host, index, remote, and tools coverage', () => {
     await ctx.course.submitCheckpoint(session, { checkpointId: 'cp-opt', answer: 'Because.', elapsedMs: 100 })
     const rComplete = await callTool('course_complete', { summary: 'All done.' })
     expect(rComplete.isError).toBe(false)
+  })
+
+  it('deduplicates unchanged sim.htmlBundle and code content in v2 plugin:course/state records and hydrates faithfully', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(MemoryTestSessionDataService)
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    await ctx.plugin(CourseService)
+
+    const id = SessionId('course-v2-compact')
+    const data = await ctx.sessionData.create(id)
+    const session = (ctx.sessions as SessionStore).prepare(data, { mode: 'create' })
+    ctx.sessions.enter(session)
+    ctx.sessions.announce(session)
+
+    ctx.course.startPlanning(session, { topic: 'Compact log test' })
+    ctx.course.commitOutline(session, { courseId: 'c-v2', title: 'Compact', beatsCount: 2 })
+    ctx.course.applyCodePatch(session, {
+      beatId: 'b1',
+      filePath: 'demo.py',
+      language: 'python',
+      mode: 'replace',
+      fullContent: 'x = 1\nprint(x)',
+    })
+    const bigHtml = `<canvas></canvas><script>window.DshSim.onInit(()=>{});/*${'a'.repeat(500)}*/</script>`
+    ctx.course.mountSim(session, {
+      beatId: 'b1',
+      simId: 'sim-v2',
+      title: 'Sim V2',
+      renderer: 'canvas',
+      htmlBundle: bigHtml,
+      controls: [],
+    })
+    // Subsequent transitions do not modify code content or sim htmlBundle -> stored as null in v2
+    ctx.course.speakBeat(session, { beatId: 'b1', spokenScript: '这是第一拍口播。' })
+    ctx.course.applyMathStep(session, { beatId: 'b2', stepId: 's1', latex: 'E = mc^2' })
+
+    const events = await session.readEvents()
+    const records = events
+      .map(ev => pluginRecordOf(ev))
+      .filter(rec => rec?.type === COURSE_STATE_RECORD)
+      .map(rec => rec!.data as CourseRecordPayload)
+
+    const lastRecord = records.at(-1)!
+    expect(lastRecord.version).toBe(2)
+    if (lastRecord.version === 2) {
+      expect(lastRecord.state.sim?.htmlBundle).toBeNull()
+      expect(lastRecord.state.code.files['demo.py']?.content).toBeNull()
+    }
+
+    // Replaying all records through a fresh projection recovers the complete htmlBundle & code content
+    const proj = createCourseProjection()
+    let folded: CourseState | null = proj.init(session.header)
+    for (const ev of events) {
+      folded = proj.apply(folded, ev)
+    }
+    expect(folded?.sim?.htmlBundle).toBe(bigHtml)
+    expect(folded?.code.files['demo.py']?.content).toBe('x = 1\nprint(x)')
+    expect(folded?.unspokenVisualCount).toBe(1)
   })
 })

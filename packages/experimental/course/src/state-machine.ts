@@ -3,7 +3,7 @@
  * @module @deepseek-ai/dsh-course/state-machine
  */
 
-import { assertNever } from '@deepseek-ai/dsh-util-values'
+import { assertNever } from './assert-never.ts'
 import { CourseError } from './errors.ts'
 import type {
   ActiveCheckpoint,
@@ -380,10 +380,14 @@ export function transitionCourseState(
 
     case 'STAGE_MUTATION': {
       const applied = applyStageMutation(state, event, config)
+      const nextState: CourseState = {
+        ...applied.state,
+        unspokenVisualCount: (state.unspokenVisualCount ?? 0) + 1,
+      }
       return {
-        state: applied.state,
+        state: nextState,
         previousPhase,
-        nextPhase: applied.state.phase,
+        nextPhase: nextState.phase,
         eventType: event.type,
         ...(applied.changedLines === undefined ? {} : { changedLines: applied.changedLines }),
         ...(applied.bundleBytes === undefined ? {} : { bundleBytes: applied.bundleBytes }),
@@ -450,6 +454,7 @@ export function transitionCourseState(
         activePane,
         beats: [...state.beats, nextBeat],
         beatFrames: [...state.beatFrames, nextFrame],
+        unspokenVisualCount: 0,
       }
       return { state: next, previousPhase, nextPhase: next.phase, eventType: event.type }
     }
@@ -502,6 +507,7 @@ export function transitionCourseState(
         ...state,
         phase: 'CHECKPOINT',
         activeCheckpoint,
+        unspokenVisualCount: 0,
       }
       return { state: next, previousPhase, nextPhase: next.phase, eventType: event.type }
     }

@@ -1,14 +1,12 @@
-import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import type { Agent, AgentFactory, AgentHandle, CreateAgentFromDataOptions, Inbox, Model, ModelSelection } from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentFactory, AgentHandle, CreateAgentFromDataOptions, ModelSelection } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
-import { buildSessionHeader, checkSessionLog, SessionId } from '@deepseek-ai/dsh-session'
-import type { CheckSessionLogResult, Session, SessionHeader } from '@deepseek-ai/dsh-session'
-import { ArraySessionData, buildForkCreation, SessionDataService } from '@deepseek-ai/dsh-session-data'
-import type { SessionData, SessionDataCreateOptions, SessionForkOptions } from '@deepseek-ai/dsh-session-data'
+import { buildSessionHeader, SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionHeader } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
@@ -30,81 +28,10 @@ import CourseService, {
   renderCoursePhasePrompt,
   validateSimHtmlBundleProtocol,
 } from '../src/index.ts'
+import { makeStubAgent, MemoryTestSessionDataService } from './helpers.ts'
 
 const testSignal = new AbortController().signal
 let callSeq = 0
-
-class ForkableArraySessionData extends ArraySessionData {
-  constructor(
-    log: CheckSessionLogResult,
-    service: MemoryTestSessionDataService,
-  ) {
-    super(log, service)
-  }
-
-  override async fork(childId: SessionId, options: SessionForkOptions): Promise<SessionData> {
-    const created = buildForkCreation(this, childId, options)
-    return this.service.create(created.header, created.options)
-  }
-}
-
-class MemoryTestSessionDataService extends SessionDataService {
-  protected override async createData(
-    header: SessionHeader,
-    options: SessionDataCreateOptions,
-  ): Promise<SessionData> {
-    const log = checkSessionLog(
-      header.id,
-      header,
-      options.seed,
-      options.inheritedEventCount,
-      'snapshot',
-    )
-    return new ForkableArraySessionData(log, this)
-  }
-
-  override async open(): Promise<never> {
-    throw new Error('open not used in phase7 tests')
-  }
-}
-
-function makeStubAgent(ctx: Context, session: Session, initialSelection?: ModelSelection) {
-  let selected: ModelSelection | undefined = initialSelection
-  const select = vi.fn<Model['select']>((next) => {
-    selected = next
-  })
-  const model: Model = {
-    current: () => selected,
-    select,
-  }
-  const inbox: Inbox = {
-    nextTurn: [],
-    nextStep: [],
-    clear: vi.fn(),
-    append: () => {},
-    prepend: () => {},
-    replace: () => false,
-    remove: () => false,
-    splice: () => [],
-  }
-  const agent: Agent = {
-    id: session.id,
-    options: {},
-    session,
-    model,
-    inbox,
-    status: 'idle',
-    ctx,
-    cancel: vi.fn(),
-    whenIdle: () => Promise.resolve(),
-    followup: vi.fn(),
-    steer: () => {},
-    inject: vi.fn(),
-    send: () => {},
-    runMaintenance: task => task(new AbortController().signal),
-  }
-  return { agent, select }
-}
 
 async function setupContext() {
   const ctx = new Context()

@@ -6,9 +6,9 @@
 import { z } from 'zod';
 import type { SimControl, SimParamValue, SimRenderer } from './types.ts';
 /** Wire protocol identifier carried on every simulation message. */
-export declare const SIM_PROTOCOL: "dsh-course-sim/v1";
+export declare const SIM_PROTOCOL: 'dsh-course-sim/v1';
 /** Required protocol markers verified on Host `stage_mount_sim.html_bundle` inputs. */
-export declare const SIM_HTML_REQUIRED_KEYWORDS: readonly ["dsh-course-sim/v1", "INIT_ACK"];
+export declare const SIM_HTML_REQUIRED_KEYWORDS: readonly ["dsh-course-sim/v1", 'INIT_ACK'];
 /** Result returned by {@link validateSimHtmlBundleProtocol}. */
 export type SimHtmlProtocolCheckResult = {
     readonly ok: true;
@@ -30,11 +30,15 @@ export declare const SIM_HANDSHAKE_TIMEOUT_MS = 3000;
 /** Maximum serialized UTF-8 byte size for a single incoming iframe message (64 KiB). */
 export declare const SIM_MAX_MESSAGE_BYTES = 65536;
 /** Allowed iframe sandbox tokens — `allow-same-origin` is strictly forbidden. */
-export declare const SIM_SANDBOX_FLAGS: "allow-scripts";
+export declare const SIM_SANDBOX_FLAGS: 'allow-scripts';
 /** Strict CSP injected into every sandboxed simulation document head. */
 export declare const SIM_CSP_POLICY: string;
 /** Zod schema for `iframe -> Host` messages. */
 export declare const incomingSimMessageSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
+    protocol: z.ZodLiteral<"dsh-course-sim/v1">;
+    simId: z.ZodString;
+    nonce: z.ZodString;
+    seq: z.ZodNumber;
     type: z.ZodLiteral<"SIM_READY">;
     capabilities: z.ZodObject<{
         renderer: z.ZodEnum<{
@@ -43,35 +47,35 @@ export declare const incomingSimMessageSchema: z.ZodDiscriminatedUnion<[z.ZodObj
         }>;
         supportsStep: z.ZodBoolean;
     }, z.core.$strip>;
+}, z.core.$strip>, z.ZodObject<{
     protocol: z.ZodLiteral<"dsh-course-sim/v1">;
     simId: z.ZodString;
     nonce: z.ZodString;
     seq: z.ZodNumber;
-}, z.core.$strip>, z.ZodObject<{
     type: z.ZodLiteral<"SIM_INIT_ACK">;
     appliedParams: z.ZodRecord<z.ZodString, z.ZodType<SimParamValue, unknown, z.core.$ZodTypeInternals<SimParamValue, unknown>>>;
+}, z.core.$strip>, z.ZodObject<{
     protocol: z.ZodLiteral<"dsh-course-sim/v1">;
     simId: z.ZodString;
     nonce: z.ZodString;
     seq: z.ZodNumber;
-}, z.core.$strip>, z.ZodObject<{
     type: z.ZodLiteral<"PARAM_CHANGE">;
     params: z.ZodRecord<z.ZodString, z.ZodType<SimParamValue, unknown, z.core.$ZodTypeInternals<SimParamValue, unknown>>>;
     source: z.ZodLiteral<"canvas-interaction">;
+}, z.core.$strip>, z.ZodObject<{
     protocol: z.ZodLiteral<"dsh-course-sim/v1">;
     simId: z.ZodString;
     nonce: z.ZodString;
     seq: z.ZodNumber;
-}, z.core.$strip>, z.ZodObject<{
     type: z.ZodLiteral<"TELEMETRY_SNAPSHOT">;
     requestId: z.ZodOptional<z.ZodString>;
     params: z.ZodRecord<z.ZodString, z.ZodType<SimParamValue, unknown, z.core.$ZodTypeInternals<SimParamValue, unknown>>>;
     readouts: z.ZodRecord<z.ZodString, z.ZodUnion<readonly [z.ZodNumber, z.ZodString]>>;
+}, z.core.$strip>, z.ZodObject<{
     protocol: z.ZodLiteral<"dsh-course-sim/v1">;
     simId: z.ZodString;
     nonce: z.ZodString;
     seq: z.ZodNumber;
-}, z.core.$strip>, z.ZodObject<{
     type: z.ZodLiteral<"SIM_ERROR">;
     phase: z.ZodEnum<{
         boot: "boot";
@@ -79,17 +83,13 @@ export declare const incomingSimMessageSchema: z.ZodDiscriminatedUnion<[z.ZodObj
     }>;
     message: z.ZodString;
     fatal: z.ZodBoolean;
+}, z.core.$strip>, z.ZodObject<{
     protocol: z.ZodLiteral<"dsh-course-sim/v1">;
     simId: z.ZodString;
     nonce: z.ZodString;
     seq: z.ZodNumber;
-}, z.core.$strip>, z.ZodObject<{
     type: z.ZodLiteral<"PONG">;
     sentAt: z.ZodNumber;
-    protocol: z.ZodLiteral<"dsh-course-sim/v1">;
-    simId: z.ZodString;
-    nonce: z.ZodString;
-    seq: z.ZodNumber;
 }, z.core.$strip>], "type">;
 /** Validated `iframe -> Host` protocol message. */
 export type IncomingSimMessage = z.infer<typeof incomingSimMessageSchema>;
@@ -211,6 +211,7 @@ export interface BuildSimDocumentInput {
     readonly nonce: string;
     readonly renderer: SimRenderer;
     readonly htmlBundle: string;
+    readonly locale?: string | undefined;
 }
 /**
  * Wrap a self-contained simulation HTML bundle with the mandatory CSP `<meta>` tag

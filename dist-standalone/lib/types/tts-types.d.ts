@@ -1,10 +1,10 @@
 /**
  * Shared pluggable TTS backend contracts, pure spoken-script validation,
- * duration estimation, and Edge-TTS configuration stub (zero Node/DOM deps).
+ * and duration estimation (zero Node/DOM deps).
  * @module @deepseek-ai/dsh-course/tts-types
  */
 /** Discriminator identifying which TTS backend produced a speech artifact. */
-export type TtsBackendKind = 'host-text-to-speech' | 'browser-speech-synthesis' | 'edge-tts-stub' | 'silent-timer';
+export type TtsBackendKind = 'host-text-to-speech' | 'browser-speech-synthesis' | 'silent-timer';
 /** Request passed into a pluggable {@link TtsBackend.synthesize} call. */
 export interface TtsSynthesizeRequest {
     readonly beatId: string;
@@ -28,6 +28,7 @@ export type TtsPreparedAudio = {
     readonly sampleRate: number;
     readonly pcmBytes: Uint8Array;
     readonly durationMs: number;
+    readonly speechRate?: number | undefined;
     readonly backend: TtsBackendKind;
 } | {
     readonly kind: 'pcm-stream';
@@ -35,6 +36,7 @@ export type TtsPreparedAudio = {
     /** Ordered stream of decoded 16-bit signed little-endian mono PCM chunks. */
     readonly chunks: AsyncIterable<PcmAudioChunk>;
     readonly estimatedDurationMs: number;
+    readonly speechRate?: number | undefined;
     readonly backend: TtsBackendKind;
 } | {
     readonly kind: 'browser-utterance';
@@ -63,23 +65,6 @@ export interface TtsBackend {
      */
     synthesize(request: TtsSynthesizeRequest, signal: AbortSignal): Promise<TtsPreparedAudio>;
 }
-/** Configuration stub for the planned Edge-TTS backend (no external network in Phase 3 Step 1). */
-export interface EdgeTtsConfig {
-    /** Edge neural voice name (e.g. `'zh-CN-XiaoxiaoNeural'`). */
-    readonly voice: string;
-    /** Relative speech rate string (e.g. `'+0%'`, `'+10%'`). */
-    readonly rate: string;
-    /** Relative pitch shift string (e.g. `'+0Hz'`). */
-    readonly pitch: string;
-    /** Target wire output format. */
-    readonly outputFormat: 'pcm-24khz-16bit-mono' | 'audio-24khz-48kbitrate-mono-mp3';
-    /** Synthesis request timeout in milliseconds. */
-    readonly timeoutMs: number;
-    /** Whether Edge-TTS transport is enabled (always offline stub in Phase 3 Step 1). */
-    readonly enabled: boolean;
-}
-/** Default Edge-TTS configuration stub values. */
-export declare const DEFAULT_EDGE_TTS_CONFIG: EdgeTtsConfig;
 /** Result of checking whether a script satisfies the pure spoken-language invariant. */
 export type SpokenScriptCheckResult = {
     readonly ok: true;
@@ -110,12 +95,3 @@ export declare function clampSpeechRate(rate: number | undefined): number;
  * @returns estimated playback duration in milliseconds, clamped to `[800, 18000]`.
  */
 export declare function estimateSpokenDurationMs(text: string, speechRate?: number): number;
-/**
- * Create the offline Edge-TTS backend stub (interface + validated config only;
- * performs zero network requests in Phase 3 Step 1).
- * @param config - optional partial Edge-TTS configuration overrides.
- * @returns pluggable {@link TtsBackend} stub together with its resolved config.
- */
-export declare function createEdgeTtsStubBackend(config?: Partial<EdgeTtsConfig>): TtsBackend & {
-    readonly config: EdgeTtsConfig;
-};

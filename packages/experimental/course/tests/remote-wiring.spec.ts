@@ -1,12 +1,10 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import type { Agent, AgentFactory, AgentHandle, Inbox, Model } from '@deepseek-ai/dsh-agent'
+import type { AgentFactory, AgentHandle } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { checkSessionLog, SessionId } from '@deepseek-ai/dsh-session'
-import type { CheckSessionLogResult, Session, SessionHeader } from '@deepseek-ai/dsh-session'
-import { ArraySessionData, buildForkCreation, SessionDataService } from '@deepseek-ai/dsh-session-data'
-import type { SessionData, SessionDataCreateOptions, SessionForkOptions } from '@deepseek-ai/dsh-session-data'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -21,75 +19,7 @@ import CourseService, {
   createInitialCourseState,
   pcmFrames,
 } from '../src/index.ts'
-
-class ForkableArraySessionData extends ArraySessionData {
-  constructor(
-    log: CheckSessionLogResult,
-    service: MemoryTestSessionDataService,
-  ) {
-    super(log, service)
-  }
-
-  override async fork(childId: SessionId, options: SessionForkOptions): Promise<SessionData> {
-    const created = buildForkCreation(this, childId, options)
-    return this.service.create(created.header, created.options)
-  }
-}
-
-class MemoryTestSessionDataService extends SessionDataService {
-  protected override async createData(
-    header: SessionHeader,
-    options: SessionDataCreateOptions,
-  ): Promise<SessionData> {
-    const log = checkSessionLog(
-      header.id,
-      header,
-      options.seed,
-      options.inheritedEventCount,
-      'snapshot',
-    )
-    return new ForkableArraySessionData(log, this)
-  }
-
-  override async open(): Promise<never> {
-    throw new Error('open not used in remote-wiring test')
-  }
-}
-
-function makeStubAgent(ctx: Context, session: Session, status: 'idle' | 'running' = 'idle') {
-  const cancel = vi.fn<Agent['cancel']>()
-  const followup = vi.fn<Agent['followup']>()
-  const inject = vi.fn<Agent['inject']>()
-  const inboxClear = vi.fn<Inbox['clear']>()
-  const model: Model = { current: () => undefined, select: () => {} }
-  const inbox: Inbox = {
-    nextTurn: [],
-    nextStep: [],
-    clear: inboxClear,
-    append: () => {},
-    prepend: () => {},
-    replace: () => false,
-    remove: () => false,
-    splice: () => [],
-  }
-  const agent: Agent = {
-    id: session.id,
-    options: {},
-    session,
-    model,
-    inbox,
-    status,
-    ctx,
-    cancel,
-    whenIdle: () => Promise.resolve(),
-    followup,
-    steer: () => {},
-    inject,
-    send: () => {},
-    runMaintenance: task => task(new AbortController().signal),
-  }
-  return { agent, cancel, followup, inject, inboxClear }
-}
+import { makeStubAgent, MemoryTestSessionDataService } from './helpers.ts'
 
 async function setupRemoteHost(options: { withTts?: boolean } = {}) {
   const ctx = new Context()

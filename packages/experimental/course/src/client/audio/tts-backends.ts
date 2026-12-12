@@ -37,12 +37,6 @@ export interface TtsPlaybackEngine {
   play(audio: TtsPreparedAudio, signal: AbortSignal): TtsPlaybackHandle
 }
 
-/** Transport callback used by {@link createHostRpcTtsBackend} when Host RPC TTS is wired. */
-export type HostTtsTransport = (
-  request: TtsSynthesizeRequest,
-  signal: AbortSignal,
-) => Promise<TtsPreparedAudio>
-
 /** Streaming handle returned by `remote.course.synthesizeBeat` (or a test double). */
 export type HostBeatPcmStream = AsyncIterable<CourseBeatAudioFrame> & {
   dispose?(): void
@@ -192,41 +186,15 @@ export function createHostStreamTtsBackend(
         },
       }
 
+      const speechRate = clampSpeechRate(request.speechRate)
       return {
         kind: 'pcm-stream',
         sampleRate: first.sampleRate,
         chunks,
-        estimatedDurationMs: estimateSpokenDurationMs(guard.text, request.speechRate),
+        estimatedDurationMs: estimateSpokenDurationMs(guard.text, speechRate),
+        speechRate,
         backend: 'host-text-to-speech',
       }
-    },
-  }
-}
-
-/**
- * Create a client-side Host TTS backend that delegates synthesis to an injected
- * Host `ctx.textToSpeech` transport when available.
- * @param transport - optional Host RPC synthesis function (absent in standalone Mock mode).
- * @returns pluggable {@link TtsBackend}.
- */
-export function createHostRpcTtsBackend(
-  transport?: HostTtsTransport,
-): TtsBackend {
-  return {
-    kind: 'host-text-to-speech',
-    isAvailable(): boolean {
-      return transport !== undefined
-    },
-    async synthesize(request: TtsSynthesizeRequest, signal: AbortSignal): Promise<TtsPreparedAudio> {
-      signal.throwIfAborted()
-      const guard = checkPureSpokenScript(request.text)
-      if (!guard.ok) {
-        throw new Error(guard.reason)
-      }
-      if (transport === undefined) {
-        throw new Error('Host ctx.textToSpeech transport is not connected')
-      }
-      return transport({ ...request, text: guard.text }, signal)
     },
   }
 }
@@ -251,10 +219,20 @@ export interface BrowserSpeechBackendOptions {
  * @param options - optional injected `speechSynthesis` handle and default language.
  * @returns pluggable {@link TtsBackend}.
  */
+function resolveDefaultSpeechLang(): string {
+  if (typeof document !== 'undefined' && document.documentElement.lang.trim().length > 0) {
+    return document.documentElement.lang.trim()
+  }
+  if (typeof globalThis.navigator !== 'undefined' && globalThis.navigator.language.trim().length > 0) {
+    return globalThis.navigator.language.trim()
+  }
+  return 'en-US'
+}
+
 export function createBrowserSpeechSynthesisBackend(
   options: BrowserSpeechBackendOptions = {},
 ): TtsBackend {
-  const defaultLang = options.defaultLang ?? 'zh-CN'
+  const defaultLang = options.defaultLang ?? resolveDefaultSpeechLang()
 
   const resolveSynth = (): SpeechSynthesisLike | undefined => {
     if (options.speechSynthesis !== undefined) return options.speechSynthesis
@@ -537,11 +515,11 @@ export function createBrowserAudioPlayer(
     play(audio: TtsPreparedAudio, signal: AbortSignal): TtsPlaybackHandle {
       if (audio.kind === 'pcm-stream') {
         const output = options.audioOutput ?? getSharedCourseAudioOutput()
-        return output.playPcmStream(audio.chunks, audio.estimatedDurationMs, signal)
+        return output.playPcmStream(audio.chunks, audio.estimatedDurationMs, signal, audio.speechRate)
       }
       if (audio.kind === 'pcm-s16le') {
         const output = options.audioOutput ?? getSharedCourseAudioOutput()
-        return output.playPcmBuffer(audio.pcmBytes, audio.sampleRate, audio.durationMs, signal)
+        return output.playPcmBuffer(audio.pcmBytes, audio.sampleRate, audio.durationMs, signal, audio.speechRate)
       }
       if (audio.kind === 'browser-utterance') return playBrowserUtterance(audio, signal, options.speechSynthesis)
       return createPausableTimerHandle(audio.durationMs, signal)

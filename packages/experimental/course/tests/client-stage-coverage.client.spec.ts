@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { EditorView } from '@codemirror/view'
 import type { SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-locale/client'
@@ -138,7 +138,7 @@ describe('Client stage React component coverage', () => {
     expect(teachTitle.container.textContent).toContain('Interference Lab')
   })
 
-  it('covers CodeStage multi-file tabs, annotations, runOutput stderr/stdout, and incremental patch', () => {
+  it('covers CodeStage multi-file tabs, annotations, runOutput stderr/stdout, and incremental patch', async () => {
     const onSelectFile = vi.fn()
     const onAskLine = vi.fn()
     const fileA: CodeFileState = {
@@ -167,6 +167,9 @@ describe('Client stage React component coverage', () => {
       onAskLine,
       t,
     }))
+    await waitFor(() => {
+      expect(view.container.querySelector('.cm-content')).toBeTruthy()
+    })
     expect(view.container.textContent).toContain('init x')
     expect(view.container.textContent).toContain('warn')
     fireEvent.click(view.getByRole('tab', { name: 'util.ts' }))
@@ -895,5 +898,139 @@ describe('Client stage React component coverage', () => {
       t,
     } as never))
     tabView.unmount()
+  })
+
+  it('recovers Live playback when raiseHand fails or banner is dismissed, pushes external Sim params, keeps panes alive across tabs, and supports quick-start/abort UI', async () => {
+    // 1. Live raiseHand failure recovers from qa-pending so pause/play controls return
+    let liveState = createInitialCourseState()
+    liveState = transitionCourseState(liveState, { type: 'START_PLANNING', topic: 'Recovery' }).state
+    liveState = transitionCourseState(liveState, { type: 'COMMIT_OUTLINE', courseId: 'c-rec', title: 'Recovery', beatsCount: 1 }).state
+    liveState = transitionCourseState(liveState, {
+      type: 'STAGE_MUTATION',
+      tool: 'math_append_step',
+      payload: { beatId: 'b1', stepId: 's1', latex: 'x = 1' },
+    }).state
+    liveState = transitionCourseState(liveState, { type: 'SPEAK_BEAT', beatId: 'b1', spokenScript: '第一拍。' }).state
+
+    const onAbortCourse = vi.fn()
+    const failedRaise = vi.fn(async () => false)
+    const view = render(createElement(CourseStageView, {
+      projection: liveState,
+      voiceEnabled: false,
+      skipHistoricalOnAttach: false,
+      onRaiseHand: failedRaise,
+      onAbortCourse,
+      t,
+    }))
+
+    // Pause toggle visible before raise-hand
+    expect(view.getByTestId('course-live-pause-toggle')).toBeTruthy()
+    await act(async () => {
+      fireEvent.click(view.getByText(en['math.askStep']))
+      await Promise.resolve()
+    })
+    // Failed raiseHand clears qa-pending -> pause toggle stays available!
+    await waitFor(() => {
+      expect(view.getByTestId('course-live-pause-toggle')).toBeTruthy()
+    })
+    // Abort button triggers onAbortCourse
+    fireEvent.click(view.getByTestId('course-abort-button'))
+    expect(onAbortCourse).toHaveBeenCalledTimes(1)
+
+    // Tabs mode keeps Sim pane mounted in DOM (hidden via CSS instead of unmounted)
+    fireEvent.click(view.getByText(en['stage.layoutTabs']))
+    expect(view.container.querySelector('section[aria-label="Interactive sim · Sandboxed simulation"]')).toBeTruthy()
+    view.unmount()
+
+    // 2. Idle quick-start card calls onStartCourse
+    const onStartCourse = vi.fn()
+    const idleView = render(createElement(CourseStageView, {
+      projection: null,
+      voiceEnabled: false,
+      onStartCourse,
+      t,
+    }))
+    const input = idleView.getByPlaceholderText(en['stage.quickStartPlaceholder'])
+    fireEvent.change(input, { target: { value: 'Binary search' } })
+    await act(async () => {
+      fireEvent.click(idleView.getByText(en['stage.quickStartButton']))
+      await Promise.resolve()
+    })
+    expect(onStartCourse).toHaveBeenCalledWith('Binary search')
+    idleView.unmount()
+
+    // 3. SimStage pushes external params prop changes over MessagePort without re-handshaking
+    const simSpec: SimStageState = {
+      simId: 'sim-sync',
+      beatId: 'b1',
+      title: 'Sync Sim',
+      renderer: 'canvas',
+      htmlBundle: '<canvas></canvas><script>window.DshSim.onInit(()=>{})</script>',
+      controls: [{ kind: 'slider', name: 'k', label: 'K', min: 1, max: 20, step: 1, default_value: 4 }],
+      params: { k: 4 },
+      autoPlay: true,
+      aspectRatio: '16:9',
+      mountRevision: 1,
+    }
+    const simView = render(createElement(SimStage, {
+      sim: simSpec,
+      params: { k: 4 },
+      onParamsChange: vi.fn(),
+      onAskSim: vi.fn(),
+      t,
+    }))
+    const iframe = simView.container.querySelector('iframe')!
+    const postedToPort: unknown[] = []
+    let capturedPort: MessagePort | null = null
+    Object.defineProperty(iframe, 'contentWindow', {
+      configurable: true,
+      value: {
+        postMessage(data: { nonce: string }, _target: string, transfer?: MessagePort[]) {
+          capturedPort = transfer?.[0] ?? null
+          if (capturedPort !== null) {
+            capturedPort.onmessage = (ev: MessageEvent) => { postedToPort.push(ev.data) }
+            capturedPort.start()
+            capturedPort.postMessage({
+              protocol: SIM_PROTOCOL,
+              simId: 'sim-sync',
+              nonce: data.nonce,
+              seq: 1,
+              type: 'SIM_INIT_ACK',
+              appliedParams: { k: 4 },
+            })
+          }
+        },
+      },
+    })
+    const nonceMatch = /"nonce":"([^"]+)"/.exec(iframe.getAttribute('srcdoc') ?? '')
+    expect(nonceMatch).not.toBeNull()
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        origin: 'null',
+        source: iframe.contentWindow,
+        data: {
+          protocol: SIM_PROTOCOL,
+          simId: 'sim-sync',
+          nonce: nonceMatch![1]!,
+          seq: 0,
+          type: 'SIM_READY',
+          capabilities: { renderer: 'canvas', supportsStep: true },
+        },
+      }))
+      await new Promise(r => setTimeout(r, 20))
+    })
+    // Rerender with updated external params -> pushes PARAM_SET over live port
+    simView.rerender(createElement(SimStage, {
+      sim: simSpec,
+      params: { k: 12 },
+      onParamsChange: vi.fn(),
+      onAskSim: vi.fn(),
+      t,
+    }))
+    await waitFor(() => {
+      expect(postedToPort.some(msg => (msg as { type?: string; params?: { k?: number } }).type === 'PARAM_SET'
+        && (msg as { params?: { k?: number } }).params?.k === 12)).toBe(true)
+    })
+    simView.unmount()
   })
 })

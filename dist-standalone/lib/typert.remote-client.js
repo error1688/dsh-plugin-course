@@ -16,7 +16,7 @@ const _deepseek_ai_dsh_course_course_abortCourse_result$schema = () => (_deepsee
 }))
 let _deepseek_ai_dsh_course_course_followTtsStatus_result$schema$value
 const _deepseek_ai_dsh_course_course_followTtsStatus_result$schema = () => (_deepseek_ai_dsh_course_course_followTtsStatus_result$schema$value ??= z.object({
-  'state': z.union([z.literal("ready"), z.literal("unavailable"), z.literal("sign-in-required")]).readonly(),
+  'state': z.union([z.literal("unavailable"), z.literal("ready"), z.literal("sign-in-required")]).readonly(),
   'synthesis': z.object({
   'voices': z.array(z.string()).readonly(),
   'voice': z.string().readonly(),
@@ -189,7 +189,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":126,"column":3},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":137,"column":3},
     },
     'course/followTtsStatus': {
       service: 'courseRemote',
@@ -204,9 +204,9 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         typeSymbol: '@deepseek-ai/dsh-course/types#CourseTtsStatus',
         create: _deepseek_ai_dsh_course_course_followTtsStatus_result$schema,
         description: 'current status followed by each distinct change.',
-        jsonSchema: {"type":"object","properties":{"state":{"type":"string","enum":["ready","unavailable","sign-in-required"]},"synthesis":{"type":"object","properties":{"voices":{"type":"array","items":{"type":"string"}},"voice":{"type":"string"},"sampleRate":{"type":"number"}},"required":["voices","voice","sampleRate"],"additionalProperties":true}},"required":["state"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"state":{"type":"string","enum":["unavailable","ready","sign-in-required"]},"synthesis":{"type":"object","properties":{"voices":{"type":"array","items":{"type":"string"}},"voice":{"type":"string"},"sampleRate":{"type":"number"}},"required":["voices","voice","sampleRate"],"additionalProperties":true}},"required":["state"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":238,"column":10},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":249,"column":10},
     },
     'course/raiseHand': {
       service: 'courseRemote',
@@ -239,7 +239,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'forked Q&A child Session id, committed phase, and serialized context.',
         jsonSchema: {"type":"object","properties":{"qaSessionId":{"type":"string"},"phase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"serializedContext":{"type":"string"}},"required":["qaSessionId","phase","serializedContext"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":184,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":195,"column":9},
     },
     'course/resumeFromQa': {
       service: 'courseRemote',
@@ -271,7 +271,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":218,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":229,"column":9},
     },
     'course/skipCheckpoint': {
       service: 'courseRemote',
@@ -303,7 +303,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":163,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":174,"column":9},
     },
     'course/startCourse': {
       service: 'courseRemote',
@@ -335,7 +335,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":104,"column":3},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":105,"column":3},
     },
     'course/submitCheckpoint': {
       service: 'courseRemote',
@@ -367,7 +367,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":143,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":154,"column":9},
     },
     'course/synthesizeBeat': {
       service: 'courseRemote',
@@ -401,7 +401,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'whole-sample PCM frames in playback order.',
         jsonSchema: {"type":"object","properties":{"pcm":{"type":"string","description":"Base64-encoded 16-bit signed little-endian mono PCM samples."},"sampleRate":{"type":"number","description":"Samples per second of the encoded PCM frame."}},"required":["pcm","sampleRate"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":251,"column":10},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":262,"column":10},
     },
   },
 }, z)

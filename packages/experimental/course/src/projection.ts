@@ -9,7 +9,15 @@ import { SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
-import type { CourseRecordPayload, CourseState } from './types.ts'
+import type {
+  CodeFileState,
+  CompactCodeFileState,
+  CompactCourseState,
+  CompactSimStageState,
+  CourseRecordPayload,
+  CourseState,
+  SimStageState,
+} from './types.ts'
 
 /** Plugin record type written to the Session log after every committed transition. */
 export const COURSE_STATE_RECORD = 'plugin:course/state' as const
@@ -204,8 +212,7 @@ const activeQaStateSchema = z.object({
   resumeCursor: resumeCursorSchema,
 }).strict()
 
-/** Zod schema validating persisted and projected `CourseState` values. */
-export const courseStateSchema: z.ZodType<CourseState> = z.object({
+const courseStateBaseFields = {
   phase: coursePhaseSchema,
   planningTopic: z.string().nullable(),
   planningGoal: z.string().nullable(),
@@ -214,14 +221,20 @@ export const courseStateSchema: z.ZodType<CourseState> = z.object({
   outline: courseOutlineSchema.nullable(),
   activePane: coursePaneSchema,
   math: mathBoardStateSchema,
-  code: codeStageStateSchema,
-  sim: simStageStateSchema.nullable(),
   beats: z.array(beatEntrySchema),
   beatFrames: z.array(courseBeatFrameSchema).default([]),
   activeCheckpoint: activeCheckpointSchema.nullable(),
   settledCheckpoints: z.array(settledCheckpointSchema),
   activeQa: activeQaStateSchema.nullable(),
   lastSummary: z.string().nullable(),
+  unspokenVisualCount: z.number().int().nonnegative().optional(),
+}
+
+/** Zod schema validating persisted and projected `CourseState` values. */
+export const courseStateSchema: z.ZodType<CourseState> = z.object({
+  ...courseStateBaseFields,
+  code: codeStageStateSchema,
+  sim: simStageStateSchema.nullable(),
 }).strict()
 
 const courseEventTypeSchema = z.enum([
@@ -239,12 +252,137 @@ const courseEventTypeSchema = z.enum([
   'ABORT_COURSE',
 ])
 
-/** Zod schema validating one committed `plugin:course/state` record payload. */
-export const courseRecordSchema: z.ZodType<CourseRecordPayload> = z.object({
-  version: z.literal(1),
-  eventType: courseEventTypeSchema,
-  state: courseStateSchema,
+const compactCodeFileStateSchema = z.object({
+  filePath: z.string(),
+  language: z.string(),
+  content: z.string().nullable(),
+  revision: z.number().int().nonnegative(),
+  highlightLines: z.array(z.number().int().positive()),
+  lastAnnotations: z.array(z.object({ line: z.number().int().positive(), text: z.string() }).strict()),
+  runOutput: codeRunOutputSchema.nullable(),
 }).strict()
+
+const compactCodeStageStateSchema = z.object({
+  activeFilePath: z.string().nullable(),
+  files: z.record(z.string(), compactCodeFileStateSchema),
+}).strict()
+
+const compactSimStageStateSchema = z.object({
+  simId: z.string(),
+  beatId: z.string(),
+  title: z.string(),
+  renderer: z.enum(['canvas', 'svg']),
+  htmlBundle: z.string().nullable(),
+  controls: z.array(simControlSchema),
+  params: z.record(z.string(), simParamValueSchema),
+  autoPlay: z.boolean(),
+  aspectRatio: z.enum(['16:9', '4:3', '1:1']),
+  mountRevision: z.number().int().positive(),
+}).strict()
+
+const compactCourseStateSchema: z.ZodType<CompactCourseState> = z.object({
+  ...courseStateBaseFields,
+  code: compactCodeStageStateSchema,
+  sim: compactSimStageStateSchema.nullable(),
+}).strict()
+
+/** Zod schema validating one committed `plugin:course/state` record payload (v1 full or v2 deduplicated). */
+export const courseRecordSchema: z.ZodType<CourseRecordPayload> = z.discriminatedUnion('version', [
+  z.object({
+    version: z.literal(1),
+    eventType: courseEventTypeSchema,
+    state: courseStateSchema,
+  }).strict(),
+  z.object({
+    version: z.literal(2),
+    eventType: courseEventTypeSchema,
+    state: compactCourseStateSchema,
+  }).strict(),
+])
+
+/**
+ * Deduplicate unchanged heavy fields (`sim.htmlBundle` and unchanged `code.files[*].content`)
+ * against the prior committed state before appending a `plugin:course/state` v2 record.
+ * @param previous - previously committed course state, or `null` for the first record.
+ * @param next - new post-transition course state.
+ * @returns compact course state safe to re-hydrate in {@link createCourseProjection}.
+ */
+export function compactCourseStateForRecord(
+  previous: CourseState | null,
+  next: CourseState,
+): CompactCourseState {
+  const compactFiles: Record<string, CompactCodeFileState> = {}
+  for (const [path, file] of Object.entries(next.code.files)) {
+    const prevFile = previous?.code.files[path]
+    const unchangedContent = prevFile !== undefined
+      && prevFile.revision === file.revision
+      && prevFile.content === file.content
+    compactFiles[path] = unchangedContent ? { ...file, content: null } : file
+  }
+
+  let compactSim: CompactSimStageState | null = null
+  if (next.sim !== null) {
+    const prevSim = previous?.sim ?? null
+    const unchangedBundle = prevSim !== null
+      && prevSim.simId === next.sim.simId
+      && prevSim.mountRevision === next.sim.mountRevision
+      && prevSim.htmlBundle === next.sim.htmlBundle
+    compactSim = unchangedBundle ? { ...next.sim, htmlBundle: null } : next.sim
+  }
+
+  return {
+    ...next,
+    code: {
+      activeFilePath: next.code.activeFilePath,
+      files: compactFiles,
+    },
+    sim: compactSim,
+  }
+}
+
+function hydrateCompactCourseState(
+  previous: CourseState | null,
+  compact: CompactCourseState,
+): CourseState | null {
+  const files: Record<string, CodeFileState> = {}
+  for (const [path, file] of Object.entries(compact.code.files)) {
+    if (file.content !== null) {
+      files[path] = { ...file, content: file.content }
+      continue
+    }
+    const prevFile = previous?.code.files[path]
+    if (prevFile === undefined || prevFile.revision !== file.revision) {
+      return null
+    }
+    files[path] = { ...file, content: prevFile.content }
+  }
+
+  let sim: SimStageState | null = null
+  if (compact.sim !== null) {
+    if (compact.sim.htmlBundle !== null) {
+      sim = { ...compact.sim, htmlBundle: compact.sim.htmlBundle }
+    } else {
+      const prevSim = previous?.sim ?? null
+      if (
+        prevSim === null
+        || prevSim.simId !== compact.sim.simId
+        || prevSim.mountRevision !== compact.sim.mountRevision
+      ) {
+        return null
+      }
+      sim = { ...compact.sim, htmlBundle: prevSim.htmlBundle }
+    }
+  }
+
+  return {
+    ...compact,
+    code: {
+      activeFilePath: compact.code.activeFilePath,
+      files,
+    },
+    sim,
+  }
+}
 
 type CourseProjection = ProjectionDefinition<'course', CourseState | null>
 
@@ -281,7 +419,8 @@ export function createCourseProjection(): CourseProjection & {
       if (record?.type !== COURSE_STATE_RECORD) return state
       const parsed = courseRecordSchema.safeParse(record.data)
       if (!parsed.success) return state
-      return parsed.data.state
+      if (parsed.data.version === 1) return parsed.data.state
+      return hydrateCompactCourseState(state, parsed.data.state) ?? state
     },
   }
 }

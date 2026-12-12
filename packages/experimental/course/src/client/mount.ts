@@ -25,7 +25,7 @@ import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-course/remote'
 import type { CoursePhase, CourseState, CourseTtsStatus } from '../types.ts'
 import { COURSE_STAGE_ID, COURSE_STAGE_KIND, courseStageTabDefinition } from './course-tab-definition.ts'
-import { getSharedCourseAudioOutput } from './audio/pcm-stream-player.ts'
+import { CourseAudioOutput } from './audio/pcm-stream-player.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import {
   COURSE_QA_CONVERSATION_SLOT,
@@ -149,8 +149,11 @@ export function observeCourseAutoOpen(ctx: Context): () => void {
   }
 }
 
-function createCourseStageActions(ctx: Context, sessionId: SessionId): CourseStageRemoteActions {
-  const audioOutput = getSharedCourseAudioOutput()
+function createCourseStageActions(
+  ctx: Context,
+  sessionId: SessionId,
+  audioOutput: CourseAudioOutput,
+): CourseStageRemoteActions {
   return {
     startCourse: (request) => {
       void audioOutput.unlock()
@@ -250,18 +253,19 @@ function resolveAccountSignIn(ctx: Context): AccountSignInFace | undefined {
 function createCourseStageTabInjected(
   ctx: Context,
   sessionId: SessionId,
+  audioOutput: CourseAudioOutput,
   ttsStatus: ObservableSnapshot<CourseTtsStatus>,
   accountSignInAvailable: ObservableSnapshot<boolean>,
 ): CourseStageTabInjected {
   return {
-    courseActions: createCourseStageActions(ctx, sessionId),
+    courseActions: createCourseStageActions(ctx, sessionId, audioOutput),
     retainQaSession: (qaSessionId, signal) => retainCourseQaSession(
       ctx.sessions,
       ctx.uiConversation,
       qaSessionId,
       signal,
     ),
-    audioOutput: getSharedCourseAudioOutput(),
+    audioOutput,
     ttsStatus,
     accountSignInAvailable,
     openAccountSignIn: () => {
@@ -303,6 +307,9 @@ function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'dsh-course: dictionaries')
   const t = ctx.locale.bind(NS)
 
+  const audioOutput = new CourseAudioOutput()
+  ctx.effect(() => () => { audioOutput.dispose() }, 'dsh-course: audio output')
+
   const ttsStatus = observeCourseTtsStatus(ctx)
   ctx.effect(() => () => { ttsStatus.dispose() }, 'dsh-course: tts status stream')
 
@@ -325,7 +332,7 @@ function registerUi(ctx: Context): void {
     ui: {
       kind: 'action',
       run: (session) => {
-        void getSharedCourseAudioOutput().unlock()
+        void audioOutput.unlock()
         ctx.sidebarRight.openTabIn(session.sessionId, COURSE_STAGE_KIND)
       },
     },
@@ -342,6 +349,7 @@ function registerUi(ctx: Context): void {
       inject: (sessionId): CourseStageTabInjected => createCourseStageTabInjected(
         ctx,
         sessionId,
+        audioOutput,
         ttsStatus.state,
         accountSignInAvailable,
       ),

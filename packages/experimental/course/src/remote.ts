@@ -6,6 +6,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import { SpeechSynthesisError } from '@deepseek-ai/dsh-text-to-speech'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -110,6 +111,16 @@ export class CourseRemoteController extends TypertRemoteService {
           ...(request.outlineGoal === undefined ? {} : { outlineGoal: request.outlineGoal }),
           ...(request.targetLevel === undefined ? {} : { targetLevel: request.targetLevel }),
         })
+        const agent = this.ctx.get('agents')?.get(session.id)
+        if (agent !== undefined && agent.status === 'idle') {
+          agent.followup(createUserMessage({
+            content: [{
+              type: 'text',
+              text: `[Course requested] Prepare and teach an interactive course on: ${request.topic.trim()}`,
+            }],
+            source: { kind: 'course', reason: 'course-start' },
+          }))
+        }
         return transitionSummary(result)
       } catch (error) {
         mapCourseFailure(error)

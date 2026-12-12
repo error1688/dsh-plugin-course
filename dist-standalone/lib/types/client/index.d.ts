@@ -26,12 +26,12 @@ export { computeIncrementalCodePatchFromProjections, computeMinimalTextChange, c
 export type { EffectiveStageSource, LiveStageUiState, ProjectedCourseStageView, ProjectedQaView, StageSourcePreference, } from './projection-stage.ts';
 export { computeSimMountKey, createSimControlMessage, createSimParamSetMessage, reconcileSimMount, } from './sim-lifecycle.ts';
 export type { SimMountDescriptor, SimMountReconciliation, } from './sim-lifecycle.ts';
-export { checkPureSpokenScript, clampSpeechRate, createEdgeTtsStubBackend, DEFAULT_EDGE_TTS_CONFIG, estimateSpokenDurationMs, } from '../tts-types.ts';
-export type { EdgeTtsConfig, PcmAudioChunk, SpokenScriptCheckResult, TtsBackend, TtsBackendKind, TtsPreparedAudio, TtsSynthesizeRequest, } from '../tts-types.ts';
+export { checkPureSpokenScript, clampSpeechRate, estimateSpokenDurationMs, } from '../tts-types.ts';
+export type { PcmAudioChunk, SpokenScriptCheckResult, TtsBackend, TtsBackendKind, TtsPreparedAudio, TtsSynthesizeRequest, } from '../tts-types.ts';
 export { CourseAudioOutput, decodeBase64Pcm, getSharedCourseAudioOutput, PCM_INT16_RANGE, PCM_LEAD_SECONDS, resetSharedCourseAudioOutput, } from './audio/pcm-stream-player.ts';
 export type { AudioBufferLike, AudioBufferSourceNodeLike, AudioContextLike, AutoplayGateState, CourseAudioOutputOptions, CourseAudioOutputSnapshot, } from './audio/pcm-stream-player.ts';
-export { createBrowserAudioPlayer, createBrowserSpeechSynthesisBackend, createHostRpcTtsBackend, createHostStreamTtsBackend, createPausableTimerHandle, createSilentTimerBackend, } from './audio/tts-backends.ts';
-export type { BrowserSpeechBackendOptions, HostBeatPcmStream, HostStreamTtsTransport, HostTtsTransport, SpeechSynthesisLike, TtsPlaybackEngine, TtsPlaybackHandle, } from './audio/tts-backends.ts';
+export { createBrowserAudioPlayer, createBrowserSpeechSynthesisBackend, createHostStreamTtsBackend, createPausableTimerHandle, createSilentTimerBackend, } from './audio/tts-backends.ts';
+export type { BrowserSpeechBackendOptions, HostBeatPcmStream, HostStreamTtsTransport, SpeechSynthesisLike, TtsPlaybackEngine, TtsPlaybackHandle, } from './audio/tts-backends.ts';
 export { TtsQueue } from './audio/tts-queue.ts';
 export type { TtsPrefetchStatus, TtsQueueBeat, TtsQueueCallbacks, TtsQueueOptions, TtsQueueSnapshot, TtsQueueStatus, } from './audio/tts-queue.ts';
 export { MathBoard } from './stage/MathBoard.tsx';

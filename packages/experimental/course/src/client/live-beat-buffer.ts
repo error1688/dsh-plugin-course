@@ -14,6 +14,7 @@ import type {
   CodeFileState,
   CourseBeatFrame,
   CourseState,
+  MathStep,
   SimStageState,
 } from '../types.ts'
 import type { TtsQueue, TtsQueueBeat } from './audio/tts-queue.ts'
@@ -60,8 +61,9 @@ export interface LiveBeatBufferOptions {
   readonly skipHistoricalOnAttach?: boolean | undefined
 }
 
-/** Snapshot cache of historical code-file revisions and sim mounts observed on the client. */
+/** Snapshot cache of historical math steps, code-file revisions, and sim mounts observed on the client. */
 export interface LiveVisualSnapshotCache {
+  readonly mathSteps?: ReadonlyMap<string, MathStep> | undefined
   readonly codeFiles: ReadonlyMap<string, CodeFileState>
   readonly sims: ReadonlyMap<string, SimStageState>
 }
@@ -424,9 +426,18 @@ export function sliceProjectionToBeatFrame(
     return projection
   }
 
-  // 1. Math Board: show only steps committed at or before `frame`.
-  const allowedStepIds = new Set(frame.mathStepIds)
-  const mathSteps = projection.math.steps.filter(step => allowedStepIds.has(step.stepId))
+  // 1. Math Board: restore exact step sequence committed at `frame` (surviving later clearBoard).
+  const currentStepsById = new Map<string, MathStep>()
+  for (const step of projection.math.steps) {
+    currentStepsById.set(step.stepId, step)
+  }
+  const mathSteps: MathStep[] = []
+  for (const stepId of frame.mathStepIds) {
+    const step = currentStepsById.get(stepId) ?? cache?.mathSteps?.get(stepId)
+    if (step !== undefined) {
+      mathSteps.push(step)
+    }
+  }
 
   // 2. Code Stage: show only files present at `frame`, restoring cached historical
   //    revisions when available and applying `frame.codeHighlightLines` on the active file.
@@ -495,6 +506,7 @@ export function sliceProjectionToBeatFrame(
 export class LiveBeatBufferController {
   private readonly ttsQueue: TtsQueue
   private readonly options: LiveBeatBufferOptions
+  private readonly mathCache = new Map<string, MathStep>()
   private readonly codeCache = new Map<string, CodeFileState>()
   private readonly simCache = new Map<string, SimStageState>()
   private readonly listeners = new Set<() => void>()
@@ -537,6 +549,7 @@ export class LiveBeatBufferController {
       const effectiveProjection = this.rawProjection === null
         ? null
         : sliceProjectionToBeatFrame(this.rawProjection, activeFrame, isLatest, {
+          mathSteps: this.mathCache,
           codeFiles: this.codeCache,
           sims: this.simCache,
         })
@@ -566,20 +579,23 @@ export class LiveBeatBufferController {
     const nextRaw = projection ?? null
     this.rawProjection = nextRaw
 
+    const prevCourseKey = this.state.courseKey
+    const { state: nextState, action } = reconcileLiveBeatBuffer(this.state, nextRaw, this.options)
+    if (nextState.courseKey !== prevCourseKey) {
+      this.mathCache.clear()
+      this.codeCache.clear()
+      this.simCache.clear()
+    }
     if (nextRaw !== null) {
+      for (const step of nextRaw.math.steps) {
+        this.mathCache.set(step.stepId, step)
+      }
       for (const [filePath, file] of Object.entries(nextRaw.code.files)) {
         this.codeCache.set(codeSnapshotKey(filePath, file.revision), file)
       }
       if (nextRaw.sim !== null) {
         this.simCache.set(simSnapshotKey(nextRaw.sim.simId, nextRaw.sim.mountRevision), nextRaw.sim)
       }
-    }
-
-    const prevCourseKey = this.state.courseKey
-    const { state: nextState, action } = reconcileLiveBeatBuffer(this.state, nextRaw, this.options)
-    if (nextState.courseKey !== prevCourseKey && nextState.frames.length === 0) {
-      this.codeCache.clear()
-      this.simCache.clear()
     }
     this.state = nextState
 

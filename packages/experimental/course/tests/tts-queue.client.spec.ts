@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   checkPureSpokenScript,
-  createEdgeTtsStubBackend,
   estimateSpokenDurationMs,
 } from '../src/tts-types.ts'
 import type { TtsBackend, TtsPreparedAudio, TtsSynthesizeRequest } from '../src/tts-types.ts'
@@ -353,15 +352,6 @@ describe('TtsQueue N+1 prefetch, cancellation, degradation, and pause/resume', (
     expect(checkPureSpokenScript('```python\nx = 1\n```').ok).toBe(false)
     expect(checkPureSpokenScript('查看 `pendulum.py` 文件').ok).toBe(false)
     expect(estimateSpokenDurationMs('欢迎来到力学课堂', 1.0)).toBeGreaterThanOrEqual(800)
-
-    // Edge-TTS stub is strictly offline and exposes validated config defaults
-    const edgeStub = createEdgeTtsStubBackend({ voice: 'zh-CN-YunxiNeural' })
-    expect(edgeStub.kind).toBe('edge-tts-stub')
-    expect(edgeStub.isAvailable()).toBe(false)
-    expect(edgeStub.config.voice).toBe('zh-CN-YunxiNeural')
-    await expect(
-      edgeStub.synthesize({ beatId: 'b1', text: '测试纯口语文本' }, new AbortController().signal),
-    ).rejects.toThrow(/offline stub/i)
 
     // TtsQueue never sends raw LaTeX to primary/fallback backends, degrading to silent timer instead
     const backendCalls: string[] = []

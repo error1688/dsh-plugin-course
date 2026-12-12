@@ -119,6 +119,12 @@ export const zh = {
   'sim.askSim': '就当前仿真提问',
   'sim.sandboxHint': '沙盒隔离运行 · 拖动滑块或直接拖动画布双向同步',
   'sim.controlsTitle': '仿真参数',
+  'stage.abortCourse': '结束课程',
+  'stage.abortConfirm': '已由学习者手动结束课程',
+  'stage.quickStartTitle': '开始一节互动课程',
+  'stage.quickStartPlaceholder': '输入想学习的主题，例如：简谐振动、二分查找、泰勒级数…',
+  'stage.quickStartButton': '开始备课',
+  'stage.quickStartHint': '或在左侧对话框直接告诉老师你想学什么；下方提供单摆 Mock 演示',
   'sim.telemetryTitle': '实时读数',
 } as const
 
@@ -241,6 +247,12 @@ export const en: Record<CourseLocaleKey, string> = {
   'sim.askSim': 'Ask about sim',
   'sim.sandboxHint': 'Sandboxed iframe · Drag sliders or canvas for bidirectional sync',
   'sim.controlsTitle': 'Simulation controls',
+  'stage.abortCourse': 'End course',
+  'stage.abortConfirm': 'Course ended by learner',
+  'stage.quickStartTitle': 'Start an interactive course',
+  'stage.quickStartPlaceholder': 'Enter a topic, e.g. Simple harmonic motion, Binary search, Taylor series…',
+  'stage.quickStartButton': 'Start lesson',
+  'stage.quickStartHint': 'Or ask the teacher in the chat panel; a pendulum mock demo is ready below',
   'sim.telemetryTitle': 'Live readouts',
 }
 
@@ -360,6 +372,12 @@ export const ja: Record<CourseLocaleKey, string> = {
   'sim.askSim': 'このシミュレーションを質問',
   'sim.sandboxHint': 'サンドボックス iframe · スライダーとキャンバスを双方向同期',
   'sim.controlsTitle': 'シミュレーション操作',
+  'stage.abortCourse': '授業を終了',
+  'stage.abortConfirm': '学習者により授業が終了されました',
+  'stage.quickStartTitle': 'インタラクティブ授業を開始',
+  'stage.quickStartPlaceholder': '学びたいテーマを入力（例：単振動、二分探索、テイラー展開…）',
+  'stage.quickStartButton': '授業を開始',
+  'stage.quickStartHint': '左のチャットで直接伝えることもできます。下に単振り子デモを用意しています',
   'sim.telemetryTitle': 'リアルタイム計測値',
 }
 
@@ -479,6 +497,12 @@ export const es: Record<CourseLocaleKey, string> = {
   'sim.askSim': 'Preguntar sobre la simulación',
   'sim.sandboxHint': 'Iframe aislado · Arrastra los controles o el lienzo con sincronización bidireccional',
   'sim.controlsTitle': 'Controles de simulación',
+  'stage.abortCourse': 'Finalizar curso',
+  'stage.abortConfirm': 'Curso finalizado por el estudiante',
+  'stage.quickStartTitle': 'Iniciar un curso interactivo',
+  'stage.quickStartPlaceholder': 'Escribe un tema, p. ej. Movimiento armónico simple, Búsqueda binaria…',
+  'stage.quickStartButton': 'Iniciar lección',
+  'stage.quickStartHint': 'O pídelo directamente en el chat; abajo hay una demo de péndulo',
   'sim.telemetryTitle': 'Lecturas en vivo',
 }
 
@@ -598,6 +622,12 @@ export const fr: Record<CourseLocaleKey, string> = {
   'sim.askSim': 'Questionner la simulation',
   'sim.sandboxHint': 'Iframe isolée · Déplacez les curseurs ou le canevas avec synchronisation bidirectionnelle',
   'sim.controlsTitle': 'Paramètres de simulation',
+  'stage.abortCourse': 'Terminer le cours',
+  'stage.abortConfirm': 'Cours terminé par l’apprenant',
+  'stage.quickStartTitle': 'Démarrer un cours interactif',
+  'stage.quickStartPlaceholder': 'Saisissez un sujet, ex. Mouvement harmonique, Recherche binaire…',
+  'stage.quickStartButton': 'Lancer la leçon',
+  'stage.quickStartHint': 'Ou demandez directement dans le chat ; une démo du pendule est prête ci-dessous',
   'sim.telemetryTitle': 'Mesures en direct',
 }
 
@@ -717,6 +747,12 @@ export const de: Record<CourseLocaleKey, string> = {
   'sim.askSim': 'Zur Simulation fragen',
   'sim.sandboxHint': 'Sandbox-Iframe · Regler oder Canvas für bidirektionale Synchronisierung bewegen',
   'sim.controlsTitle': 'Simulationsparameter',
+  'stage.abortCourse': 'Kurs beenden',
+  'stage.abortConfirm': 'Kurs durch Lernende beendet',
+  'stage.quickStartTitle': 'Interaktiven Kurs starten',
+  'stage.quickStartPlaceholder': 'Thema eingeben, z. B. Harmonische Schwingung, Binäre Suche…',
+  'stage.quickStartButton': 'Lektion starten',
+  'stage.quickStartHint': 'Oder direkt im Chat fragen; unten steht eine Pendel-Demo bereit',
   'sim.telemetryTitle': 'Live-Messwerte',
 }
 
@@ -836,6 +872,12 @@ export const ru: Record<CourseLocaleKey, string> = {
   'sim.askSim': 'Спросить о симуляции',
   'sim.sandboxHint': 'Изолированный iframe · Двигайте ползунки или холст для двусторонней синхронизации',
   'sim.controlsTitle': 'Параметры симуляции',
+  'stage.abortCourse': 'Завершить курс',
+  'stage.abortConfirm': 'Курс завершён учащимся',
+  'stage.quickStartTitle': 'Начать интерактивный курс',
+  'stage.quickStartPlaceholder': 'Введите тему, например: Гармонические колебания, Бинарный поиск…',
+  'stage.quickStartButton': 'Начать урок',
+  'stage.quickStartHint': 'Или напишите тему в чате слева; ниже доступно демо маятника',
   'sim.telemetryTitle': 'Показания в реальном времени',
 }
 
@@ -955,5 +997,11 @@ export const pt: Record<CourseLocaleKey, string> = {
   'sim.askSim': 'Perguntar sobre a simulação',
   'sim.sandboxHint': 'Iframe isolado · Arraste controles ou a tela com sincronização bidirecional',
   'sim.controlsTitle': 'Controles da simulação',
+  'stage.abortCourse': 'Encerrar curso',
+  'stage.abortConfirm': 'Curso encerrado pelo aluno',
+  'stage.quickStartTitle': 'Iniciar um curso interativo',
+  'stage.quickStartPlaceholder': 'Digite um tema, ex.: Movimento harmônico simples, Busca binária…',
+  'stage.quickStartButton': 'Iniciar aula',
+  'stage.quickStartHint': 'Ou peça diretamente no chat; uma demonstração de pêndulo está pronta abaixo',
   'sim.telemetryTitle': 'Leituras ao vivo',
 }

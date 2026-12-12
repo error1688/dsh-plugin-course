@@ -1,12 +1,10 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import type { Agent, AgentFactory, AgentHandle, Inbox, Model } from '@deepseek-ai/dsh-agent'
+import type { AgentFactory, AgentHandle } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { checkSessionLog, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
-import type { CheckSessionLogResult, Session, SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
-import { ArraySessionData, buildForkCreation, SessionDataService } from '@deepseek-ai/dsh-session-data'
-import type { SessionData, SessionDataCreateOptions, SessionForkOptions } from '@deepseek-ai/dsh-session-data'
+import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -21,85 +19,7 @@ import CourseService, {
   transitionCourseState,
 } from '../src/index.ts'
 import type { CourseState } from '../src/index.ts'
-
-/** Array-backed SessionData wired to {@link MemoryTestSessionDataService} so `readonlyView().fork()` runs real `buildForkCreation`. */
-class ForkableArraySessionData extends ArraySessionData {
-  constructor(
-    log: CheckSessionLogResult,
-    service: MemoryTestSessionDataService,
-  ) {
-    super(log, service)
-  }
-
-  override async fork(childId: SessionId, options: SessionForkOptions): Promise<SessionData> {
-    const created = buildForkCreation(this, childId, options)
-    return this.service.create(created.header, created.options)
-  }
-}
-
-/** Minimal in-memory `SessionDataService` enabling real `ReadonlySessionData.fork(...)` in tests. */
-class MemoryTestSessionDataService extends SessionDataService {
-  private readonly records = new Map<SessionId, SessionData>()
-
-  protected override async createData(
-    header: SessionHeader,
-    options: SessionDataCreateOptions,
-  ): Promise<SessionData> {
-    const log = checkSessionLog(
-      header.id,
-      header,
-      options.seed,
-      options.inheritedEventCount,
-      'snapshot',
-    )
-    const data = new ForkableArraySessionData(log, this)
-    this.records.set(header.id, data)
-    return data
-  }
-
-  override async open(): Promise<never> {
-    throw new Error('open not used in fork test')
-  }
-}
-
-function makeStubAgent(
-  ctx: Context,
-  session: Session,
-  status: 'idle' | 'running' = 'idle',
-) {
-  const cancel = vi.fn<Agent['cancel']>()
-  const followup = vi.fn<Agent['followup']>()
-  const inject = vi.fn<Agent['inject']>()
-  const inboxClear = vi.fn<Inbox['clear']>()
-  const model: Model = { current: () => undefined, select: () => {} }
-  const inbox: Inbox = {
-    nextTurn: [],
-    nextStep: [],
-    clear: inboxClear,
-    append: () => {},
-    prepend: () => {},
-    replace: () => false,
-    remove: () => false,
-    splice: () => [],
-  }
-  const agent: Agent = {
-    id: session.id,
-    options: {},
-    session,
-    model,
-    inbox,
-    status,
-    ctx,
-    cancel,
-    whenIdle: () => Promise.resolve(),
-    followup,
-    steer: () => {},
-    inject,
-    send: () => {},
-    runMaintenance: task => task(new AbortController().signal),
-  }
-  return { agent, cancel, followup, inject, inboxClear }
-}
+import { makeStubAgent, MemoryTestSessionDataService } from './helpers.ts'
 
 describe('Phase 3 Step 2: Raise-hand -> Session Fork Q&A -> Resume main course', () => {
   it('enforces QA state transitions, rejects illegal transitions, and restores full resumeCursor', () => {

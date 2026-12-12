@@ -3,7 +3,7 @@
  * @module @deepseek-ai/dsh-course/validators
  */
 
-import { assertNever } from '@deepseek-ai/dsh-util-values'
+import { assertNever } from './assert-never.ts'
 import { CourseError } from './errors.ts'
 import type { CodeHunk, SimControl, SimParamValue } from './types.ts'
 
@@ -17,13 +17,15 @@ const FORBIDDEN_SPOKEN_PATTERNS: readonly { readonly pattern: RegExp; readonly l
   { pattern: /<\/?[a-zA-Z][^>]*>/, label: 'HTML/XML tag' },
 ]
 
+const UTF8_ENCODER = new TextEncoder()
+
 /**
  * Compute exact UTF-8 byte length of a string.
  * @param value - text to measure.
  * @returns UTF-8 byte count.
  */
 export function utf8ByteLength(value: string): number {
-  return Buffer.byteLength(value, 'utf8')
+  return UTF8_ENCODER.encode(value).byteLength
 }
 
 /**
@@ -91,11 +93,14 @@ export const CONSECUTIVE_VISUAL_ADVISORY_THRESHOLD = 2
 const CJK_CHARACTER_PATTERN = /[\u4e00-\u9fff]/
 const BARE_VARIABLE_OR_GREEK_PATTERN =
   /(?<!\w)([a-z]|omega|alpha|beta|gamma|delta|theta|lambda|sigma|phi|psi|pi|tau|rho|mu|nu|epsilon|eta|zeta)(?!\w)/gi
+const CJK_LABEL_PREFIX_PATTERN = /(?:选项|选择|方案|条件|问题|模型|工具|阶段|步骤|部分|版本|类型|模式|级别|编号|第|图|表|类)\s*$/
+const CJK_NOUN_SUFFIX_PATTERN = /^\s*(?:语言|站|端|盘|区|项|类|级|型|组|版|段|套|卷|题)/
 
 /**
  * Collect non-blocking quality advisories for an already-valid `speak_beat.spoken_script`.
  * Flags overly long beats (> {@link SPOKEN_SCRIPT_ADVISORY_MAX_CHARS} chars) and bare ASCII
- * variable/Greek tokens embedded inside Chinese narration so the model self-corrects on later beats.
+ * variable/Greek tokens embedded inside CJK narration (while ignoring ordinary CJK+letter
+ * phrases such as "选项 A", "C 语言", "B 站", or "第 N 项") so the model self-corrects on later beats.
  * @param spokenScript - trimmed, hard-validated spoken script.
  * @returns zero or more actionable advisory strings (never throws).
  */
@@ -110,12 +115,21 @@ export function collectSpokenScriptAdvisories(spokenScript: string): readonly st
     const seen = new Set<string>()
     for (const match of spokenScript.matchAll(BARE_VARIABLE_OR_GREEK_PATTERN)) {
       const token = match[1]
-      if (token !== undefined) seen.add(token)
+      if (token === undefined) continue
+      if (token.length === 1 && token >= 'A' && token <= 'Z') {
+        const idx = match.index
+        const before = spokenScript.slice(Math.max(0, idx - 4), idx)
+        const after = spokenScript.slice(idx + 1, idx + 4)
+        if (CJK_LABEL_PREFIX_PATTERN.test(before) || CJK_NOUN_SUFFIX_PATTERN.test(after)) {
+          continue
+        }
+      }
+      seen.add(token)
     }
     if (seen.size > 0) {
       const samples = [...seen].slice(0, 6).join(', ')
       advisories.push(
-        `spoken_script contains bare ASCII variable/Greek token(s) (${samples}); pronounce variables and Greek letters in Chinese (e.g. ω -> "欧米伽", k -> "劲度系数") for clear TTS.`,
+        `spoken_script contains bare ASCII variable/Greek token(s) (${samples}); pronounce variables and Greek letters naturally for clear TTS.`,
       )
     }
   }

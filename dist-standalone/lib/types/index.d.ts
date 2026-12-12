@@ -21,14 +21,14 @@ export { SIM_HTML_REQUIRED_KEYWORDS, validateSimHtmlBundleProtocol, } from './si
 export type { SimHtmlProtocolCheckResult } from './sim-protocol.ts';
 export { applyCodeHunks, collectConsecutiveVisualAdvisories, collectSimBundleAdvisories, collectSpokenScriptAdvisories, CONSECUTIVE_VISUAL_ADVISORY_THRESHOLD, requireNonEmptyString, SIM_BUNDLE_ADVISORY_MAX_BYTES, splitCodeLines, SPOKEN_SCRIPT_ADVISORY_MAX_CHARS, utf8ByteLength, validateSimControls, validateSpokenScript, } from './validators.ts';
 export type { CodePatchApplication, ValidatedSimControls } from './validators.ts';
-export { checkPureSpokenScript, clampSpeechRate, createEdgeTtsStubBackend, DEFAULT_EDGE_TTS_CONFIG, estimateSpokenDurationMs, } from './tts-types.ts';
-export type { EdgeTtsConfig, SpokenScriptCheckResult, TtsBackend, TtsBackendKind, TtsPreparedAudio, TtsSynthesizeRequest, } from './tts-types.ts';
+export { checkPureSpokenScript, clampSpeechRate, estimateSpokenDurationMs, } from './tts-types.ts';
+export type { SpokenScriptCheckResult, TtsBackend, TtsBackendKind, TtsPreparedAudio, TtsSynthesizeRequest, } from './tts-types.ts';
 export { buildMockQaAnswerChunks, serializeQaAnchorContext, } from './qa-context.ts';
 export type { QaContextStageSnapshot, SerializedQaContext, } from './qa-context.ts';
 export { buildCourseQaForkSeed, forkCourseQaSession, selectCourseForkBoundary, serializeHostQaContext, } from './qa-fork.ts';
 export type { ForkCourseQaOptions, ForkCourseQaResult, } from './qa-fork.ts';
 export { CourseRemoteController, pcmFrames } from './remote.ts';
-export { createEdgeTtsSynthesisProviderStub, createHostTextToSpeechBackend, EDGE_TTS_PROVIDER_ID, followHostTtsStatus, PCM_FRAME_MS, PCM_SAMPLE_BYTES, pcmFrameByteLength, pcmS16LeDurationMs, streamHostBeatPcmFrames, ttsStatusOfSnapshot, } from './tts-host.ts';
+export { createHostTextToSpeechBackend, followHostTtsStatus, PCM_FRAME_MS, PCM_SAMPLE_BYTES, pcmFrameByteLength, pcmS16LeDurationMs, streamHostBeatPcmFrames, ttsStatusOfSnapshot, } from './tts-host.ts';
 export type { StreamHostBeatPcmOptions } from './tts-host.ts';
 declare module '@deepseek-ai/cordis' {
     interface Context {
@@ -127,6 +127,7 @@ export declare class CourseService extends Service {
     }>>, "plain">;
     private projectionHandle;
     private readonly sessionLocks;
+    private readonly qaInterruptedSessions;
     private readonly config;
     /** Host TTS backend backed by optional `ctx.textToSpeech`. */
     readonly ttsBackend: TtsBackend;

@@ -7,8 +7,12 @@
   },
   "include": [
     "src/client",
+    "src/assert-never.ts",
     "src/css-modules.d.ts",
     "src/types.ts",
+    "src/errors.ts",
+    "src/validators.ts",
+    "src/state-machine.ts",
     "src/sim-protocol.ts",
     "src/tts-types.ts",
     "src/qa-context.ts"
@@ -25,9 +29,6 @@
     },
     {
       "path": "../../client/locale/tsconfig.client.json"
-    },
-    {
-      "path": "../../client/resources"
     },
     {
       "path": "../../client/store"
@@ -67,9 +68,6 @@
     },
     {
       "path": "../text-to-speech"
-    },
-    {
-      "path": "../../util/values"
     }
   ]
 }

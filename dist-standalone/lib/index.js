@@ -4,7 +4,6 @@ import { HarnessError, createUserMessage } from "@deepseek-ai/dsh-llm";
 import { appendPluginRecord, pluginRecordOf } from "@deepseek-ai/dsh-session-store";
 import { z as z$1 } from "zod";
 import { SessionId, SessionSeq, buildForkSeed } from "@deepseek-ai/dsh-session";
-import { assertNever } from "@deepseek-ai/dsh-util-values";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
@@ -220,8 +219,7 @@ const activeQaStateSchema = z$1.object({
 	answerText: z$1.string().optional(),
 	resumeCursor: resumeCursorSchema
 }).strict();
-/** Zod schema validating persisted and projected `CourseState` values. */
-const courseStateSchema = z$1.object({
+const courseStateBaseFields = {
 	phase: coursePhaseSchema,
 	planningTopic: z$1.string().nullable(),
 	planningGoal: z$1.string().nullable(),
@@ -230,14 +228,19 @@ const courseStateSchema = z$1.object({
 	outline: courseOutlineSchema.nullable(),
 	activePane: coursePaneSchema,
 	math: mathBoardStateSchema,
-	code: codeStageStateSchema,
-	sim: simStageStateSchema.nullable(),
 	beats: z$1.array(beatEntrySchema),
 	beatFrames: z$1.array(courseBeatFrameSchema).default([]),
 	activeCheckpoint: activeCheckpointSchema.nullable(),
 	settledCheckpoints: z$1.array(settledCheckpointSchema),
 	activeQa: activeQaStateSchema.nullable(),
-	lastSummary: z$1.string().nullable()
+	lastSummary: z$1.string().nullable(),
+	unspokenVisualCount: z$1.number().int().nonnegative().optional()
+};
+/** Zod schema validating persisted and projected `CourseState` values. */
+const courseStateSchema = z$1.object({
+	...courseStateBaseFields,
+	code: codeStageStateSchema,
+	sim: simStageStateSchema.nullable()
 }).strict();
 const courseEventTypeSchema = z$1.enum([
 	"START_PLANNING",
@@ -253,12 +256,125 @@ const courseEventTypeSchema = z$1.enum([
 	"COMPLETE_COURSE",
 	"ABORT_COURSE"
 ]);
-/** Zod schema validating one committed `plugin:course/state` record payload. */
-const courseRecordSchema = z$1.object({
+const compactCodeFileStateSchema = z$1.object({
+	filePath: z$1.string(),
+	language: z$1.string(),
+	content: z$1.string().nullable(),
+	revision: z$1.number().int().nonnegative(),
+	highlightLines: z$1.array(z$1.number().int().positive()),
+	lastAnnotations: z$1.array(z$1.object({
+		line: z$1.number().int().positive(),
+		text: z$1.string()
+	}).strict()),
+	runOutput: codeRunOutputSchema.nullable()
+}).strict();
+const compactCodeStageStateSchema = z$1.object({
+	activeFilePath: z$1.string().nullable(),
+	files: z$1.record(z$1.string(), compactCodeFileStateSchema)
+}).strict();
+const compactSimStageStateSchema = z$1.object({
+	simId: z$1.string(),
+	beatId: z$1.string(),
+	title: z$1.string(),
+	renderer: z$1.enum(["canvas", "svg"]),
+	htmlBundle: z$1.string().nullable(),
+	controls: z$1.array(simControlSchema),
+	params: z$1.record(z$1.string(), simParamValueSchema$1),
+	autoPlay: z$1.boolean(),
+	aspectRatio: z$1.enum([
+		"16:9",
+		"4:3",
+		"1:1"
+	]),
+	mountRevision: z$1.number().int().positive()
+}).strict();
+const compactCourseStateSchema = z$1.object({
+	...courseStateBaseFields,
+	code: compactCodeStageStateSchema,
+	sim: compactSimStageStateSchema.nullable()
+}).strict();
+/** Zod schema validating one committed `plugin:course/state` record payload (v1 full or v2 deduplicated). */
+const courseRecordSchema = z$1.discriminatedUnion("version", [z$1.object({
 	version: z$1.literal(1),
 	eventType: courseEventTypeSchema,
 	state: courseStateSchema
-}).strict();
+}).strict(), z$1.object({
+	version: z$1.literal(2),
+	eventType: courseEventTypeSchema,
+	state: compactCourseStateSchema
+}).strict()]);
+/**
+* Deduplicate unchanged heavy fields (`sim.htmlBundle` and unchanged `code.files[*].content`)
+* against the prior committed state before appending a `plugin:course/state` v2 record.
+* @param previous - previously committed course state, or `null` for the first record.
+* @param next - new post-transition course state.
+* @returns compact course state safe to re-hydrate in {@link createCourseProjection}.
+*/
+function compactCourseStateForRecord(previous, next) {
+	const compactFiles = {};
+	for (const [path, file] of Object.entries(next.code.files)) {
+		const prevFile = previous?.code.files[path];
+		compactFiles[path] = prevFile !== void 0 && prevFile.revision === file.revision && prevFile.content === file.content ? {
+			...file,
+			content: null
+		} : file;
+	}
+	let compactSim = null;
+	if (next.sim !== null) {
+		const prevSim = previous?.sim ?? null;
+		compactSim = prevSim !== null && prevSim.simId === next.sim.simId && prevSim.mountRevision === next.sim.mountRevision && prevSim.htmlBundle === next.sim.htmlBundle ? {
+			...next.sim,
+			htmlBundle: null
+		} : next.sim;
+	}
+	return {
+		...next,
+		code: {
+			activeFilePath: next.code.activeFilePath,
+			files: compactFiles
+		},
+		sim: compactSim
+	};
+}
+function hydrateCompactCourseState(previous, compact) {
+	const files = {};
+	for (const [path, file] of Object.entries(compact.code.files)) {
+		if (file.content !== null) {
+			files[path] = {
+				...file,
+				content: file.content
+			};
+			continue;
+		}
+		const prevFile = previous?.code.files[path];
+		if (prevFile === void 0 || prevFile.revision !== file.revision) return null;
+		files[path] = {
+			...file,
+			content: prevFile.content
+		};
+	}
+	let sim = null;
+	if (compact.sim !== null) if (compact.sim.htmlBundle !== null) sim = {
+		...compact.sim,
+		htmlBundle: compact.sim.htmlBundle
+	};
+	else {
+		const prevSim = previous?.sim ?? null;
+		if (prevSim === null || prevSim.simId !== compact.sim.simId || prevSim.mountRevision !== compact.sim.mountRevision) return null;
+		sim = {
+			...compact.sim,
+			htmlBundle: prevSim.htmlBundle
+		};
+	}
+	return {
+		...compact,
+		code: {
+			activeFilePath: compact.code.activeFilePath,
+			files
+		},
+		sim
+	};
+}
 /**
 * Create the `course` Session projection definition registered on `ctx.sessionProjections`.
 * A forked child session clears live QA/checkpoint locks at its inherited cut so Q&A branches
@@ -290,9 +406,27 @@ function createCourseProjection() {
 			if (record?.type !== "plugin:course/state") return state;
 			const parsed = courseRecordSchema.safeParse(record.data);
 			if (!parsed.success) return state;
-			return parsed.data.state;
+			if (parsed.data.version === 1) return parsed.data.state;
+			return hydrateCompactCourseState(state, parsed.data.state) ?? state;
 		}
 	};
+}
+//#endregion
+//#region lib/types/assert-never.js
+/**
+* Local exhaustiveness guard for closed discriminated unions without pulling in
+* the full `@deepseek-ai/dsh-util-values` package into the client bundle.
+* @module @deepseek-ai/dsh-course/assert-never
+*/
+/**
+* Throw at runtime if an exhaustively narrowed discriminated union receives an unexpected value.
+* @param value - statically unreachable discriminant value.
+* @param label - optional union name included in the error message.
+* @returns never returns; always throws.
+*/
+function assertNever(value, label) {
+	if (label !== void 0 && label.length > 0) throw new Error(`Unexpected ${label}: ${String(value)}`);
+	throw new Error(`Unexpected value: ${String(value)}`);
 }
 //#endregion
 //#region lib/types/errors.js
@@ -347,13 +481,14 @@ const FORBIDDEN_SPOKEN_PATTERNS$1 = [
 		label: "HTML/XML tag"
 	}
 ];
+const UTF8_ENCODER = new TextEncoder();
 /**
 * Compute exact UTF-8 byte length of a string.
 * @param value - text to measure.
 * @returns UTF-8 byte count.
 */
 function utf8ByteLength(value) {
-	return Buffer.byteLength(value, "utf8");
+	return UTF8_ENCODER.encode(value).byteLength;
 }
 /**
 * Validate a non-empty trimmed string within an optional UTF-8 byte ceiling.
@@ -391,10 +526,13 @@ const SIM_BUNDLE_ADVISORY_MAX_BYTES = 4096;
 const CONSECUTIVE_VISUAL_ADVISORY_THRESHOLD = 2;
 const CJK_CHARACTER_PATTERN = /[\u4e00-\u9fff]/;
 const BARE_VARIABLE_OR_GREEK_PATTERN = /(?<!\w)([a-z]|omega|alpha|beta|gamma|delta|theta|lambda|sigma|phi|psi|pi|tau|rho|mu|nu|epsilon|eta|zeta)(?!\w)/gi;
+const CJK_LABEL_PREFIX_PATTERN = /(?:选项|选择|方案|条件|问题|模型|工具|阶段|步骤|部分|版本|类型|模式|级别|编号|第|图|表|类)\s*$/;
+const CJK_NOUN_SUFFIX_PATTERN = /^\s*(?:语言|站|端|盘|区|项|类|级|型|组|版|段|套|卷|题)/;
 /**
 * Collect non-blocking quality advisories for an already-valid `speak_beat.spoken_script`.
 * Flags overly long beats (> {@link SPOKEN_SCRIPT_ADVISORY_MAX_CHARS} chars) and bare ASCII
-* variable/Greek tokens embedded inside Chinese narration so the model self-corrects on later beats.
+* variable/Greek tokens embedded inside CJK narration (while ignoring ordinary CJK+letter
+* phrases such as "选项 A", "C 语言", "B 站", or "第 N 项") so the model self-corrects on later beats.
 * @param spokenScript - trimmed, hard-validated spoken script.
 * @returns zero or more actionable advisory strings (never throws).
 */
@@ -405,11 +543,18 @@ function collectSpokenScriptAdvisories(spokenScript) {
 		const seen = /* @__PURE__ */ new Set();
 		for (const match of spokenScript.matchAll(BARE_VARIABLE_OR_GREEK_PATTERN)) {
 			const token = match[1];
-			if (token !== void 0) seen.add(token);
+			if (token === void 0) continue;
+			if (token.length === 1 && token >= "A" && token <= "Z") {
+				const idx = match.index;
+				const before = spokenScript.slice(Math.max(0, idx - 4), idx);
+				const after = spokenScript.slice(idx + 1, idx + 4);
+				if (CJK_LABEL_PREFIX_PATTERN.test(before) || CJK_NOUN_SUFFIX_PATTERN.test(after)) continue;
+			}
+			seen.add(token);
 		}
 		if (seen.size > 0) {
 			const samples = [...seen].slice(0, 6).join(", ");
-			advisories.push(`spoken_script contains bare ASCII variable/Greek token(s) (${samples}); pronounce variables and Greek letters in Chinese (e.g. ω -> "欧米伽", k -> "劲度系数") for clear TTS.`);
+			advisories.push(`spoken_script contains bare ASCII variable/Greek token(s) (${samples}); pronounce variables and Greek letters naturally for clear TTS.`);
 		}
 	}
 	return advisories;
@@ -819,10 +964,14 @@ function transitionCourseState(state, event, config = DEFAULT_COURSE_CONFIG) {
 		}
 		case "STAGE_MUTATION": {
 			const applied = applyStageMutation(state, event, config);
+			const nextState = {
+				...applied.state,
+				unspokenVisualCount: (state.unspokenVisualCount ?? 0) + 1
+			};
 			return {
-				state: applied.state,
+				state: nextState,
 				previousPhase,
-				nextPhase: applied.state.phase,
+				nextPhase: nextState.phase,
 				eventType: event.type,
 				...applied.changedLines === void 0 ? {} : { changedLines: applied.changedLines },
 				...applied.bundleBytes === void 0 ? {} : { bundleBytes: applied.bundleBytes }
@@ -875,7 +1024,8 @@ function transitionCourseState(state, event, config = DEFAULT_COURSE_CONFIG) {
 				...state,
 				activePane,
 				beats: [...state.beats, nextBeat],
-				beatFrames: [...state.beatFrames, nextFrame]
+				beatFrames: [...state.beatFrames, nextFrame],
+				unspokenVisualCount: 0
 			};
 			return {
 				state: next,
@@ -918,7 +1068,8 @@ function transitionCourseState(state, event, config = DEFAULT_COURSE_CONFIG) {
 			const next = {
 				...state,
 				phase: "CHECKPOINT",
-				activeCheckpoint
+				activeCheckpoint,
+				unspokenVisualCount: 0
 			};
 			return {
 				state: next,
@@ -1188,10 +1339,10 @@ function renderCoursePhasePrompt(state, sessionOrigin) {
 				`[Course Phase: TEACHING${outline === null ? "" : ` (${outline.title}; beat ${state.beats.length}/${outline.beatsCount})`}]`,
 				"Follow these strict beat-pacing and narration rules:",
 				"- Strictly alternate 1 visual stage action (`math_append_step`, `code_apply_patch`, or `stage_mount_sim`) -> 1 `speak_beat` sharing the same `beat_id`. NEVER call 2+ consecutive `math_append_step` or visual tools silently before speaking one long narration.",
-				"- Emit 1 to 3 beats per turn; keep each `speak_beat.spoken_script` concise at 60-150 Chinese characters.",
+				"- Emit 1 to 3 beats per turn; keep each `speak_beat.spoken_script` concise (~60-150 CJK characters or ~35-70 English words).",
 				"- Insert `checkpoint_prompt` at key conceptual turns to check learner understanding.",
-				"- `speak_beat.spoken_script` MUST be pure natural spoken Chinese: NEVER include `$`, LaTeX commands (`\\frac`, `\\sqrt`), backticks, Markdown (`**`, `#`, code fences), HTML tags, or bare ASCII variable/Greek tokens (`omega`, `k`, `m`, `x`, `A`, `t`). Pronounce variables and Greek letters in Chinese (e.g. ω -> \"欧米伽\" or \"角频率\", k -> \"劲度系数\", m -> \"质量\", A -> \"振幅\").",
-				"- Any `stage_mount_sim.html_bundle` MUST be self-contained, compact (<= 4 KB / 4096 bytes), and implement `dsh-course-sim/v1` with `SIM_INIT_ACK`.",
+				"- `speak_beat.spoken_script` MUST be pure natural spoken language matching the learner's language: NEVER include `$`, LaTeX commands (`\\frac`, `\\sqrt`), backticks, Markdown (`**`, `#`, code fences), HTML tags, or bare ASCII variable/Greek tokens inside CJK text (`omega`, `k`, `m`, `x`, `t`). Pronounce variables and Greek letters naturally in the learner's language (e.g. ω -> \"欧米伽\"/\"角频率\" or \"omega\", k -> \"劲度系数\" or \"spring stiffness\", m -> \"质量\" or \"mass\").",
+				"- Any `stage_mount_sim.html_bundle` MUST be self-contained, compact (<= 4 KB / 4096 bytes), and use `window.DshSim` (or implement `dsh-course-sim/v1` with `SIM_INIT_ACK`).",
 				"- When the lesson is finished, call `course_complete` with a concise `summary`."
 			].join("\n");
 		}
@@ -1572,18 +1723,9 @@ async function forkCourseQaSession(ctx, mainSession, options) {
 //#region lib/types/tts-types.js
 /**
 * Shared pluggable TTS backend contracts, pure spoken-script validation,
-* duration estimation, and Edge-TTS configuration stub (zero Node/DOM deps).
+* and duration estimation (zero Node/DOM deps).
 * @module @deepseek-ai/dsh-course/tts-types
 */
-/** Default Edge-TTS configuration stub values. */
-const DEFAULT_EDGE_TTS_CONFIG = {
-	voice: "zh-CN-XiaoxiaoNeural",
-	rate: "+0%",
-	pitch: "+0Hz",
-	outputFormat: "pcm-24khz-16bit-mono",
-	timeoutMs: 1e4,
-	enabled: false
-};
 const DEFAULT_MAX_SPOKEN_CHARS = 600;
 const LATEX_COMMAND_NAMES = [
 	"frac",
@@ -1716,44 +1858,11 @@ function estimateSpokenDurationMs(text, speechRate = 1) {
 	const adjustedMs = Math.round(rawSeconds * 1e3 / rate);
 	return Math.max(800, Math.min(18e3, adjustedMs));
 }
-/**
-* Create the offline Edge-TTS backend stub (interface + validated config only;
-* performs zero network requests in Phase 3 Step 1).
-* @param config - optional partial Edge-TTS configuration overrides.
-* @returns pluggable {@link TtsBackend} stub together with its resolved config.
-*/
-function createEdgeTtsStubBackend(config = {}) {
-	const resolved = {
-		voice: config.voice ?? DEFAULT_EDGE_TTS_CONFIG.voice,
-		rate: config.rate ?? DEFAULT_EDGE_TTS_CONFIG.rate,
-		pitch: config.pitch ?? DEFAULT_EDGE_TTS_CONFIG.pitch,
-		outputFormat: config.outputFormat ?? DEFAULT_EDGE_TTS_CONFIG.outputFormat,
-		timeoutMs: config.timeoutMs ?? DEFAULT_EDGE_TTS_CONFIG.timeoutMs,
-		enabled: config.enabled ?? DEFAULT_EDGE_TTS_CONFIG.enabled
-	};
-	return {
-		kind: "edge-tts-stub",
-		config: resolved,
-		isAvailable() {
-			return false;
-		},
-		synthesize(request, signal) {
-			try {
-				signal.throwIfAborted();
-				const check = checkPureSpokenScript(request.text);
-				if (!check.ok) return Promise.reject(/* @__PURE__ */ new Error(`Edge-TTS stub rejected input: ${check.reason}`));
-				return Promise.reject(/* @__PURE__ */ new Error(`Edge-TTS backend is an offline stub (voice=${resolved.voice}, format=${resolved.outputFormat}); external network synthesis is not enabled`));
-			} catch (error) {
-				return Promise.reject(error instanceof Error ? error : new Error(String(error)));
-			}
-		}
-	};
-}
 //#endregion
 //#region lib/types/tts-host.js
 /**
 * Host-side TTS adapters backed by the repository's `@deepseek-ai/dsh-text-to-speech`
-* (`ctx.textToSpeech`) service, plus the offline Edge-TTS `SynthesisProvider` stub.
+* (`ctx.textToSpeech`) service.
 * @module @deepseek-ai/dsh-course/tts-host
 */
 /** Concatenate arbitrary PCM chunks into one contiguous `Uint8Array`. */
@@ -1933,62 +2042,6 @@ function createHostTextToSpeechBackend(ctx, maxSpokenChars = 600) {
 				durationMs: pcmS16LeDurationMs(pcmBytes.byteLength, sampleRate),
 				backend: "host-text-to-speech"
 			};
-		}
-	};
-}
-/** Provider id reserved for the future Edge-TTS `SynthesisProvider` registration. */
-const EDGE_TTS_PROVIDER_ID = brandString("edge-tts");
-/**
-* Create an offline `SynthesisProvider` stub for Edge-TTS that conforms to
-* `@deepseek-ai/dsh-text-to-speech`'s `SynthesisProvider` interface without
-* initiating any network connection.
-* @param config - optional partial Edge-TTS configuration.
-* @returns `SynthesisProvider` stub ready to register with `ctx.textToSpeech.register(...)`.
-*/
-function createEdgeTtsSynthesisProviderStub(config = {}) {
-	const resolved = {
-		voice: config.voice ?? DEFAULT_EDGE_TTS_CONFIG.voice,
-		rate: config.rate ?? DEFAULT_EDGE_TTS_CONFIG.rate,
-		pitch: config.pitch ?? DEFAULT_EDGE_TTS_CONFIG.pitch,
-		outputFormat: config.outputFormat ?? DEFAULT_EDGE_TTS_CONFIG.outputFormat,
-		timeoutMs: config.timeoutMs ?? DEFAULT_EDGE_TTS_CONFIG.timeoutMs,
-		enabled: config.enabled ?? DEFAULT_EDGE_TTS_CONFIG.enabled
-	};
-	return {
-		config: resolved,
-		info: {
-			id: EDGE_TTS_PROVIDER_ID,
-			name: "Edge TTS (offline stub)",
-			location: "cloud",
-			audio: {
-				encoding: "pcm-s16le",
-				sampleRate: 24e3
-			},
-			maxCharacters: 600,
-			voices: [resolved.voice]
-		},
-		availability: {
-			snapshot() {
-				return {
-					phase: "failed",
-					message: "Edge-TTS provider is an offline stub; external network synthesis is disabled"
-				};
-			},
-			subscribe() {
-				return () => {};
-			}
-		},
-		synthesize(_input, signal) {
-			return { [Symbol.asyncIterator]() {
-				return { next() {
-					try {
-						signal.throwIfAborted();
-						return Promise.reject(new SpeechSynthesisError("service-unavailable", `Edge-TTS provider stub (${resolved.voice}) has no network transport enabled`));
-					} catch (error) {
-						return Promise.reject(error instanceof Error ? error : new Error(String(error)));
-					}
-				} };
-			} };
 		}
 	};
 }
@@ -2210,11 +2263,23 @@ let CourseRemoteController = (() => {
 			return Promise.resolve().then(() => {
 				const session = this.requireSession(request.sessionId);
 				try {
-					return transitionSummary(this.requireCourse().startPlanning(session, {
+					const result = this.requireCourse().startPlanning(session, {
 						topic: request.topic,
 						...request.outlineGoal === void 0 ? {} : { outlineGoal: request.outlineGoal },
 						...request.targetLevel === void 0 ? {} : { targetLevel: request.targetLevel }
+					});
+					const agent = this.ctx.get("agents")?.get(session.id);
+					if (agent !== void 0 && agent.status === "idle") agent.followup(createUserMessage({
+						content: [{
+							type: "text",
+							text: `[Course requested] Prepare and teach an interactive course on: ${request.topic.trim()}`
+						}],
+						source: {
+							kind: "course",
+							reason: "course-start"
+						}
 					}));
+					return transitionSummary(result);
 				} catch (error) {
 					mapCourseFailure(error);
 				}
@@ -2384,12 +2449,13 @@ const SIM_HTML_REQUIRED_KEYWORDS = [SIM_PROTOCOL, "INIT_ACK"];
 * @returns validation status with missing keywords and fix instructions on failure.
 */
 function validateSimHtmlBundleProtocol(htmlBundle) {
+	if (htmlBundle.includes("DshSim")) return { ok: true };
 	const missing = SIM_HTML_REQUIRED_KEYWORDS.filter((keyword) => !htmlBundle.includes(keyword));
 	if (missing.length === 0) return { ok: true };
 	return {
 		ok: false,
 		missing,
-		message: `stage_mount_sim rejected html_bundle: missing required ${SIM_PROTOCOL} handshake keyword(s): ${missing.map((token) => `"${token}"`).join(", ")}. Ensure the simulation bundle implements the dsh-course-sim/v1 handshake (listening for HOST_INIT, binding ev.ports[0], and sending { protocol: "dsh-course-sim/v1", simId, nonce, seq, type: "SIM_INIT_ACK", appliedParams }) and retry stage_mount_sim with a compliant html_bundle.`
+		message: `stage_mount_sim rejected html_bundle: missing required ${SIM_PROTOCOL} handshake keyword(s): ${missing.map((token) => `"${token}"`).join(", ")}. Ensure the simulation bundle uses window.DshSim or implements the dsh-course-sim/v1 handshake (listening for HOST_INIT, binding ev.ports[0], and sending { protocol: "dsh-course-sim/v1", simId, nonce, seq, type: "SIM_INIT_ACK", appliedParams }) and retry stage_mount_sim with a compliant html_bundle.`
 	};
 }
 [
@@ -2502,14 +2568,8 @@ function formatAdvisorySuffix(advisories) {
 * @returns disposer that unregisters all course tools.
 */
 function registerCourseTools(ctx, service) {
-	const unspokenVisualCounts = /* @__PURE__ */ new WeakMap();
-	function recordVisualAndCollectAdvisories(session, extra = []) {
-		const nextCount = (unspokenVisualCounts.get(session) ?? 0) + 1;
-		unspokenVisualCounts.set(session, nextCount);
-		return [...collectConsecutiveVisualAdvisories(nextCount), ...extra];
-	}
-	function resetUnspokenVisualCount(session) {
-		unspokenVisualCounts.set(session, 0);
+	function visualAdvisoriesAfterMutation(state, extra = []) {
+		return [...collectConsecutiveVisualAdvisories(state.unspokenVisualCount ?? 0), ...extra];
 	}
 	const courseStartPlanning = defineTool({
 		name: "course_start_planning",
@@ -2575,7 +2635,6 @@ function registerCourseTools(ctx, service) {
 				...args.target_level === void 0 ? {} : { targetLevel: args.target_level },
 				...args.planned_beats_count === void 0 ? {} : { plannedBeatsCount: args.planned_beats_count }
 			});
-			resetUnspokenVisualCount(session);
 			const plannedBeats = result.state.planningBeatsCount;
 			return Promise.resolve({
 				ok: true,
@@ -2697,14 +2756,12 @@ function registerCourseTools(ctx, service) {
 				};
 			});
 			const courseId = args.course_id !== void 0 && args.course_id.trim().length > 0 ? args.course_id : `course-${randomUUID().slice(0, 8)}`;
-			const result = service.commitOutline(session, {
+			const outline = service.commitOutline(session, {
 				courseId,
 				title: args.title,
 				beatsCount: args.beats_count,
 				...verifiedArtifacts === void 0 ? {} : { verifiedArtifacts }
-			});
-			resetUnspokenVisualCount(session);
-			const outline = result.state.outline;
+			}).state.outline;
 			return Promise.resolve({
 				ok: true,
 				state: "TEACHING",
@@ -2765,7 +2822,6 @@ function registerCourseTools(ctx, service) {
 			assertAllowedPhase("course_complete", service, session, "TEACHING");
 			const summary = requireNonEmptyString(args.summary, "summary");
 			const result = service.completeCourse(session, summary);
-			resetUnspokenVisualCount(session);
 			return Promise.resolve({
 				ok: true,
 				state: "IDLE",
@@ -2867,7 +2923,7 @@ function registerCourseTools(ctx, service) {
 		execute(args, exec) {
 			const session = requireSession("math_append_step", exec);
 			assertAllowedPhase("math_append_step", service, session, "TEACHING");
-			const steps = service.applyMathStep(session, {
+			const result = service.applyMathStep(session, {
 				beatId: args.beat_id,
 				stepId: args.step_id,
 				latex: args.latex,
@@ -2876,8 +2932,9 @@ function registerCourseTools(ctx, service) {
 				...args.highlight === void 0 ? {} : { highlight: args.highlight },
 				...args.derived_from === void 0 ? {} : { derivedFrom: args.derived_from },
 				...args.clear_board === void 0 ? {} : { clearBoard: args.clear_board }
-			}).state.math.steps;
-			const advisories = recordVisualAndCollectAdvisories(session);
+			});
+			const steps = result.state.math.steps;
+			const advisories = visualAdvisoriesAfterMutation(result.state);
 			return Promise.resolve({
 				ok: true,
 				step_id: args.step_id.trim(),
@@ -3063,7 +3120,7 @@ function registerCourseTools(ctx, service) {
 			const normalizedPath = args.file_path.trim();
 			const file = result.state.code.files[normalizedPath];
 			const lineCount = file === void 0 || file.content.length === 0 ? 0 : file.content.split("\n").length;
-			const advisories = recordVisualAndCollectAdvisories(session);
+			const advisories = visualAdvisoriesAfterMutation(result.state);
 			return Promise.resolve({
 				ok: true,
 				file_path: normalizedPath,
@@ -3297,7 +3354,7 @@ function registerCourseTools(ctx, service) {
 					default_value: control.default_value
 				};
 			});
-			const bundleBytes = service.mountSim(session, {
+			const result = service.mountSim(session, {
 				beatId: args.beat_id,
 				simId: args.sim_id,
 				title: args.title,
@@ -3306,8 +3363,9 @@ function registerCourseTools(ctx, service) {
 				controls,
 				...args.auto_play === void 0 ? {} : { autoPlay: args.auto_play },
 				...args.aspect_ratio === void 0 ? {} : { aspectRatio: args.aspect_ratio }
-			}).bundleBytes ?? Buffer.byteLength(args.html_bundle, "utf8");
-			const advisories = recordVisualAndCollectAdvisories(session, collectSimBundleAdvisories(bundleBytes));
+			});
+			const bundleBytes = result.bundleBytes ?? Buffer.byteLength(args.html_bundle, "utf8");
+			const advisories = visualAdvisoriesAfterMutation(result.state, collectSimBundleAdvisories(bundleBytes));
 			return Promise.resolve({
 				ok: true,
 				sim_id: args.sim_id.trim(),
@@ -3440,7 +3498,6 @@ function registerCourseTools(ctx, service) {
 				...args.prefetch_hint === void 0 ? {} : { prefetchHint: args.prefetch_hint }
 			});
 			const committed = result.state.beats.at(-1);
-			resetUnspokenVisualCount(session);
 			const spokenText = committed?.spokenScript ?? args.spoken_script.trim();
 			const advisories = collectSpokenScriptAdvisories(spokenText);
 			return Promise.resolve({
@@ -3587,7 +3644,6 @@ function registerCourseTools(ctx, service) {
 				...anchor === void 0 ? {} : { anchor },
 				...args.allow_skip === void 0 ? {} : { allowSkip: args.allow_skip }
 			});
-			resetUnspokenVisualCount(session);
 			exec.concludeTurn();
 			return Promise.resolve({
 				ok: true,
@@ -3639,6 +3695,7 @@ var CourseService = class extends Service {
 	});
 	projectionHandle;
 	sessionLocks = /* @__PURE__ */ new WeakMap();
+	qaInterruptedSessions = /* @__PURE__ */ new WeakSet();
 	config;
 	/** Host TTS backend backed by optional `ctx.textToSpeech`. */
 	ttsBackend;
@@ -3685,11 +3742,12 @@ var CourseService = class extends Service {
 	* @returns transition result with previous/next phases and committed state.
 	*/
 	dispatch(session, event) {
-		const result = transitionCourseState(this.getState(session), event, this.config);
+		const projected = this.projectionHandle?.stateOf(session) ?? null;
+		const result = transitionCourseState(projected ?? createInitialCourseState(), event, this.config);
 		appendPluginRecord(session, COURSE_STATE_RECORD, {
-			version: 1,
+			version: 2,
 			eventType: event.type,
-			state: result.state
+			state: compactCourseStateForRecord(projected, result.state)
 		});
 		return result;
 	}
@@ -3871,31 +3929,52 @@ var CourseService = class extends Service {
 			if (!canTransition(current.phase, "RAISE_HAND")) throw new CourseError(`illegal course state transition: phase "${current.phase}" does not accept event "RAISE_HAND"`, "COURSE_INVALID_TRANSITION");
 			const serialized = serializeHostQaContext(current, input.anchor, input.question, input.simParamsSnapshot);
 			const shouldFork = input.forkSession === true || input.qaSessionId === void 0;
+			let forkedHandle;
 			let resolvedQaSessionId;
-			if (shouldFork) resolvedQaSessionId = (await forkCourseQaSession(this.ctx, session, {
-				...input.qaSessionId === void 0 ? {} : { qaSessionId: input.qaSessionId },
-				state: current,
-				anchor: input.anchor,
-				question: input.question ?? serialized.defaultQuestion,
-				...input.simParamsSnapshot === void 0 ? {} : { simParamsSnapshot: input.simParamsSnapshot },
-				...input.signal === void 0 ? {} : { signal: input.signal }
-			})).qaSessionId;
-			else resolvedQaSessionId = input.qaSessionId;
-			const agent = this.ctx.get("agents")?.get(session.id);
-			if (agent !== void 0 && agent.status === "running") agent.cancel({
-				kind: "hook",
-				reason: "course-paused-qa"
-			}, { keepInbox: true });
-			return this.dispatch(session, {
-				type: "RAISE_HAND",
-				qaSessionId: resolvedQaSessionId,
-				anchor: input.anchor,
-				question: input.question ?? serialized.defaultQuestion,
-				serializedContext: serialized.promptBlock,
-				answerStatus: "streaming",
-				...input.simParamsSnapshot === void 0 ? {} : { simParamsSnapshot: input.simParamsSnapshot },
-				audioOffsetMs: input.audioOffsetMs
-			});
+			if (shouldFork) {
+				const forked = await forkCourseQaSession(this.ctx, session, {
+					...input.qaSessionId === void 0 ? {} : { qaSessionId: input.qaSessionId },
+					state: current,
+					anchor: input.anchor,
+					question: input.question ?? serialized.defaultQuestion,
+					...input.simParamsSnapshot === void 0 ? {} : { simParamsSnapshot: input.simParamsSnapshot },
+					...input.signal === void 0 ? {} : { signal: input.signal }
+				});
+				forkedHandle = forked.handle;
+				resolvedQaSessionId = forked.qaSessionId;
+			} else resolvedQaSessionId = input.qaSessionId;
+			try {
+				if (input.signal?.aborted) {
+					if (input.signal.reason instanceof Error) throw input.signal.reason;
+					throw new Error("raiseHand aborted");
+				}
+				const result = this.dispatch(session, {
+					type: "RAISE_HAND",
+					qaSessionId: resolvedQaSessionId,
+					anchor: input.anchor,
+					question: input.question ?? serialized.defaultQuestion,
+					serializedContext: serialized.promptBlock,
+					answerStatus: "streaming",
+					...input.simParamsSnapshot === void 0 ? {} : { simParamsSnapshot: input.simParamsSnapshot },
+					audioOffsetMs: input.audioOffsetMs
+				});
+				const agent = this.ctx.get("agents")?.get(session.id);
+				if (agent !== void 0 && agent.status === "running") {
+					agent.cancel({
+						kind: "hook",
+						reason: "course-paused-qa"
+					}, { keepInbox: true });
+					this.qaInterruptedSessions.add(session);
+				}
+				return result;
+			} catch (error) {
+				if (forkedHandle !== void 0) try {
+					await forkedHandle.dispose();
+				} catch (disposeError) {
+					this.ctx.logger.warn(`course: failed to dispose orphaned Q&A handle "${resolvedQaSessionId}": ${String(disposeError)}`);
+				}
+				throw error;
+			}
 		});
 	}
 	/**
@@ -3927,18 +4006,34 @@ var CourseService = class extends Service {
 				qaSessionId: input.qaSessionId,
 				...input.summaryNote === void 0 ? {} : { summaryNote: input.summaryNote }
 			});
+			const wasInterrupted = this.qaInterruptedSessions.delete(session);
 			const note = input.summaryNote?.trim();
 			const agent = this.ctx.get("agents")?.get(session.id);
-			if (agent !== void 0 && note !== void 0 && note.length > 0) agent.inject(createUserMessage({
-				content: [{
-					type: "text",
-					text: `[Course QA resolved] ${note}`
-				}],
-				source: {
-					kind: "course",
-					reason: "qa-resume"
-				}
-			}));
+			if (agent !== void 0 && result.nextPhase === "TEACHING") {
+				if (wasInterrupted) {
+					let text = "[Course QA resolved] Learner returned to class. Continue teaching from the paused beat.";
+					if (note !== void 0 && note.length > 0) text = `[Course QA resolved] ${note} Continue teaching from the paused beat.`;
+					agent.followup(createUserMessage({
+						content: [{
+							type: "text",
+							text
+						}],
+						source: {
+							kind: "course",
+							reason: "qa-resume"
+						}
+					}));
+				} else if (note !== void 0 && note.length > 0) agent.inject(createUserMessage({
+					content: [{
+						type: "text",
+						text: `[Course QA resolved] ${note}`
+					}],
+					source: {
+						kind: "course",
+						reason: "qa-resume"
+					}
+				}));
+			}
 			return result;
 		});
 	}
@@ -3949,10 +4044,12 @@ var CourseService = class extends Service {
 	* @returns committed transition result.
 	*/
 	completeCourse(session, summary) {
-		return this.dispatch(session, {
+		const result = this.dispatch(session, {
 			type: "COMPLETE_COURSE",
 			...summary === void 0 ? {} : { summary }
 		});
+		this.qaInterruptedSessions.delete(session);
+		return result;
 	}
 	/**
 	* Abort the active course from `PLANNING`, `TEACHING`, `CHECKPOINT`, or `PAUSED_QA` back to `IDLE`.
@@ -3961,10 +4058,12 @@ var CourseService = class extends Service {
 	* @returns committed transition result.
 	*/
 	abortCourse(session, reason) {
-		return this.dispatch(session, {
+		const result = this.dispatch(session, {
 			type: "ABORT_COURSE",
 			reason
 		});
+		this.qaInterruptedSessions.delete(session);
+		return result;
 	}
 	/**
 	* Synthesize one pure spoken beat through Host `ctx.textToSpeech`.
@@ -3991,4 +4090,4 @@ var CourseService = class extends Service {
 	}
 };
 //#endregion
-export { CONSECUTIVE_VISUAL_ADVISORY_THRESHOLD, COURSE_LIFECYCLE_TOOL_NAMES, COURSE_PROMPT_SECTION_NAME, COURSE_QA_TUTOR_SECTION_NAME, COURSE_SKILL_NAME, COURSE_STATE_RECORD, COURSE_TEACHING_TOOL_NAMES, COURSE_TOOL_NAMES, COURSE_TRANSITIONS, CourseError, CourseRemoteController, CourseService, CourseService as default, DEFAULT_COURSE_CONFIG, DEFAULT_EDGE_TTS_CONFIG, EDGE_TTS_PROVIDER_ID, PCM_FRAME_MS, PCM_SAMPLE_BYTES, SIM_BUNDLE_ADVISORY_MAX_BYTES, SIM_HTML_REQUIRED_KEYWORDS, SPOKEN_SCRIPT_ADVISORY_MAX_CHARS, applyCodeHunks, buildCourseQaForkSeed, buildCourseQaTutorPrompt, buildMockQaAnswerChunks, canTransition, checkPureSpokenScript, clampSpeechRate, collectConsecutiveVisualAdvisories, collectSimBundleAdvisories, collectSpokenScriptAdvisories, courseRecordSchema, courseStateSchema, createCourseProjection, createEdgeTtsStubBackend, createEdgeTtsSynthesisProviderStub, createHostTextToSpeechBackend, createInitialCourseState, estimateSpokenDurationMs, followHostTtsStatus, forkCourseQaSession, loadCourseSkillMarkdown, parseCourseSkillMarkdown, pcmFrameByteLength, pcmFrames, pcmS16LeDurationMs, registerCoursePrompts, registerCourseQaTutorPrompt, registerCourseSkill, registerCourseTools, renderCoursePhasePrompt, requireNonEmptyString, resolveCourseSkillPath, selectCourseForkBoundary, serializeHostQaContext, serializeQaAnchorContext, splitCodeLines, streamHostBeatPcmFrames, transitionCourseState, ttsStatusOfSnapshot, utf8ByteLength, validateSimControls, validateSimHtmlBundleProtocol, validateSpokenScript };
+export { CONSECUTIVE_VISUAL_ADVISORY_THRESHOLD, COURSE_LIFECYCLE_TOOL_NAMES, COURSE_PROMPT_SECTION_NAME, COURSE_QA_TUTOR_SECTION_NAME, COURSE_SKILL_NAME, COURSE_STATE_RECORD, COURSE_TEACHING_TOOL_NAMES, COURSE_TOOL_NAMES, COURSE_TRANSITIONS, CourseError, CourseRemoteController, CourseService, CourseService as default, DEFAULT_COURSE_CONFIG, PCM_FRAME_MS, PCM_SAMPLE_BYTES, SIM_BUNDLE_ADVISORY_MAX_BYTES, SIM_HTML_REQUIRED_KEYWORDS, SPOKEN_SCRIPT_ADVISORY_MAX_CHARS, applyCodeHunks, buildCourseQaForkSeed, buildCourseQaTutorPrompt, buildMockQaAnswerChunks, canTransition, checkPureSpokenScript, clampSpeechRate, collectConsecutiveVisualAdvisories, collectSimBundleAdvisories, collectSpokenScriptAdvisories, courseRecordSchema, courseStateSchema, createCourseProjection, createHostTextToSpeechBackend, createInitialCourseState, estimateSpokenDurationMs, followHostTtsStatus, forkCourseQaSession, loadCourseSkillMarkdown, parseCourseSkillMarkdown, pcmFrameByteLength, pcmFrames, pcmS16LeDurationMs, registerCoursePrompts, registerCourseQaTutorPrompt, registerCourseSkill, registerCourseTools, renderCoursePhasePrompt, requireNonEmptyString, resolveCourseSkillPath, selectCourseForkBoundary, serializeHostQaContext, serializeQaAnchorContext, splitCodeLines, streamHostBeatPcmFrames, transitionCourseState, ttsStatusOfSnapshot, utf8ByteLength, validateSimControls, validateSimHtmlBundleProtocol, validateSpokenScript };

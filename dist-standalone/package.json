@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-course",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Experimental interactive math and programming course bundle with isolated speech synthesis",
   "license": "MIT",
   "icon": "./icon.svg",
@@ -47,6 +47,7 @@
     "skills",
     "lib/index.js",
     "lib/client.js",
+    "lib/client.CodeMirrorEditor.js",
     "lib/typert.host.js",
     "lib/typert.host.d.ts",
     "lib/typert.remote-client.js",
@@ -63,7 +64,6 @@
         "@deepseek-ai/dsh-api-remotes",
         "@deepseek-ai/dsh-api-session-controller",
         "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-resources",
         "@deepseek-ai/dsh-client-ui-commands",
         "@deepseek-ai/dsh-client-ui-conversation",
         "@deepseek-ai/dsh-client-ui-primitives",
@@ -87,7 +87,6 @@
     "@deepseek-ai/dsh-text-to-speech-deepseek": "^0.3.0-alpha.1",
     "@deepseek-ai/dsh-tools": "^0.3.0-alpha.1",
     "@deepseek-ai/dsh-typert-protocol": "^0.3.0-alpha.1",
-    "@deepseek-ai/dsh-util-values": "^0.3.0-alpha.1",
     "@deepseek-ai/schemastery": "~3.20.0-alpha.4",
     "zod": "^4.6.6"
   }

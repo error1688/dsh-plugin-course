@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode, SyntheticEvent } from 'react'
+import type { ReactNode } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {
   InjectFace,
@@ -19,7 +19,6 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
-  CheckpointKind,
   CoursePane,
   CoursePhase,
   CourseRemoteQaAnchor,
@@ -52,7 +51,6 @@ import { buildMockQaAnswerChunks } from '../../qa-context.ts'
 import type { SerializedQaContext } from '../../qa-context.ts'
 import {
   createBrowserAudioPlayer,
-  createHostRpcTtsBackend,
   createHostStreamTtsBackend,
   type TtsPlaybackEngine,
 } from '../audio/tts-backends.ts'
@@ -88,6 +86,7 @@ import { MathBoard } from './MathBoard.tsx'
 import { CodeStage } from './CodeStage.tsx'
 import { SimStage } from './SimStage.tsx'
 import { QaOverlay } from './QaOverlay.tsx'
+import { CourseCheckpointCard, CourseQuickStartCard } from './CoursePanels.tsx'
 import css from './CourseStage.module.css'
 
 /** Standalone props for {@link CourseStageView}. */
@@ -119,6 +118,10 @@ export interface CourseStageViewProps extends PropsLocale<typeof NS> {
    * observed on mount (prevents spurious audio replay on page refresh). Defaults to `true`.
    */
   readonly skipHistoricalOnAttach?: boolean | undefined
+  /** Optional external hook invoked when the learner submits a topic from the idle quick-start card. */
+  readonly onStartCourse?: ((topic: string) => void | Promise<void>) | undefined
+  /** Optional external hook invoked when the learner clicks End course in Live mode. */
+  readonly onAbortCourse?: (() => void | Promise<void>) | undefined
   /** Optional external hook invoked whenever the learner clicks a math step, code line, or sim question button. */
   readonly onRaiseHand?: ((
     anchor: QaAnchor,
@@ -126,7 +129,7 @@ export interface CourseStageViewProps extends PropsLocale<typeof NS> {
       readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>
       readonly audioOffsetMs: number
     },
-  ) => void | Promise<void>) | undefined
+  ) => void | boolean | Promise<void | boolean>) | undefined
   /** Optional external hook invoked when the learner clicks Back to class in Live mode. */
   readonly onResumeFromQa?: ((qaSessionId: string, summaryNote?: string) => void | Promise<void>) | undefined
   /** Optional external hook invoked when the learner submits an answer on an active checkpoint. */
@@ -171,20 +174,11 @@ function phaseLocaleKey(phase: CoursePhase): CourseLocaleKey {
   }
 }
 
-function checkpointKindLocaleKey(kind: CheckpointKind): CourseLocaleKey {
-  switch (kind) {
-    case 'single_choice': return 'stage.checkpointKindSingleChoice'
-    case 'short_answer': return 'stage.checkpointKindShortAnswer'
-    case 'predict_sim': return 'stage.checkpointKindPredictSim'
-  }
-}
-
 function audioBackendLocaleKey(kind: TtsBackendKind | null): CourseLocaleKey | null {
   switch (kind) {
     case 'host-text-to-speech': return 'stage.audioBackendHost'
     case 'browser-speech-synthesis': return 'stage.audioBackendSpeech'
     case 'silent-timer': return 'stage.audioBackendSilent'
-    case 'edge-tts-stub': return 'stage.audioDegraded'
     case null: return null
   }
 }
@@ -238,6 +232,8 @@ export function CourseStageView({
   hostTtsStatus,
   onSignInForTts,
   skipHistoricalOnAttach = true,
+  onStartCourse,
+  onAbortCourse,
   onRaiseHand,
   onResumeFromQa,
   onSubmitCheckpoint,
@@ -251,10 +247,6 @@ export function CourseStageView({
   const [liveUi, setLiveUi] = useState(() => createLiveStageUiState(initialSourcePreference))
   const [uncontrolledVoiceEnabled, setUncontrolledVoiceEnabled] = useState(initialVoiceEnabled)
   const [liveSimReadouts, setLiveSimReadouts] = useState<Readonly<Record<string, number | string>>>({})
-  const [selectedCheckpointOption, setSelectedCheckpointOption] = useState<string | null>(null)
-  const [checkpointDraft, setCheckpointDraft] = useState('')
-  const [checkpointSubmitting, setCheckpointSubmitting] = useState(false)
-  const checkpointOpenedAtRef = useRef<number>(Date.now())
 
   const resolvedAudioOutput = useMemo(
     () => audioOutput ?? getSharedCourseAudioOutput(),
@@ -302,6 +294,7 @@ export function CourseStageView({
   }, [resolvedAudioOutput, voiceEnabled, controlledVoiceEnabled, onVoiceEnabledChange])
 
   const prevProjectionRef = useRef<CourseState | null | undefined>(null)
+  const raiseHandSeqRef = useRef(0)
 
   const ttsQueueRef = useRef<TtsQueue | null>(null)
   const liveTtsQueueRef = useRef<TtsQueue | null>(null)
@@ -343,7 +336,7 @@ export function CourseStageView({
 
   useEffect(() => {
     const queue = new TtsQueue({
-      primaryBackend: ttsBackend ?? createHostRpcTtsBackend(),
+      primaryBackend: ttsBackend,
       player: resolvedPlayer,
       voiceEnabled: initialVoiceRef.current,
       callbacks: {
@@ -375,7 +368,7 @@ export function CourseStageView({
   useEffect(() => {
     let controller: LiveBeatBufferController | null = null
     const liveQueue = new TtsQueue({
-      primaryBackend: ttsBackend ?? createHostRpcTtsBackend(),
+      primaryBackend: ttsBackend,
       player: resolvedPlayer,
       voiceEnabled: initialVoiceRef.current,
       callbacks: {
@@ -430,7 +423,7 @@ export function CourseStageView({
         pauseAfterMs: 300,
       })),
     )
-  }, [script, ttsBackend])
+  }, [script, ttsBackend, resolvedPlayer])
 
   const backendActive = hasActiveCourseProjection(projection)
   const effectiveSource = resolveEffectiveStageSource(projection, liveUi.sourcePreference)
@@ -466,14 +459,6 @@ export function CourseStageView({
   useEffect(() => {
     prevProjectionRef.current = effectiveLiveProjection
   }, [effectiveLiveProjection])
-
-  const activeCheckpointId = projectedView?.activeCheckpoint?.checkpointId ?? null
-  useEffect(() => {
-    setSelectedCheckpointOption(null)
-    setCheckpointDraft('')
-    setCheckpointSubmitting(false)
-    checkpointOpenedAtRef.current = Date.now()
-  }, [activeCheckpointId])
 
   // Clear ephemeral pane/step overrides when buffered live stage advances to a new pane or math step.
   useEffect(() => {
@@ -563,10 +548,28 @@ export function CourseStageView({
         })
       }
       const simSnapshot = isLive && projectedView !== null ? projectedView.simParams : undefined
-      void onRaiseHand?.(anchor, {
-        ...(simSnapshot !== undefined && Object.keys(simSnapshot).length > 0 ? { simParamsSnapshot: simSnapshot } : {}),
-        audioOffsetMs: 0,
-      })
+      if (onRaiseHand !== undefined) {
+        const detail = {
+          ...(simSnapshot !== undefined && Object.keys(simSnapshot).length > 0 ? { simParamsSnapshot: simSnapshot } : {}),
+          audioOffsetMs: 0,
+        }
+        const seq = raiseHandSeqRef.current + 1
+        raiseHandSeqRef.current = seq
+        void Promise.resolve(onRaiseHand(anchor, detail)).then(
+          (accepted) => {
+            if (isLive && accepted === false && raiseHandSeqRef.current === seq) {
+              setLiveUi(prev => ({ ...prev, raisedQuestion: null }))
+              liveBufferRef.current?.resumeFromQa()
+            }
+          },
+          () => {
+            if (isLive && raiseHandSeqRef.current === seq) {
+              setLiveUi(prev => ({ ...prev, raisedQuestion: null }))
+              liveBufferRef.current?.resumeFromQa()
+            }
+          },
+        )
+      }
     },
     [isLive, projectedView, startMockQaStream, onRaiseHand],
   )
@@ -698,7 +701,9 @@ export function CourseStageView({
 
   const handleDismissQa = useCallback(() => {
     if (isLive) {
+      raiseHandSeqRef.current += 1
       setLiveUi(prev => ({ ...prev, raisedQuestion: null }))
+      liveBufferRef.current?.resumeFromQa()
     } else {
       setPlayer(prev => clearStageQuestion(prev))
     }
@@ -748,47 +753,6 @@ export function CourseStageView({
   }, [simParams, liveSimReadouts])
 
   const activeCheckpoint = isLive ? (projectedView?.activeCheckpoint ?? null) : null
-  const checkpointCanSubmit = activeCheckpoint !== null && onSubmitCheckpoint !== undefined && !checkpointSubmitting && (
-    activeCheckpoint.kind === 'single_choice'
-      ? selectedCheckpointOption !== null
-      : checkpointDraft.trim().length > 0
-  )
-
-  const handleCheckpointSubmit = useCallback(
-    async (event: SyntheticEvent<HTMLFormElement>) => {
-      event.preventDefault()
-      if (activeCheckpoint === null || onSubmitCheckpoint === undefined || checkpointSubmitting) return
-      const rawAnswer = activeCheckpoint.kind === 'single_choice'
-        ? (selectedCheckpointOption ?? '')
-        : checkpointDraft.trim()
-      if (rawAnswer.length === 0) return
-      const elapsedMs = Math.max(0, Date.now() - checkpointOpenedAtRef.current)
-      setCheckpointSubmitting(true)
-      try {
-        await onSubmitCheckpoint(activeCheckpoint.checkpointId, rawAnswer, elapsedMs)
-      } finally {
-        setCheckpointSubmitting(false)
-      }
-    },
-    [activeCheckpoint, onSubmitCheckpoint, checkpointSubmitting, selectedCheckpointOption, checkpointDraft],
-  )
-
-  const handleCheckpointSkip = useCallback(async () => {
-    if (activeCheckpoint === null || !activeCheckpoint.allowSkip || onSkipCheckpoint === undefined || checkpointSubmitting) {
-      return
-    }
-    setCheckpointSubmitting(true)
-    try {
-      await onSkipCheckpoint(activeCheckpoint.checkpointId)
-    } finally {
-      setCheckpointSubmitting(false)
-    }
-  }, [activeCheckpoint, onSkipCheckpoint, checkpointSubmitting])
-
-  const handleAttachSimSnapshot = useCallback(() => {
-    if (simSnapshotSummary.length === 0) return
-    setCheckpointDraft(prev => (prev.trim().length > 0 ? `${prev.trim()} (${simSnapshotSummary})` : simSnapshotSummary))
-  }, [simSnapshotSummary])
 
   const captionTitle = isLive && projectedView !== null
     ? (projectedView.latestBeat?.prefetchHint ?? projectedView.latestBeat?.beatId ?? '')
@@ -817,6 +781,10 @@ export function CourseStageView({
     liveBufferRef.current?.replayCurrentBeat()
   }, [resolvedAudioOutput])
 
+  const showMath = activeLayoutMode === 'split' || activePane === 'math'
+  const showCode = activeLayoutMode === 'split' || activePane === 'code'
+  const showSim = activeLayoutMode === 'split' || activePane === 'sim'
+
   return (
     <div
       className={css.root}
@@ -834,6 +802,16 @@ export function CourseStageView({
               <>
                 <span className={css.liveBadge}>{t('stage.liveBadge')}</span>
                 <span className={css.phaseBadge}>{t(phaseLocaleKey(projectedView.phase))}</span>
+                {projectedView.phase !== 'IDLE' && onAbortCourse !== undefined && (
+                  <button
+                    type="button"
+                    className={css.btn}
+                    data-testid="course-abort-button"
+                    onClick={() => { void onAbortCourse() }}
+                  >
+                    {t('stage.abortCourse')}
+                  </button>
+                )}
                 <button
                   type="button"
                   className={css.btn}
@@ -1066,6 +1044,10 @@ export function CourseStageView({
         )}
       </header>
 
+      {!isLive && !backendActive && onStartCourse !== undefined && (
+        <CourseQuickStartCard onStartCourse={onStartCourse} t={t} />
+      )}
+
       {isLive && projectedView !== null && projectedView.phase === 'PLANNING' && (
         <div className={css.infoBanner} role="status">
           {t('stage.planningNotice', { topic: projectedView.title })}
@@ -1124,104 +1106,13 @@ export function CourseStageView({
       )}
 
       {activeCheckpoint !== null && (
-        <section
-          className={css.checkpointCard}
-          aria-label={t('stage.phaseCheckpoint')}
-          data-testid="course-checkpoint-card"
-          data-checkpoint-kind={activeCheckpoint.kind}
-        >
-          <div className={css.checkpointHeader}>
-            <span>
-              {t('stage.checkpointTitle', {
-                kind: t(checkpointKindLocaleKey(activeCheckpoint.kind)),
-              })}
-            </span>
-            <span>
-              {activeCheckpoint.allowSkip
-                ? t('stage.checkpointAllowSkip')
-                : t('stage.checkpointNoSkip')}
-            </span>
-          </div>
-          <p className={css.checkpointQuestion}>{activeCheckpoint.question}</p>
-          <form onSubmit={(event) => { void handleCheckpointSubmit(event) }}>
-            {activeCheckpoint.kind === 'single_choice' && activeCheckpoint.options !== undefined && activeCheckpoint.options.length > 0 && (
-              <div className={css.checkpointOptions} role="radiogroup" aria-label={t('stage.checkpointAnswerLabel')}>
-                {activeCheckpoint.options.map((option) => {
-                  const selected = selectedCheckpointOption === option.id
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      disabled={checkpointSubmitting || onSubmitCheckpoint === undefined}
-                      className={selected ? `${css.checkpointOption} ${css.checkpointOptionSelected}` : css.checkpointOption}
-                      onClick={() => { setSelectedCheckpointOption(option.id) }}
-                    >
-                      <span className={css.checkpointOptionId}>{option.id}.</span>
-                      <span>{option.label}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-
-            {activeCheckpoint.kind === 'predict_sim' && simSnapshotSummary.length > 0 && (
-              <div className={css.checkpointSimBar}>
-                <span>{t('stage.checkpointSimSnapshot', { snapshot: simSnapshotSummary })}</span>
-                <button
-                  type="button"
-                  className={css.btn}
-                  disabled={checkpointSubmitting}
-                  onClick={handleAttachSimSnapshot}
-                >
-                  {t('stage.checkpointAttachSimSnapshot')}
-                </button>
-              </div>
-            )}
-
-            {(activeCheckpoint.kind === 'short_answer' || activeCheckpoint.kind === 'predict_sim') && (
-              <textarea
-                className={css.checkpointInput}
-                rows={2}
-                aria-label={t('stage.checkpointAnswerLabel')}
-                placeholder={activeCheckpoint.kind === 'predict_sim'
-                  ? t('stage.checkpointPredictPlaceholder')
-                  : t('stage.checkpointShortAnswerPlaceholder')}
-                value={checkpointDraft}
-                disabled={checkpointSubmitting || onSubmitCheckpoint === undefined}
-                onChange={(event) => { setCheckpointDraft(event.target.value) }}
-              />
-            )}
-
-            <div className={css.checkpointActions}>
-              <span className={css.checkpointFooter}>{t('stage.checkpointWaiting')}</span>
-              {(onSubmitCheckpoint !== undefined || (activeCheckpoint.allowSkip && onSkipCheckpoint !== undefined)) && (
-                <div className={css.checkpointButtons}>
-                  {activeCheckpoint.allowSkip && onSkipCheckpoint !== undefined && (
-                    <button
-                      type="button"
-                      className={css.btn}
-                      disabled={checkpointSubmitting}
-                      onClick={() => { void handleCheckpointSkip() }}
-                    >
-                      {t('stage.checkpointSkip')}
-                    </button>
-                  )}
-                  {onSubmitCheckpoint !== undefined && (
-                    <button
-                      type="submit"
-                      className={`${css.btn} ${css.btnPrimary}`}
-                      disabled={!checkpointCanSubmit}
-                    >
-                      {checkpointSubmitting ? t('stage.checkpointSubmitting') : t('stage.checkpointSubmit')}
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          </form>
-        </section>
+        <CourseCheckpointCard
+          checkpoint={activeCheckpoint}
+          simSnapshotSummary={simSnapshotSummary}
+          onSubmitCheckpoint={onSubmitCheckpoint}
+          onSkipCheckpoint={onSkipCheckpoint}
+          t={t}
+        />
       )}
 
       {isLive && projectedView?.qa !== null && projectedView?.qa !== undefined && (
@@ -1282,7 +1173,7 @@ export function CourseStageView({
       )}
 
       <div className={activeLayoutMode === 'split' ? css.stageSplit : css.stageFocused}>
-        {(activeLayoutMode === 'split' || activePane === 'math') && (
+        <div className={showMath ? css.paneVisible : css.paneHidden} hidden={!showMath}>
           <MathBoard
             steps={mathSteps}
             highlightedStepId={highlightedMathStepId}
@@ -1290,9 +1181,9 @@ export function CourseStageView({
             onAskStep={handleAskStep}
             t={t}
           />
-        )}
+        </div>
 
-        {(activeLayoutMode === 'split' || activePane === 'code') && (
+        <div className={showCode ? css.paneVisible : css.paneHidden} hidden={!showCode}>
           <CodeStage
             files={codeFiles}
             activeFilePath={activeCodeFile}
@@ -1301,9 +1192,9 @@ export function CourseStageView({
             onAskLine={handleAskLine}
             t={t}
           />
-        )}
+        </div>
 
-        {(activeLayoutMode === 'split' || activePane === 'sim') && (
+        <div className={showSim ? css.paneVisible : css.paneHidden} hidden={!showSim}>
           <SimStage
             sim={sim}
             params={simParams}
@@ -1312,7 +1203,7 @@ export function CourseStageView({
             onReadoutsChange={setLiveSimReadouts}
             t={t}
           />
-        )}
+        </div>
       </div>
     </div>
   )
@@ -1376,6 +1267,34 @@ export function CourseStageTab({
     raiseHandAbortRef.current = null
   }, [])
 
+  const handleStartCourse = useCallback(
+    async (topic: string) => {
+      if (courseActions === undefined) return
+      setRemoteError(null)
+      try {
+        const result = await courseActions.startCourse({ topic })
+        if (!result.ok) setRemoteError(result.error.message)
+      } catch (error: unknown) {
+        setRemoteError(error instanceof Error ? error.message : String(error))
+      }
+    },
+    [courseActions],
+  )
+
+  const handleAbortCourse = useCallback(
+    async () => {
+      if (courseActions === undefined) return
+      setRemoteError(null)
+      try {
+        const result = await courseActions.abortCourse(t('stage.abortConfirm'))
+        if (!result.ok) setRemoteError(result.error.message)
+      } catch (error: unknown) {
+        setRemoteError(error instanceof Error ? error.message : String(error))
+      }
+    },
+    [courseActions, t],
+  )
+
   const handleRaiseHand = useCallback(
     async (
       anchor: QaAnchor,
@@ -1383,8 +1302,8 @@ export function CourseStageTab({
         readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>
         readonly audioOffsetMs: number
       },
-    ) => {
-      if (courseActions === undefined) return
+    ): Promise<boolean> => {
+      if (courseActions === undefined) return false
       setRemoteError(null)
       raiseHandAbortRef.current?.abort()
       const controller = new AbortController()
@@ -1398,13 +1317,17 @@ export function CourseStageTab({
           },
           controller.signal,
         )
-        if (!controller.signal.aborted && !result.ok) {
+        if (controller.signal.aborted) return false
+        if (!result.ok) {
           setRemoteError(result.error.message)
+          return false
         }
+        return true
       } catch (error: unknown) {
         if (!controller.signal.aborted) {
           setRemoteError(error instanceof Error ? error.message : String(error))
         }
+        return false
       }
     },
     [courseActions],
@@ -1487,6 +1410,8 @@ export function CourseStageTab({
       audioOutput={audioOutput}
       hostTtsStatus={hostTtsStatus}
       onSignInForTts={canOpenSignIn ? openAccountSignIn : undefined}
+      onStartCourse={courseActions === undefined ? undefined : handleStartCourse}
+      onAbortCourse={courseActions === undefined ? undefined : handleAbortCourse}
       onRaiseHand={courseActions === undefined ? undefined : handleRaiseHand}
       onResumeFromQa={courseActions === undefined ? undefined : handleResumeFromQa}
       onSubmitCheckpoint={courseActions === undefined ? undefined : handleSubmitCheckpoint}

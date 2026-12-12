@@ -81,6 +81,7 @@ export function SimStage({
   const outSeqRef = useRef(0)
   const inSeqRef = useRef(-1)
   const errorTimestampsRef = useRef<number[]>([])
+  const syncedParamsRef = useRef<Readonly<Record<string, SimParamValue>>>({})
 
   const [reloadCount, setReloadCount] = useState(0)
   const [status, setStatus] = useState<SimConnectionStatus>('connecting')
@@ -136,6 +137,7 @@ export function SimStage({
     outSeqRef.current = 0
     inSeqRef.current = -1
     errorTimestampsRef.current = []
+    syncedParamsRef.current = {}
 
     let disposed = false
     let handshakeDone = false
@@ -157,6 +159,7 @@ export function SimStage({
       }
 
       if (msg.type === 'PARAM_CHANGE') {
+        syncedParamsRef.current = { ...syncedParamsRef.current, ...msg.params }
         onParamsChangeRef.current(msg.params)
         return
       }
@@ -232,15 +235,17 @@ export function SimStage({
 
       const seq = outSeqRef.current
       outSeqRef.current += 1
+      const initialParams = { ...paramsRef.current }
+      syncedParamsRef.current = initialParams
       const initEnvelope: OutgoingSimMessage = {
         protocol: SIM_PROTOCOL,
         simId: activeSimId,
         nonce: mountNonce,
         seq,
         type: 'HOST_INIT',
-        initialParams: paramsRef.current,
+        initialParams,
         theme: readHostThemeSnapshot(),
-        locale: document.documentElement.lang || 'zh-CN',
+        locale: document.documentElement.lang || globalThis.navigator.language || 'en-US',
         autoPlay,
       }
       iframeWindow.postMessage(initEnvelope, '*', [channel.port2])
@@ -257,10 +262,28 @@ export function SimStage({
     }
   }, [mountDescriptor, postOverPort])
 
+  // Push externally driven parameter updates (e.g. beat slicing or RESUME_FROM_QA restore)
+  // over the live MessagePort without re-handshaking the iframe.
+  useEffect(() => {
+    if (mountDescriptor === null || status !== 'running') return
+    const diff: Record<string, SimParamValue> = {}
+    let hasDiff = false
+    for (const [key, value] of Object.entries(params)) {
+      if (syncedParamsRef.current[key] !== value) {
+        diff[key] = value
+        hasDiff = true
+      }
+    }
+    if (!hasDiff) return
+    syncedParamsRef.current = { ...syncedParamsRef.current, ...diff }
+    postOverPort(seq => createSimParamSetMessage(mountDescriptor, seq, diff, 'agent-tool'))
+  }, [params, mountDescriptor, status, postOverPort])
+
   const handleControlChange = useCallback(
     (control: SimControl, value: SimParamValue) => {
       if (mountDescriptor === null) return
       const patch: Record<string, SimParamValue> = { [control.name]: value }
+      syncedParamsRef.current = { ...syncedParamsRef.current, ...patch }
       onParamsChange(patch)
       postOverPort(seq => createSimParamSetMessage(mountDescriptor, seq, patch, 'user-slider'))
     },
@@ -284,6 +307,7 @@ export function SimStage({
     for (const control of activeSim.controls) {
       defaults[control.name] = control.default_value
     }
+    syncedParamsRef.current = { ...defaults }
     onParamsChange(defaults)
     postOverPort(seq => createSimParamSetMessage(mountDescriptor, seq, defaults, 'reset'))
     sendControlAction('reset')

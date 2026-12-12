@@ -107,7 +107,7 @@ export declare class TtsQueue {
      * @param beats - latest ordered beat list from the live projection.
      */
     syncBeats(beats: readonly TtsQueueBeat[]): void;
-    /** Toggle audible voice vs silent word-count timer; drops prefetches synthesized under the opposite mode. */
+    /** Toggle audible voice vs silent word-count timer; drops stale prefetches and immediately mutes active audible playback. */
     setVoiceEnabled(enabled: boolean): void;
     /** Start sequential playback from beat `index` (prefetching `index + 1` immediately). */
     playFrom(index: number): void;

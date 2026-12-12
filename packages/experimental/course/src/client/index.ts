@@ -143,12 +143,9 @@ export type {
 export {
   checkPureSpokenScript,
   clampSpeechRate,
-  createEdgeTtsStubBackend,
-  DEFAULT_EDGE_TTS_CONFIG,
   estimateSpokenDurationMs,
 } from '../tts-types.ts'
 export type {
-  EdgeTtsConfig,
   PcmAudioChunk,
   SpokenScriptCheckResult,
   TtsBackend,
@@ -175,7 +172,6 @@ export type {
 export {
   createBrowserAudioPlayer,
   createBrowserSpeechSynthesisBackend,
-  createHostRpcTtsBackend,
   createHostStreamTtsBackend,
   createPausableTimerHandle,
   createSilentTimerBackend,
@@ -184,7 +180,6 @@ export type {
   BrowserSpeechBackendOptions,
   HostBeatPcmStream,
   HostStreamTtsTransport,
-  HostTtsTransport,
   SpeechSynthesisLike,
   TtsPlaybackEngine,
   TtsPlaybackHandle,

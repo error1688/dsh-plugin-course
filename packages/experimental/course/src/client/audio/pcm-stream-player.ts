@@ -12,7 +12,7 @@
  * @module @deepseek-ai/dsh-course/client/audio/pcm-stream-player
  */
 
-import type { PcmAudioChunk } from '../../tts-types.ts'
+import { clampSpeechRate, type PcmAudioChunk } from '../../tts-types.ts'
 import type { TtsPlaybackHandle } from './tts-backends.ts'
 import { createPausableTimerHandle } from './tts-backends.ts'
 
@@ -34,6 +34,7 @@ export interface AudioBufferLike {
 /** Minimal AudioBufferSourceNode surface consumed by {@link CourseAudioOutput}. */
 export interface AudioBufferSourceNodeLike {
   buffer: AudioBufferLike | null
+  readonly playbackRate?: { value: number }
   connect(destination: unknown): unknown
   start(when?: number): void
   stop(when?: number): void
@@ -197,6 +198,7 @@ export class CourseAudioOutput {
     sampleRate: number,
     durationMs: number,
     signal: AbortSignal,
+    speechRate = 1,
   ): TtsPlaybackHandle {
     let yielded = false
     const singleChunk: AsyncIterable<PcmAudioChunk> = {
@@ -210,7 +212,7 @@ export class CourseAudioOutput {
         }
       },
     }
-    return this.playPcmStream(singleChunk, durationMs, signal)
+    return this.playPcmStream(singleChunk, durationMs, signal, speechRate)
   }
 
   /**
@@ -220,24 +222,28 @@ export class CourseAudioOutput {
    * @param chunks - async iterable of decoded PCM chunks in playback order.
    * @param estimatedDurationMs - fallback duration if Web Audio is unsupported or user picks silent captions.
    * @param signal - cancellation signal.
+   * @param speechRate - relative Web Audio playback rate multiplier clamped to `[0.7, 1.5]`.
    * @returns pausable, cancellable {@link TtsPlaybackHandle}.
    */
   playPcmStream(
     chunks: AsyncIterable<PcmAudioChunk>,
     estimatedDurationMs: number,
     signal: AbortSignal,
+    speechRate = 1,
   ): TtsPlaybackHandle {
     const ctx = this.ensureContext()
     if (ctx === null || this.autoplayState === 'silent-fallback') {
       return createPausableTimerHandle(estimatedDurationMs, signal)
     }
 
+    const effectiveRate = clampSpeechRate(speechRate)
     const deferred = Promise.withResolvers<void>()
     const ownSources = new Set<AudioBufferSourceNodeLike>()
     let fallbackHandle: TtsPlaybackHandle | null = null
     let activeIterator: AsyncIterator<PcmAudioChunk> | null = null
     let settled = false
     let paused = false
+    let suspendedByPause = false
     let streamDone = false
     let nextEnd = 0
     let resumeGate: PromiseWithResolvers<void> | null = null
@@ -271,6 +277,18 @@ export class CourseAudioOutput {
       this.emit()
     }
 
+    const restorePausedContext = (): void => {
+      if (!suspendedByPause) return
+      suspendedByPause = false
+      if (!this.disposed && this.activeSources.size === 0 && ctx.state === 'suspended') {
+        void ctx.resume().then(() => {
+          if (!this.disposed && ctx.state === 'running') notifyUnlocked()
+        }, (_resumeErr: unknown) => {
+          // Ignore resume errors when tearing down a paused playback handle.
+        })
+      }
+    }
+
     const settle = (): void => {
       if (settled) return
       settled = true
@@ -278,6 +296,7 @@ export class CourseAudioOutput {
       releasePauseGate()
       closeActiveIterator()
       cleanupSources()
+      restorePausedContext()
       fallbackHandle?.cancel()
       fallbackHandle = null
       deferred.resolve()
@@ -290,6 +309,7 @@ export class CourseAudioOutput {
       releasePauseGate()
       closeActiveIterator()
       cleanupSources()
+      restorePausedContext()
       fallbackHandle?.cancel()
       fallbackHandle = null
       deferred.reject(error instanceof Error ? error : new Error(String(error)))
@@ -330,10 +350,13 @@ export class CourseAudioOutput {
       }
       const source = ctx.createBufferSource()
       source.buffer = buffer
+      if (source.playbackRate !== undefined) {
+        source.playbackRate.value = effectiveRate
+      }
       source.connect(ctx.destination)
       const start = Math.max(nextEnd, ctx.currentTime + PCM_LEAD_SECONDS)
       source.start(start)
-      nextEnd = start + buffer.duration
+      nextEnd = start + buffer.duration / effectiveRate
       ownSources.add(source)
       this.activeSources.add(source)
       this.emit()
@@ -373,7 +396,6 @@ export class CourseAudioOutput {
 
       if (!(await waitIfPaused())) return
 
-      let scheduledAny = false
       const iterator = chunks[Symbol.asyncIterator]()
       activeIterator = iterator
       try {
@@ -384,17 +406,14 @@ export class CourseAudioOutput {
           if (step.done) break
           if (!(await waitIfPaused())) return
           scheduleChunk(step.value)
-          scheduledAny = true
         }
       } catch (error) {
         if (isStopped()) {
           settle()
           return
         }
-        if (!scheduledAny) {
-          fail(error)
-          return
-        }
+        fail(error)
+        return
       } finally {
         if (activeIterator === iterator) activeIterator = null
       }
@@ -424,12 +443,14 @@ export class CourseAudioOutput {
           return
         }
         if (ctx.state === 'running') {
+          suspendedByPause = true
           void ctx.suspend().then(notifyEmit, () => {})
         }
       },
       resume() {
         if (settled || !paused) return
         paused = false
+        suspendedByPause = false
         if (fallbackHandle !== null) {
           fallbackHandle.resume()
           return

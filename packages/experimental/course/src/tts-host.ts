@@ -1,27 +1,19 @@
 /**
  * Host-side TTS adapters backed by the repository's `@deepseek-ai/dsh-text-to-speech`
- * (`ctx.textToSpeech`) service, plus the offline Edge-TTS `SynthesisProvider` stub.
+ * (`ctx.textToSpeech`) service.
  * @module @deepseek-ai/dsh-course/tts-host
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { brandString } from '@deepseek-ai/dsh-brand'
 import { SpeechSynthesisError } from '@deepseek-ai/dsh-text-to-speech'
 import type {
-  SynthesisInput,
-  SynthesisProvider,
-  SynthesisProviderId,
   SynthesisProviderView,
   SynthesisSnapshot,
 } from '@deepseek-ai/dsh-text-to-speech/types'
 import { CourseError } from './errors.ts'
 import type { CourseBeatAudioFrame, CourseTtsStatus } from './types.ts'
-import {
-  checkPureSpokenScript,
-  DEFAULT_EDGE_TTS_CONFIG,
-} from './tts-types.ts'
+import { checkPureSpokenScript } from './tts-types.ts'
 import type {
-  EdgeTtsConfig,
   TtsBackend,
   TtsPreparedAudio,
   TtsSynthesizeRequest,
@@ -277,71 +269,6 @@ export function createHostTextToSpeechBackend(
         pcmBytes,
         durationMs: pcmS16LeDurationMs(pcmBytes.byteLength, sampleRate),
         backend: 'host-text-to-speech',
-      }
-    },
-  }
-}
-
-/** Provider id reserved for the future Edge-TTS `SynthesisProvider` registration. */
-export const EDGE_TTS_PROVIDER_ID: SynthesisProviderId = brandString<SynthesisProviderId>('edge-tts')
-
-/**
- * Create an offline `SynthesisProvider` stub for Edge-TTS that conforms to
- * `@deepseek-ai/dsh-text-to-speech`'s `SynthesisProvider` interface without
- * initiating any network connection.
- * @param config - optional partial Edge-TTS configuration.
- * @returns `SynthesisProvider` stub ready to register with `ctx.textToSpeech.register(...)`.
- */
-export function createEdgeTtsSynthesisProviderStub(
-  config: Partial<EdgeTtsConfig> = {},
-): SynthesisProvider & { readonly config: EdgeTtsConfig } {
-  const resolved: EdgeTtsConfig = {
-    voice: config.voice ?? DEFAULT_EDGE_TTS_CONFIG.voice,
-    rate: config.rate ?? DEFAULT_EDGE_TTS_CONFIG.rate,
-    pitch: config.pitch ?? DEFAULT_EDGE_TTS_CONFIG.pitch,
-    outputFormat: config.outputFormat ?? DEFAULT_EDGE_TTS_CONFIG.outputFormat,
-    timeoutMs: config.timeoutMs ?? DEFAULT_EDGE_TTS_CONFIG.timeoutMs,
-    enabled: config.enabled ?? DEFAULT_EDGE_TTS_CONFIG.enabled,
-  }
-
-  return {
-    config: resolved,
-    info: {
-      id: EDGE_TTS_PROVIDER_ID,
-      name: 'Edge TTS (offline stub)',
-      location: 'cloud',
-      audio: { encoding: 'pcm-s16le', sampleRate: 24_000 },
-      maxCharacters: 600,
-      voices: [resolved.voice],
-    },
-    availability: {
-      snapshot() {
-        return {
-          phase: 'failed',
-          message: 'Edge-TTS provider is an offline stub; external network synthesis is disabled',
-        }
-      },
-      subscribe() {
-        return () => {}
-      },
-    },
-    synthesize(_input: SynthesisInput, signal: AbortSignal): AsyncIterable<Uint8Array> {
-      return {
-        [Symbol.asyncIterator]() {
-          return {
-            next() {
-              try {
-                signal.throwIfAborted()
-                return Promise.reject(new SpeechSynthesisError(
-                  'service-unavailable',
-                  `Edge-TTS provider stub (${resolved.voice}) has no network transport enabled`,
-                ))
-              } catch (error) {
-                return Promise.reject(error instanceof Error ? error : new Error(String(error)))
-              }
-            },
-          }
-        },
       }
     },
   }

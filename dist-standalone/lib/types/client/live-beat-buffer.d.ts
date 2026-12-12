@@ -9,7 +9,7 @@
  * legacy projections that carry no `beatFrames`.
  * @module @deepseek-ai/dsh-course/client/live-beat-buffer
  */
-import type { CodeFileState, CourseBeatFrame, CourseState, SimStageState } from '../types.ts';
+import type { CodeFileState, CourseBeatFrame, CourseState, MathStep, SimStageState } from '../types.ts';
 import type { TtsQueue, TtsQueueBeat } from './audio/tts-queue.ts';
 /**
  * Why automatic live beat advancement is currently paused:
@@ -50,8 +50,9 @@ export interface LiveBeatBufferOptions {
      */
     readonly skipHistoricalOnAttach?: boolean | undefined;
 }
-/** Snapshot cache of historical code-file revisions and sim mounts observed on the client. */
+/** Snapshot cache of historical math steps, code-file revisions, and sim mounts observed on the client. */
 export interface LiveVisualSnapshotCache {
+    readonly mathSteps?: ReadonlyMap<string, MathStep> | undefined;
     readonly codeFiles: ReadonlyMap<string, CodeFileState>;
     readonly sims: ReadonlyMap<string, SimStageState>;
 }
@@ -137,6 +138,7 @@ export declare function sliceProjectionToBeatFrame(projection: CourseState, fram
 export declare class LiveBeatBufferController {
     private readonly ttsQueue;
     private readonly options;
+    private readonly mathCache;
     private readonly codeCache;
     private readonly simCache;
     private readonly listeners;

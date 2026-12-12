@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-course/qa-context
  */
 
-import { assertNever } from '@deepseek-ai/dsh-util-values'
+import { assertNever } from './assert-never.ts'
 import type {
   CodeFileState,
   CoursePane,

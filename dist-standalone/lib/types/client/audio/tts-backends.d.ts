@@ -19,8 +19,6 @@ export interface TtsPlaybackHandle {
 export interface TtsPlaybackEngine {
     play(audio: TtsPreparedAudio, signal: AbortSignal): TtsPlaybackHandle;
 }
-/** Transport callback used by {@link createHostRpcTtsBackend} when Host RPC TTS is wired. */
-export type HostTtsTransport = (request: TtsSynthesizeRequest, signal: AbortSignal) => Promise<TtsPreparedAudio>;
 /** Streaming handle returned by `remote.course.synthesizeBeat` (or a test double). */
 export type HostBeatPcmStream = AsyncIterable<CourseBeatAudioFrame> & {
     dispose?(): void;
@@ -37,13 +35,6 @@ export type HostStreamTtsTransport = (request: TtsSynthesizeRequest, signal: Abo
  * @returns streaming {@link TtsBackend}.
  */
 export declare function createHostStreamTtsBackend(streamTransport: HostStreamTtsTransport): TtsBackend;
-/**
- * Create a client-side Host TTS backend that delegates synthesis to an injected
- * Host `ctx.textToSpeech` transport when available.
- * @param transport - optional Host RPC synthesis function (absent in standalone Mock mode).
- * @returns pluggable {@link TtsBackend}.
- */
-export declare function createHostRpcTtsBackend(transport?: HostTtsTransport): TtsBackend;
 /** Minimal browser SpeechSynthesis surface for dependency injection in tests. */
 export interface SpeechSynthesisLike {
     speak(utterance: SpeechSynthesisUtterance): void;
@@ -56,12 +47,6 @@ export interface BrowserSpeechBackendOptions {
     readonly speechSynthesis?: SpeechSynthesisLike | undefined;
     readonly defaultLang?: string | undefined;
 }
-/**
- * Create the browser `window.speechSynthesis` fallback TTS backend (used in Mock
- * mode and whenever Host `ctx.textToSpeech` is unavailable or fails).
- * @param options - optional injected `speechSynthesis` handle and default language.
- * @returns pluggable {@link TtsBackend}.
- */
 export declare function createBrowserSpeechSynthesisBackend(options?: BrowserSpeechBackendOptions): TtsBackend;
 /**
  * Create a silent word-count timing backend used when audio is muted or when

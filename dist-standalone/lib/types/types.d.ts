@@ -246,6 +246,8 @@ export interface CourseState {
     readonly settledCheckpoints: readonly SettledCheckpoint[];
     readonly activeQa: ActiveQaState | null;
     readonly lastSummary: string | null;
+    /** Count of consecutive visual stage mutations since the last `SPEAK_BEAT` (durable across reload). */
+    readonly unspokenVisualCount?: number | undefined;
 }
 /** Payload for `math_append_step` stage mutation. */
 export interface MathAppendStepPayload {
@@ -369,12 +371,32 @@ export interface CourseTransitionResult {
     readonly changedLines?: readonly number[];
     readonly bundleBytes?: number;
 }
-/** Durable experimental plugin record committed to the Session log. */
-export interface CourseRecordPayload {
+/** Compact persisted code-file state where `content: null` inherits the previous state's unchanged revision content. */
+export type CompactCodeFileState = Omit<CodeFileState, 'content'> & {
+    readonly content: string | null;
+};
+/** Compact persisted simulation state where `htmlBundle: null` inherits the previous state's unchanged mount bundle. */
+export type CompactSimStageState = Omit<SimStageState, 'htmlBundle'> & {
+    readonly htmlBundle: string | null;
+};
+/** Compact persisted course state snapshot deduplicating unchanged heavy payloads across transitions. */
+export type CompactCourseState = Omit<CourseState, 'code' | 'sim'> & {
+    readonly code: {
+        readonly activeFilePath: string | null;
+        readonly files: Readonly<Record<string, CompactCodeFileState>>;
+    };
+    readonly sim: CompactSimStageState | null;
+};
+/** Durable experimental plugin record committed to the Session log (v1 full snapshot or v2 payload-deduplicated). */
+export type CourseRecordPayload = {
     readonly version: 1;
     readonly eventType: CourseEvent['type'];
     readonly state: CourseState;
-}
+} | {
+    readonly version: 2;
+    readonly eventType: CourseEvent['type'];
+    readonly state: CompactCourseState;
+};
 declare module '@deepseek-ai/dsh-session/types' {
     interface PluginRecordMap {
         /** Complete post-transition state snapshot of the course state machine. */
@@ -507,7 +529,7 @@ declare module '@deepseek-ai/dsh-llm' {
         /** Course lifecycle follow-up or injected context message. */
         course: {
             readonly kind: 'course';
-            readonly reason: 'checkpoint-answer' | 'checkpoint-skip' | 'qa-question' | 'qa-resume';
+            readonly reason: 'course-start' | 'checkpoint-answer' | 'checkpoint-skip' | 'qa-question' | 'qa-resume';
         };
     }
 }

@@ -10,7 +10,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-skill'
 import type {} from '@deepseek-ai/dsh-system-prompt'
-import { assertNever } from '@deepseek-ai/dsh-util-values'
+import { assertNever } from './assert-never.ts'
 import { CourseError } from './errors.ts'
 import type { CourseService } from './index.ts'
 import type { CourseState } from './types.ts'
@@ -147,10 +147,10 @@ export function renderCoursePhasePrompt(
         `[Course Phase: TEACHING${progress}]`,
         'Follow these strict beat-pacing and narration rules:',
         '- Strictly alternate 1 visual stage action (`math_append_step`, `code_apply_patch`, or `stage_mount_sim`) -> 1 `speak_beat` sharing the same `beat_id`. NEVER call 2+ consecutive `math_append_step` or visual tools silently before speaking one long narration.',
-        '- Emit 1 to 3 beats per turn; keep each `speak_beat.spoken_script` concise at 60-150 Chinese characters.',
+        '- Emit 1 to 3 beats per turn; keep each `speak_beat.spoken_script` concise (~60-150 CJK characters or ~35-70 English words).',
         '- Insert `checkpoint_prompt` at key conceptual turns to check learner understanding.',
-        '- `speak_beat.spoken_script` MUST be pure natural spoken Chinese: NEVER include `$`, LaTeX commands (`\\frac`, `\\sqrt`), backticks, Markdown (`**`, `#`, code fences), HTML tags, or bare ASCII variable/Greek tokens (`omega`, `k`, `m`, `x`, `A`, `t`). Pronounce variables and Greek letters in Chinese (e.g. ω -> "欧米伽" or "角频率", k -> "劲度系数", m -> "质量", A -> "振幅").',
-        '- Any `stage_mount_sim.html_bundle` MUST be self-contained, compact (<= 4 KB / 4096 bytes), and implement `dsh-course-sim/v1` with `SIM_INIT_ACK`.',
+        '- `speak_beat.spoken_script` MUST be pure natural spoken language matching the learner\'s language: NEVER include `$`, LaTeX commands (`\\frac`, `\\sqrt`), backticks, Markdown (`**`, `#`, code fences), HTML tags, or bare ASCII variable/Greek tokens inside CJK text (`omega`, `k`, `m`, `x`, `t`). Pronounce variables and Greek letters naturally in the learner\'s language (e.g. ω -> "欧米伽"/"角频率" or "omega", k -> "劲度系数" or "spring stiffness", m -> "质量" or "mass").',
+        '- Any `stage_mount_sim.html_bundle` MUST be self-contained, compact (<= 4 KB / 4096 bytes), and use `window.DshSim` (or implement `dsh-course-sim/v1` with `SIM_INIT_ACK`).',
         '- When the lesson is finished, call `course_complete` with a concise `summary`.',
       ].join('\n')
     }

@@ -16,7 +16,7 @@ const _deepseek_ai_dsh_course_course_abortCourse_result$schema = () => (_deepsee
 }))
 let _deepseek_ai_dsh_course_course_followTtsStatus_result$schema$value
 const _deepseek_ai_dsh_course_course_followTtsStatus_result$schema = () => (_deepseek_ai_dsh_course_course_followTtsStatus_result$schema$value ??= z.object({
-  'state': z.union([z.literal("ready"), z.literal("unavailable"), z.literal("sign-in-required")]).readonly(),
+  'state': z.union([z.literal("unavailable"), z.literal("ready"), z.literal("sign-in-required")]).readonly(),
   'synthesis': z.object({
   'voices': z.array(z.string()).readonly(),
   'voice': z.string().readonly(),
@@ -189,7 +189,7 @@ const $remote = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":126,"column":3},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":137,"column":3},
     },
     'course/followTtsStatus': {
       service: 'courseRemote',
@@ -204,9 +204,9 @@ const $remote = createTypertRemoteInfo({
         typeSymbol: '@deepseek-ai/dsh-course/types#CourseTtsStatus',
         create: _deepseek_ai_dsh_course_course_followTtsStatus_result$schema,
         description: 'current status followed by each distinct change.',
-        jsonSchema: {"type":"object","properties":{"state":{"type":"string","enum":["ready","unavailable","sign-in-required"]},"synthesis":{"type":"object","properties":{"voices":{"type":"array","items":{"type":"string"}},"voice":{"type":"string"},"sampleRate":{"type":"number"}},"required":["voices","voice","sampleRate"],"additionalProperties":true}},"required":["state"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"state":{"type":"string","enum":["unavailable","ready","sign-in-required"]},"synthesis":{"type":"object","properties":{"voices":{"type":"array","items":{"type":"string"}},"voice":{"type":"string"},"sampleRate":{"type":"number"}},"required":["voices","voice","sampleRate"],"additionalProperties":true}},"required":["state"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":238,"column":10},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":249,"column":10},
     },
     'course/raiseHand': {
       service: 'courseRemote',
@@ -239,7 +239,7 @@ const $remote = createTypertRemoteInfo({
         description: 'forked Q&A child Session id, committed phase, and serialized context.',
         jsonSchema: {"type":"object","properties":{"qaSessionId":{"type":"string"},"phase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"serializedContext":{"type":"string"}},"required":["qaSessionId","phase","serializedContext"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":184,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":195,"column":9},
     },
     'course/resumeFromQa': {
       service: 'courseRemote',
@@ -271,7 +271,7 @@ const $remote = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":218,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":229,"column":9},
     },
     'course/skipCheckpoint': {
       service: 'courseRemote',
@@ -303,7 +303,7 @@ const $remote = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":163,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":174,"column":9},
     },
     'course/startCourse': {
       service: 'courseRemote',
@@ -335,7 +335,7 @@ const $remote = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":104,"column":3},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":105,"column":3},
     },
     'course/submitCheckpoint': {
       service: 'courseRemote',
@@ -367,7 +367,7 @@ const $remote = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":143,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":154,"column":9},
     },
     'course/synthesizeBeat': {
       service: 'courseRemote',
@@ -401,7 +401,7 @@ const $remote = createTypertRemoteInfo({
         description: 'whole-sample PCM frames in playback order.',
         jsonSchema: {"type":"object","properties":{"pcm":{"type":"string","description":"Base64-encoded 16-bit signed little-endian mono PCM samples."},"sampleRate":{"type":"number","description":"Samples per second of the encoded PCM frame."}},"required":["pcm","sampleRate"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":251,"column":10},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":262,"column":10},
     },
   },
 }, z)
@@ -583,6 +583,10 @@ export const TYPERT = {
             "declaration": "export interface AgentMessageSource {\n    readonly kind: 'agent-message';\n    readonly form: 'relay';\n    readonly senderSessionId: SessionId;\n}"
           },
           {
+            "name": "AllowedModelRoute",
+            "declaration": "export interface AllowedModelRoute {\n    readonly provider: string;\n    readonly model: string;\n}"
+          },
+          {
             "name": "ApprovalOutcome",
             "declaration": "export type ApprovalOutcome = 'allowed-once' | 'rejected' | 'cancelled' | 'unavailable';"
           },
@@ -732,7 +736,7 @@ export const TYPERT = {
           },
           {
             "name": "CourseState",
-            "declaration": "export interface CourseState {\n    readonly phase: CoursePhase;\n    readonly planningTopic: string | null;\n    readonly planningGoal: string | null;\n    readonly planningTargetLevel: string | null;\n    readonly planningBeatsCount?: number | null | undefined;\n    readonly outline: CourseOutline | null;\n    readonly activePane: CoursePane;\n    readonly math: MathBoardState;\n    readonly code: CodeStageState;\n    readonly sim: SimStageState | null;\n    readonly beats: readonly BeatEntry[];\n    readonly beatFrames: readonly CourseBeatFrame[];\n    readonly activeCheckpoint: ActiveCheckpoint | null;\n    readonly settledCheckpoints: readonly SettledCheckpoint[];\n    readonly activeQa: ActiveQaState | null;\n    readonly lastSummary: string | null;\n}"
+            "declaration": "export interface CourseState {\n    readonly phase: CoursePhase;\n    readonly planningTopic: string | null;\n    readonly planningGoal: string | null;\n    readonly planningTargetLevel: string | null;\n    readonly planningBeatsCount?: number | null | undefined;\n    readonly outline: CourseOutline | null;\n    readonly activePane: CoursePane;\n    readonly math: MathBoardState;\n    readonly code: CodeStageState;\n    readonly sim: SimStageState | null;\n    readonly beats: readonly BeatEntry[];\n    readonly beatFrames: readonly CourseBeatFrame[];\n    readonly activeCheckpoint: ActiveCheckpoint | null;\n    readonly settledCheckpoints: readonly SettledCheckpoint[];\n    readonly activeQa: ActiveQaState | null;\n    readonly lastSummary: string | null;\n    readonly unspokenVisualCount?: number | undefined;\n}"
           },
           {
             "name": "CourseTransitionResult",
@@ -907,6 +911,14 @@ export const TYPERT = {
             "declaration": "export interface LlmFailure {\n    readonly message: string;\n    readonly code: string;\n    readonly status?: number;\n    readonly providerRetryAfterMs?: number;\n    readonly requestId?: ProviderRequestId;\n    readonly offloadImages?: number;\n}"
           },
           {
+            "name": "LlmRetryEventData",
+            "declaration": "export type LlmRetryEventData = { retryId: RetryId; turn: number; step: number; provider: string; mode: 'normal'; policyKey: string; retry: number; maxRetries: number; delayMs: number; failure: LlmFailure; } | { retryId: RetryId; turn: number; step: number; provider: string; mode: 'always'; policyKey: string; retry: number; delayMs: number; failure: LlmFailure; };"
+          },
+          {
+            "name": "LlmRetryStartedEventData",
+            "declaration": "export interface LlmRetryStartedEventData {\n    retryId: RetryId;\n    turn: number;\n    step: number;\n    retry: number;\n}"
+          },
+          {
             "name": "MathAppendStepPayload",
             "declaration": "export interface MathAppendStepPayload {\n    readonly beatId: string;\n    readonly stepId: string;\n    readonly latex: string;\n    readonly label?: string;\n    readonly displayMode?: boolean;\n    readonly highlight?: boolean;\n    readonly derivedFrom?: readonly string[];\n    readonly clearBoard?: boolean;\n}"
           },
@@ -960,7 +972,7 @@ export const TYPERT = {
           },
           {
             "name": "MessageSourceMap",
-            "declaration": "export interface MessageSourceMap {\n    user: { kind: 'user'; };\n    model: ModelMessageSource;\n    tool: ToolMessageSource;\n    'system-prompt': SystemPromptMessageSource;\n    'model-selection': { kind: 'model-selection'; } & ContextFormed;\n    'skill-invocation': SkillInvocationSource;\n    'user-approval': { kind: 'user-approval'; } & ContextFormed;\n    'tool-registry': { kind: 'tool-registry'; };\n    'working-directory': { kind: 'working-directory'; };\n    'action-cards': { kind: 'action-cards'; through: SessionSeq; } & ContextFormed;\n    'team-message': TeamMessageSource;\n    'todo-reminder': { kind: 'todo-reminder'; } & ContextFormed;\n    'agent-message': AgentMessageSource;\n    'subagent-settled': SubagentSettledMessageSource;\n    'user-rpc': { kind: 'user'; rpcId: SessionRequestId; clientTimeZone?: string; principal?: Principal; };\n    'retry-rpc': { kind: 'retry'; rpcId: SessionRequestId; clientTimeZone?: string; principal?: Principal; };\n    'ptc-mode': { kind: 'ptc-mode'; };\n    'cordis-host-runner': { kind: 'cordis-host-runner'; };\n    course: { readonly kind: 'course'; readonly reason: 'checkpoint-answer' | 'checkpoint-skip' | 'qa-question' | 'qa-resume'; };\n    goal: GoalMessageSource;\n    'plugin-reference': PluginReferenceSource;\n    schedule: { kind: 'schedule'; } & ContextFormed;\n    'session-reference': SessionReferenceSource;\n    'compact-checkpoint': CompactionCheckpointSource;\n    'user-question-reply': { kind: 'user-question-reply'; callId: ToolCallId; outcome: 'answered'; };\n}"
+            "declaration": "export interface MessageSourceMap {\n    user: { kind: 'user'; };\n    model: ModelMessageSource;\n    tool: ToolMessageSource;\n    'system-prompt': SystemPromptMessageSource;\n    'model-selection': { kind: 'model-selection'; } & ContextFormed;\n    'skill-invocation': SkillInvocationSource;\n    'user-approval': { kind: 'user-approval'; } & ContextFormed;\n    'tool-registry': { kind: 'tool-registry'; };\n    'working-directory': { kind: 'working-directory'; };\n    'action-cards': { kind: 'action-cards'; through: SessionSeq; } & ContextFormed;\n    'runtime-context': { kind: 'runtime-context'; } & ContextFormed;\n    'team-message': TeamMessageSource;\n    'todo-reminder': { kind: 'todo-reminder'; } & ContextFormed;\n    'agent-message': AgentMessageSource;\n    'subagent-settled': SubagentSettledMessageSource;\n    'user-rpc': { kind: 'user'; rpcId: SessionRequestId; clientTimeZone?: string; principal?: Principal; };\n    'retry-rpc': { kind: 'retry'; rpcId: SessionRequestId; clientTimeZone?: string; principal?: Principal; };\n    'ptc-mode': { kind: 'ptc-mode'; };\n    'user-question-reply': { kind: 'user-question-reply'; callId: ToolCallId; outcome: 'answered'; };\n    'cua-held-inputs': { kind: 'cua-held-inputs'; } & Extract<ContextFormed, { form: 'notice'; }>;\n    'cua-inputs-released': { kind: 'cua-inputs-released'; } & Extract<ContextFormed, { form: 'notice'; }>;\n    'plugin-reference': PluginReferenceSource;\n    im: { kind: 'im'; } & ContextFormed;\n    goal: GoalMessageSource;\n    'plan-mode': { kind: 'plan-mode'; } & ContextFormed;\n    'compact-checkpoint': CompactionCheckpointSource;\n    'cordis-host-runner': { kind: 'cordis-host-runner'; };\n    course: { readonly kind: 'course'; readonly reason: 'course-start' | 'checkpoint-answer' | 'checkpoint-skip' | 'qa-question' | 'qa-resume'; };\n    schedule: { kind: 'schedule'; } & ContextFormed;\n    'session-auto-resume': { readonly kind: 'session-auto-resume'; };\n    'session-reference': SessionReferenceSource;\n    'timeline-priority': { kind: 'timeline-priority'; form: 'notice'; summary: string; };\n    webhook: { readonly kind: 'webhook'; readonly provider: string; readonly source: WebhookSourceId; readonly deliveryId: WebhookDeliveryId; readonly ruleId: WebhookRuleId; readonly form: 'notice'; readonly summary: string; };\n}"
           },
           {
             "name": "ModelMessageSource",
@@ -996,7 +1008,7 @@ export const TYPERT = {
           },
           {
             "name": "PrincipalMap",
-            "declaration": "export interface PrincipalMap {\n    owner: { readonly kind: 'owner'; };\n}"
+            "declaration": "export interface PrincipalMap {\n    owner: { readonly kind: 'owner'; };\n    'share-viewer': ShareViewerPrincipal;\n}"
           },
           {
             "name": "ProviderRequestId",
@@ -1055,6 +1067,10 @@ export const TYPERT = {
             "declaration": "export interface ResumeFromQaInput {\n    readonly qaSessionId: SessionId;\n    readonly summaryNote?: string;\n}"
           },
           {
+            "name": "RetryId",
+            "declaration": "export type RetryId = Branded<'RetryId'>;"
+          },
+          {
             "name": "SandboxMode",
             "declaration": "export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access';"
           },
@@ -1096,7 +1112,7 @@ export const TYPERT = {
           },
           {
             "name": "SessionEventMap",
-            "declaration": "export interface SessionEventMap {\n    'turn/start': { turn: number; };\n    'turn/end': { turn: number; reason: TurnEndReason; };\n    'step/start': { turn: number; step: number; };\n    'step/end': { turn: number; step: number; };\n    'user/message': UserMessage;\n    'developer/message': { turn: number; step: number; message: DeveloperMessage; headerSeq?: SessionSeq; };\n    'system/message': { turn: number; step: number; message: SystemMessage; };\n    'assistant/message': { turn: number; step: number; message: AssistantMessage; stream: AssistantStreamRecord[]; usage?: TokenUsage; interrupted?: true; };\n    'assistant/attempt': { turn: number; step: number; stream: AssistantStreamRecord[]; };\n    'tool/call': { turn: number; step: number; callId: ToolCallId; name: string; arguments: string; };\n    'tool/result': { turn: number; step: number; message: ToolResultMessage; error?: { name: string; code: string; reason?: string; }; meta?: JsonValue; };\n    'request/header': { header: EpochHeader; reason: RequestHeaderReason; startsSeries?: true; };\n    'request/context': RequestContext;\n    'session/end-seed': { inherited?: true; };\n    'agent/inbox/spliced': { target: InboxTarget; start: number; removedCount?: number; inserted: UserMessage[]; outcome?: 'canceled'; };\n    'model/selection': ModelSelection;\n    'approval/asked': { id: ApprovalRequestId; toolName: string; callId?: ToolCallId; reason?: string; };\n    'approval/decided': { id: ApprovalRequestId; outcome: ApprovalOutcome; };\n    'approval/policy': { policy: ApprovalPolicy; source?: 'delegation'; };\n    'working-directory/change': { cwd: string; };\n    'workspace-root/change': { cwd: string; host?: { id: string; cwd: string; }; };\n    'sandbox/mode': { mode: SandboxMode; source?: 'delegation'; };\n    'action-cards/decision': ActionCardDecision;\n    'agent-preset/selected': { agentPreset: string; };\n    'team/mode': { enabled: boolean; };\n    'team/member': { version: 2; teamId: TeamId; member: TeamMemberSnapshot; };\n    'team/task': { version: 2; teamId: TeamId; task: TeamTaskSnapshot; };\n    'team/message/queued': { version: 2; teamId: TeamId; message: TeamMessageSnapshot; };\n    'team/message/delivered': { version: 2; teamId: TeamId; messageId: TeamMessageId; targetId: SessionId; };\n    'image/offload': { targets: ImageOffloadTarget[]; };\n    'session/title': SessionTitleEventData;\n    'todo/write': { todos: TodoItem[]; };\n    'command/run': { commandId: CommandId; name: string; args?: string; source: CommandSource; };\n    'command/done': { commandId: CommandId; kind: 'success' | 'error'; text?: string; sourceEventSeq?: import('@deepseek-ai/dsh-session/types').SessionSeq; };\n    'permission/preset': { preset: string; };\n    'subagent/descriptor': SubagentDescriptorData;\n    'subagent/catalog': SubagentCatalogEvent;\n    'job/registered': JobRegisteredData;\n    'job/settled': JobSettledData;\n    'compaction/start': { compactionId: CompactionId; sourceCommandId?: CommandId; turn: number | null; };\n    'compaction/summary': { compactionId: CompactionId; sourceCommandId?: CommandId; summary: ContentBlock[]; shadowedRange: { start: SessionSeq; end: SessionSeq; }; shadowedSeqs: SessionSeq[]; shadowedTokenCount: number; provider: string; model: string; maxTokens?: number; usage?: TokenUsage; } & ({ rawOutput: ContentBlock[]; llmStreamCall: true; } | { rawOutput?: ContentBlock[]; llmStreamCall?: never; });\n    'compaction/end': { compactionId: CompactionId; sourceCommandId?: CommandId; turn: number | null; error?: string; };\n    'compaction/prune': { shadowedRange: { start: SessionSeq; end: SessionSeq; }; shadowedSeqs: SessionSeq[]; shadowedTokenCount: number; };\n    'tool/ptc-dispatch-start': PtcDispatchStartEventData;\n    'tool/ptc-dispatch': PtcDispatchEventData;\n    'feedback/record': FeedbackRecord;\n    'goal/change': GoalChangeMeta;\n    'feedback/message-put': MessageFeedbackPut;\n    'feedback/message-delete': MessageFeedbackDelete;\n    'schedule/change': ScheduleChange;\n}"
+            "declaration": "export interface SessionEventMap {\n    'turn/start': { turn: number; };\n    'turn/end': { turn: number; reason: TurnEndReason; };\n    'step/start': { turn: number; step: number; };\n    'step/end': { turn: number; step: number; };\n    'user/message': UserMessage;\n    'developer/message': { turn: number; step: number; message: DeveloperMessage; headerSeq?: SessionSeq; };\n    'system/message': { turn: number; step: number; message: SystemMessage; };\n    'assistant/message': { turn: number; step: number; message: AssistantMessage; stream: AssistantStreamRecord[]; usage?: TokenUsage; interrupted?: true; };\n    'assistant/attempt': { turn: number; step: number; stream: AssistantStreamRecord[]; };\n    'tool/call': { turn: number; step: number; callId: ToolCallId; name: string; arguments: string; };\n    'tool/result': { turn: number; step: number; message: ToolResultMessage; error?: { name: string; code: string; reason?: string; }; meta?: JsonValue; };\n    'request/header': { header: EpochHeader; reason: RequestHeaderReason; startsSeries?: true; };\n    'request/context': RequestContext;\n    'session/end-seed': { inherited?: true; };\n    'agent/inbox/spliced': { target: InboxTarget; start: number; removedCount?: number; inserted: UserMessage[]; outcome?: 'canceled'; };\n    'model/selection': ModelSelection;\n    'approval/asked': { id: ApprovalRequestId; toolName: string; callId?: ToolCallId; reason?: string; };\n    'approval/decided': { id: ApprovalRequestId; outcome: ApprovalOutcome; };\n    'approval/policy': { policy: ApprovalPolicy; source?: 'delegation'; };\n    'working-directory/change': { cwd: string; };\n    'workspace-root/change': { cwd: string; host?: { id: string; cwd: string; }; };\n    'sandbox/mode': { mode: SandboxMode; source?: 'delegation'; };\n    'action-cards/decision': ActionCardDecision;\n    'agent-preset/selected': { agentPreset: string; };\n    'team/mode': { enabled: boolean; };\n    'team/member': { version: 2; teamId: TeamId; member: TeamMemberSnapshot; };\n    'team/task': { version: 2; teamId: TeamId; task: TeamTaskSnapshot; };\n    'team/message/queued': { version: 2; teamId: TeamId; message: TeamMessageSnapshot; };\n    'team/message/delivered': { version: 2; teamId: TeamId; messageId: TeamMessageId; targetId: SessionId; };\n    'image/offload': { targets: ImageOffloadTarget[]; };\n    'session/title': SessionTitleEventData;\n    'todo/write': { todos: TodoItem[]; };\n    'command/run': { commandId: CommandId; name: string; args?: string; source: CommandSource; };\n    'command/done': { commandId: CommandId; kind: 'success' | 'error'; text?: string; sourceEventSeq?: import('@deepseek-ai/dsh-session/types').SessionSeq; };\n    'permission/preset': { preset: string; };\n    'subagent/descriptor': SubagentDescriptorData;\n    'subagent/catalog': SubagentCatalogEvent;\n    'job/registered': JobRegisteredData;\n    'job/settled': JobSettledData;\n    'tool/ptc-dispatch-start': PtcDispatchStartEventData;\n    'tool/ptc-dispatch': PtcDispatchEventData;\n    'compaction/start': { compactionId: CompactionId; sourceCommandId?: CommandId; turn: number | null; };\n    'compaction/summary': { compactionId: CompactionId; sourceCommandId?: CommandId; summary: ContentBlock[]; shadowedRange: { start: SessionSeq; end: SessionSeq; }; shadowedSeqs: SessionSeq[]; shadowedTokenCount: number; provider: string; model: string; maxTokens?: number; usage?: TokenUsage; } & ({ rawOutput: ContentBlock[]; llmStreamCall: true; } | { rawOutput?: ContentBlock[]; llmStreamCall?: never; });\n    'compaction/end': { compactionId: CompactionId; sourceCommandId?: CommandId; turn: number | null; error?: string; };\n    'compaction/prune': { shadowedRange: { start: SessionSeq; end: SessionSeq; }; shadowedSeqs: SessionSeq[]; shadowedTokenCount: number; };\n    'goal/change': GoalChangeMeta;\n    'plan/mode': { active: boolean; };\n    'feedback/record': FeedbackRecord;\n    'llm/retry': LlmRetryEventData;\n    'llm/retry-started': LlmRetryStartedEventData;\n    'feedback/message-put': MessageFeedbackPut;\n    'feedback/message-delete': MessageFeedbackDelete;\n    'schedule/change': ScheduleChange;\n    'session-log-deepseek/delivery-accepted': { sessionId: import('@deepseek-ai/dsh-session/types').SessionId; sessionFormatVersion?: number; throughSeq: import('@deepseek-ai/dsh-session/types').SessionSeq; };\n    'subagent/model-selection-policy': { allowedModels: AllowedModelRoute[]; };\n    'workspace/changes': { turn: number; };\n}"
           },
           {
             "name": "SessionEventType",
@@ -1185,6 +1201,10 @@ export const TYPERT = {
           {
             "name": "SettledCheckpoint",
             "declaration": "export interface SettledCheckpoint {\n    readonly checkpointId: string;\n    readonly beatId: string;\n    readonly status: 'submitted' | 'skipped';\n    readonly answer?: string | undefined;\n    readonly elapsedMs?: number | undefined;\n    readonly skipReason?: string | undefined;\n}"
+          },
+          {
+            "name": "ShareViewerPrincipal",
+            "declaration": "export interface ShareViewerPrincipal {\n    readonly kind: 'share-viewer';\n    readonly shareId: string;\n    readonly actor: { readonly providerId: string; readonly tenantId: string; readonly subjectId: string; readonly displayName?: string; };\n}"
           },
           {
             "name": "SimAspectRatio",
@@ -1400,11 +1420,11 @@ export const TYPERT = {
           },
           {
             "name": "TtsBackendKind",
-            "declaration": "export type TtsBackendKind = 'host-text-to-speech' | 'browser-speech-synthesis' | 'edge-tts-stub' | 'silent-timer';"
+            "declaration": "export type TtsBackendKind = 'host-text-to-speech' | 'browser-speech-synthesis' | 'silent-timer';"
           },
           {
             "name": "TtsPreparedAudio",
-            "declaration": "export type TtsPreparedAudio = { readonly kind: 'pcm-s16le'; readonly sampleRate: number; readonly pcmBytes: Uint8Array; readonly durationMs: number; readonly backend: TtsBackendKind; } | { readonly kind: 'pcm-stream'; readonly sampleRate: number; readonly chunks: AsyncIterable<PcmAudioChunk>; readonly estimatedDurationMs: number; readonly backend: TtsBackendKind; } | { readonly kind: 'browser-utterance'; readonly text: string; readonly speechRate: number; readonly lang: string; readonly voice?: string | undefined; readonly estimatedDurationMs: number; readonly backend: TtsBackendKind; } | { readonly kind: 'silent'; readonly durationMs: number; readonly backend: TtsBackendKind; };"
+            "declaration": "export type TtsPreparedAudio = { readonly kind: 'pcm-s16le'; readonly sampleRate: number; readonly pcmBytes: Uint8Array; readonly durationMs: number; readonly speechRate?: number | undefined; readonly backend: TtsBackendKind; } | { readonly kind: 'pcm-stream'; readonly sampleRate: number; readonly chunks: AsyncIterable<PcmAudioChunk>; readonly estimatedDurationMs: number; readonly speechRate?: number | undefined; readonly backend: TtsBackendKind; } | { readonly kind: 'browser-utterance'; readonly text: string; readonly speechRate: number; readonly lang: string; readonly voice?: string | undefined; readonly estimatedDurationMs: number; readonly backend: TtsBackendKind; } | { readonly kind: 'silent'; readonly durationMs: number; readonly backend: TtsBackendKind; };"
           },
           {
             "name": "TtsSynthesizeRequest",
@@ -1433,6 +1453,18 @@ export const TYPERT = {
           {
             "name": "VerifiedArtifact",
             "declaration": "export interface VerifiedArtifact {\n    readonly kind: 'math' | 'code' | 'sim';\n    readonly label: string;\n    readonly summary?: string | undefined;\n}"
+          },
+          {
+            "name": "WebhookDeliveryId",
+            "declaration": "export type WebhookDeliveryId = Branded<'WebhookDeliveryId'>;"
+          },
+          {
+            "name": "WebhookRuleId",
+            "declaration": "export type WebhookRuleId = Branded<'WebhookRuleId'>;"
+          },
+          {
+            "name": "WebhookSourceId",
+            "declaration": "export type WebhookSourceId = Branded<'WebhookSourceId'>;"
           }
         ]
       },

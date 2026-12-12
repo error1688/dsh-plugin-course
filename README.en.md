@@ -88,8 +88,13 @@ git apply <this-repo>/repo-patches/deepseek-harness-dsh-v0.3.0-alpha.1.patch
 pnpm install
 ```
 
-After changes, regenerate `dist-standalone/` with `packages/experimental/course/scripts/export-standalone.ts`.
+After changes, regenerate `dist-standalone/` with `packages/experimental/course/scripts/export-standalone.ts`, then run `node scripts/verify-standalone.mjs` to validate the standalone package.
+
+## Changelog & releases
+
+- Changelog: [CHANGELOG.md](CHANGELOG.md)
+- Release notes: [docs/releases/](docs/releases/README.md) (latest: [v0.3.1](docs/releases/v0.3.1.md))
 
 ## License
 
-MIT
+[MIT](LICENSE)

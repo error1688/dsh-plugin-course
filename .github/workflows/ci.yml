@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DSH_REF: dsh-v0.3.0-alpha.1
+
+jobs:
+  standalone-verify:
+    name: Verify standalone bundle & metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Verify standalone package, assets, license, and changelog
+        run: node scripts/verify-standalone.mjs
+
+  dsh-integration:
+    name: Build, lint & test against DSH (${{ env.DSH_REF }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout plugin repository
+        uses: actions/checkout@v4
+        with:
+          path: plugin
+
+      - name: Checkout DeepSeek Harness (${{ env.DSH_REF }})
+        uses: actions/checkout@v4
+        with:
+          repository: deepseek-ai/deepseek-harness
+          ref: ${{ env.DSH_REF }}
+          path: dsh
+          fetch-depth: 1
+
+      - name: Overlay plugin packages, E2E fixtures, and apply patch
+        run: |
+          cp -r plugin/packages/experimental/course plugin/packages/experimental/course-bundle dsh/packages/experimental/
+          mkdir -p dsh/apps/web/tests/fixtures
+          cp plugin/apps/web/tests/course.e2e.ts dsh/apps/web/tests/
+          cp -r plugin/apps/web/tests/fixtures/course dsh/apps/web/tests/fixtures/
+          PATCH_FILE="$GITHUB_WORKSPACE/plugin/repo-patches/deepseek-harness-${DSH_REF}.patch"
+          git -C dsh apply --check "$PATCH_FILE"
+          git -C dsh apply "$PATCH_FILE"
+
+      - name: Read pnpm version from DSH manifest
+        id: dsh-meta
+        run: |
+          PM=$(node -p "(JSON.parse(require('node:fs').readFileSync('dsh/package.json', 'utf8')).packageManager || 'pnpm@11').replace(/^pnpm@/, '').split('+')[0]")
+          echo "pnpm-version=${PM}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ steps.dsh-meta.outputs.pnpm-version }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+          cache-dependency-path: dsh/pnpm-lock.yaml
+
+      - name: Install DSH workspace dependencies
+        working-directory: dsh
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and typecheck host & client libraries
+        working-directory: dsh
+        run: pnpm run build:lib
+
+      - name: Lint course packages and web E2E files
+        working-directory: dsh
+        run: >-
+          pnpm exec tsx scripts/run-oxlint.ts
+          packages/experimental/course
+          packages/experimental/course-bundle
+          apps/web/tests/course.e2e.ts
+          apps/web/tests/fixtures/course
+
+      - name: Run course unit and integration tests
+        working-directory: dsh
+        run: pnpm exec vitest run packages/experimental/course/tests
+
+      - name: Verify standalone export and manifest parity
+        run: |
+          VERSION=$(node -p "JSON.parse(require('node:fs').readFileSync('plugin/dist-standalone/package.json', 'utf8')).version")
+          EXPORT_DIR="$RUNNER_TEMP/dsh-course-standalone"
+          pnpm --dir dsh exec tsx packages/experimental/course/scripts/export-standalone.ts "$EXPORT_DIR" --version "$VERSION"
+          node plugin/scripts/verify-standalone.mjs --standalone-dir "$EXPORT_DIR"
+          diff -u plugin/dist-standalone/package.json "$EXPORT_DIR/package.json"

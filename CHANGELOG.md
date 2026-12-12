@@ -1,0 +1,85 @@
+# 更新日志 / Changelog
+
+本文件记录 `@deepseek-ai/dsh-course`（`dsh-plugin-course`）独立插件包与源码的主要版本变更。
+格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
+
+各 GitHub Tag 对应的完整发布说明见 [`docs/releases/`](docs/releases/README.md)。
+
+## [Unreleased]
+
+### 新增
+
+- 在仓库根目录补充 MIT `LICENSE` 文件。
+- 补充更新日志 `CHANGELOG.md` 以及 `v0.3.0` / `v0.3.1` 双语 Release 说明（`docs/releases/`）。
+- 新增 GitHub Actions CI 工作流（`.github/workflows/ci.yml`）与本地独立包校验脚本（`scripts/verify-standalone.mjs`），覆盖独立包完整性校验及基于 `deepseek-harness@dsh-v0.3.0-alpha.1` 的构建、Lint 与单元测试。
+- 新增 GitHub Release 自动发布工作流（`.github/workflows/release.yml`）与 Release 自动分类配置（`.github/release.yml`）。
+- 在中英文 README 中新增实际授课界面截图（`docs/screenshot.png`）。
+
+## [0.3.1] - 2026-12-12
+
+> 兼容 DSH `^0.3.0-alpha.1`（Node `^24.22.3 || >=26.13.1`）· 独立包安装提交：`f3ee014184bf1878897e5949f4a46749c1cb2599` · [Release 说明](docs/releases/v0.3.1.md)
+
+### 修复
+
+- 修复在 `cordis.patch.yml` 隔离分组（`isolate: { textToSpeech: true }`）中挂载插件时，网关从根上下文调用 `courseRemote` 导致云端语音（`textToSpeech`）不可达的问题：`CourseService` 与 `CourseRemoteController` 现保存 `ownerCtx`，由 `followTtsStatus` 与 `synthesizeBeat` 通过 `ownerCtx` 解析隔离的语音服务。
+
+### 测试
+
+- 在 `packages/experimental/course/tests/remote-wiring.spec.ts` 新增隔离 `textToSpeech` 上下文的 `ownerCtx` 回归测试。
+- 调整 `apps/web/tests/course.e2e.ts` 右侧栏舞台标签匹配规则，兼容空闲标签与当前课程标题/主题动态更新后的标签名。
+
+## [0.3.0] - 2026-12-12
+
+> 兼容 DSH `^0.3.0-alpha.1`（Node `^24.22.3 || >=26.13.1`）· 独立包安装提交：`8bda2465c6e7947a4cf8078cb12a5538e8ffce5d` · [Release 说明](docs/releases/v0.3.0.md)
+
+### 新增
+
+- **`/course` 快速开课**：`CourseRemoteController.startCourse` 在主 Agent 空闲时自动投递 `followup` 触发备课与授课；拆分 `CoursePanels.tsx` 提供更清晰的舞台控制与启动面板。
+- **CodeMirror 按需拆包**：将 CodeMirror 6 拆分为懒加载异步 chunk（`CodeMirrorEditor.tsx` -> `lib/client.CodeMirrorEditor.js`），降低 Web 客户端首屏体积；`export-standalone.ts` 自动收集并声明所有 `lib/client.*.js` 拆分产物。
+- **跨清屏的节拍回放缓存**：`LiveBeatBufferController` 缓存历史板书步骤，支持在 `clearBoard` 之后仍准确还原任意历史节拍的板书快照。
+- **仿真参数无重连同步**：`SimStage` 支持通过已有 `MessagePort` 将外部参数更新（如节拍回放、`RESUME_FROM_QA` 恢复）直接同步到沙盒 iframe，无需重新握手。
+- **多语言学习提示词与 `window.DshSim`**：`prompts.ts` 与 `skills/interactive-course.md` 改为跟随学习者语言进行纯口语讲解，并支持更简洁的 `window.DshSim` 仿真协议封装。
+
+### 修复
+
+- **答疑返回后自动续讲**：`CourseService.resumeFromQa` 在主课曾被举手打断时通过 `agent.followup` 自动续推暂停节拍，避免返回课堂后静默停滞。
+- **举手异常与中止恢复**：`CourseService.raiseHand` 先提交状态再取消运行中的主 Agent，并在中止或异常时自动销毁孤儿 Q&A 子会话（`forkedHandle.dispose()`）。
+- **音频倍速、静音与上下文释放**：
+  - `CourseAudioOutput` 支持 Web Audio 播放倍速（限幅 `[0.7, 1.5]`），在暂停后结束/取消播放时正确恢复挂起的 `AudioContext`，并按插件挂载作用域创建与释放实例（不再使用模块级单例）。
+  - `TtsQueue.setVoiceEnabled(false)` 立即静音当前发声节拍并无缝切换到静音字幕计时器。
+  - 浏览器 `SpeechSynthesis` 默认语言与 Sim iframe `locale` 改为跟随文档/浏览器语言，不再硬编码 `zh-CN`。
+
+### 变更与移除
+
+- `plugin:course/state` 升级至 v2 紧凑持久化记录格式（`compactCourseStateForRecord`），避免每次状态转移重复持久化大块代码与仿真 HTML；将 `unspokenVisualCount` 纳入状态机状态。
+- 内置 `assert-never.ts`，移除对 `@deepseek-ai/dsh-util-values` 的 peer 依赖。
+- 移除未使用的 Edge-TTS stub 与旧 `createHostRpcTtsBackend` 死代码。
+
+## [0.2.0] - 2026-12-11
+
+> 兼容 DSH `^0.3.0-alpha.1`（Node `^24.22.3 || >=26.13.1`）· 独立包安装提交：`2c170a1ceabb4cee9052c4cd2bcdccb2fa1a2bc3`
+
+### 变更
+
+- 迁移至 DSH `0.3.0-alpha.1`：更新 `engines.dsh` 为 `^0.3.0-alpha.1`，同步更新 `@deepseek-ai/dsh-*`、`@deepseek-ai/cordis`（`~4.2.0-alpha.4`）和 `@deepseek-ai/schemastery`（`~3.20.0-alpha.4`）的 `peerDependencies`。
+- 将课程工具定义中的 `environment` 字段迁移为 DSH 0.3 的 `host` 字段（`host: 'independent'`）。
+- 更新单元测试脚手架以适配 `@deepseek-ai/dsh-agent-loop-testkit`。
+- 更新 DSH 仓库源码集成补丁为 `repo-patches/deepseek-harness-dsh-v0.3.0-alpha.1.patch`，重新导出独立包 `0.2.0`。
+
+## [0.1.0] - 2026-12-08
+
+> 兼容 DSH `0.2.x`（`^0.2.3-alpha.4`）· 独立包安装提交：`cc936e47061cc4da303eb6f5c6b29838159c6015`
+
+### 新增
+
+- **显式教学状态机与持久化投影**：实现 `IDLE / PLANNING / TEACHING / PAUSED_QA / CHECKPOINT` 状态机与 `plugin:course/state` 会话投影。
+- **完整课程工具集与技能**：提供生命周期工具（`course_start_planning`、`course_commit_outline`、`course_complete`）、五个授课舞台工具（`math_append_step`、`code_apply_patch`、`stage_mount_sim`、`speak_beat`、`checkpoint_prompt`）、分阶段系统提示词与 `interactive-course` Skill。
+- **右侧栏三合一互动课程舞台**：KaTeX 分步公式黑板、CodeMirror 6 增量代码演练场、支持 `dsh-course-sim/v1` 双向参数同步的沙盒 iframe 交互仿真。
+- **实时 RPC、举手答疑与流式语音**：接入 Typert `@Remote`（`CourseRemoteController`）、`/course` 命令、独立侧栏子会话 Q&A Fork、N+1 节拍预取、流式 PCM 播放与三层语音回退（DeepSeek 云端语音 → 浏览器朗读 → 静音字幕节奏）。
+- **多语言、隔离 Bundle 与独立分发包**：内置 8 种界面语言（`zh`/`en`/`ja`/`es`/`fr`/`de`/`ru`/`pt`）、隔离 `textToSpeech` 的 `course-bundle`（`cordis.patch.yml`）、预构建独立包 `dist-standalone/` 及导出脚本 `export-standalone.ts`，并补齐单元测试与 Web E2E 测试脚本。
+
+[Unreleased]: https://github.com/error1688/dsh-plugin-course/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/error1688/dsh-plugin-course/compare/v0.3.0...v0.3.1
+[0.3.0]: https://github.com/error1688/dsh-plugin-course/compare/2c170a1...v0.3.0
+[0.2.0]: https://github.com/error1688/dsh-plugin-course/compare/cc936e4...2c170a1
+[0.1.0]: https://github.com/error1688/dsh-plugin-course/commit/cc936e47061cc4da303eb6f5c6b29838159c6015

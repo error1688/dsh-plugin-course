@@ -1,0 +1,134 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Git tag to publish or update a GitHub Release for (e.g. v0.3.1)'
+        required: true
+        type: string
+      prerelease:
+        description: 'Mark this release as a pre-release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish-release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Resolve and validate tag
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_PRERELEASE: ${{ github.event.inputs.prerelease }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$REF_NAME"
+          fi
+
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.+-]+)?$'; then
+            echo "::error::Invalid release tag format: $TAG (expected vX.Y.Z)"
+            exit 1
+          fi
+
+          if ! git rev-parse --verify "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::Git tag does not exist in repository: $TAG"
+            exit 1
+          fi
+
+          VERSION="${TAG#v}"
+          PRERELEASE="false"
+          if [ "$INPUT_PRERELEASE" = "true" ] || printf '%s' "$VERSION" | grep -q '-'; then
+            PRERELEASE="true"
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+
+      - name: Verify standalone bundle and version match
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TAG_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          node scripts/verify-standalone.mjs
+          if [ "$EVENT_NAME" = "push" ]; then
+            PKG_VERSION=$(node -p "JSON.parse(require('node:fs').readFileSync('dist-standalone/package.json', 'utf8')).version")
+            if [ "$PKG_VERSION" != "$TAG_VERSION" ]; then
+              echo "::error::Tag version ($TAG_VERSION) does not match dist-standalone/package.json ($PKG_VERSION)"
+              exit 1
+            fi
+          fi
+
+      - name: Resolve release notes
+        id: notes
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          set +e
+          node scripts/extract-release-notes.mjs "$TAG" > "$NOTES_FILE"
+          STATUS=$?
+          set -e
+          if [ "$STATUS" -eq 0 ]; then
+            echo "mode=file" >> "$GITHUB_OUTPUT"
+            echo "path=$NOTES_FILE" >> "$GITHUB_OUTPUT"
+          elif [ "$STATUS" -eq 2 ]; then
+            echo "mode=generate" >> "$GITHUB_OUTPUT"
+          else
+            exit "$STATUS"
+          fi
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          NOTES_MODE: ${{ steps.notes.outputs.mode }}
+          NOTES_PATH: ${{ steps.notes.outputs.path }}
+        run: |
+          EXTRA_ARGS=()
+          if [ "$PRERELEASE" = "true" ]; then
+            EXTRA_ARGS+=(--prerelease)
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            if [ "$NOTES_MODE" = "file" ]; then
+              gh release edit "$TAG" --title "$TAG" --notes-file "$NOTES_PATH"
+            else
+              echo "Release $TAG already exists and no custom notes file was found; keeping existing notes."
+            fi
+          else
+            if [ "$NOTES_MODE" = "file" ]; then
+              gh release create "$TAG" --title "$TAG" --notes-file "$NOTES_PATH" "${EXTRA_ARGS[@]}"
+            else
+              gh release create "$TAG" --title "$TAG" --generate-notes "${EXTRA_ARGS[@]}"
+            fi
+          fi

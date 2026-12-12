@@ -579,7 +579,8 @@ describe('Client stage React component coverage', () => {
     expect(mockView.getByTestId('course-stage-root').getAttribute('data-stage-source')).toBe('idle')
     mockView.unmount()
 
-    // CourseStageView in Live mode: single_choice checkpoint + collapse/expand + predict_sim checkpoint + remote error dismiss + Mock toggle via More menu
+    // CourseStageView in Live mode: single_choice checkpoint + collapse/expand + predict_sim
+    // checkpoint + remote error dismiss + Mock toggle via More menu
     const sPlan = transitionCourseState(createInitialCourseState(), {
       type: 'START_PLANNING',
       topic: 'Oscillators',

@@ -619,13 +619,13 @@ export function CourseStageView({
         raiseHandSeqRef.current = seq
         void Promise.resolve(onRaiseHand(anchor, detail)).then(
           (accepted) => {
-            if (isLive && accepted === false && raiseHandSeqRef.current === seq) {
+            if (accepted === false && raiseHandSeqRef.current === seq) {
               setLiveUi(prev => ({ ...prev, raisedQuestion: null }))
               liveBufferRef.current?.resumeFromQa()
             }
           },
           () => {
-            if (isLive && raiseHandSeqRef.current === seq) {
+            if (raiseHandSeqRef.current === seq) {
               setLiveUi(prev => ({ ...prev, raisedQuestion: null }))
               liveBufferRef.current?.resumeFromQa()
             }
@@ -1008,6 +1008,14 @@ export function CourseStageView({
     }
   }, [onSignInForTts, handleEnterDemo, handleReturnToLive, handleExitDemo, onAbortCourse])
 
+  const handleCloseMoreMenu = useCallback(() => {
+    setMoreMenuOpen(false)
+  }, [])
+
+  const handleRequestIdleLaunch = useCallback(() => {
+    setIdleLaunchRequested(true)
+  }, [])
+
   const layoutOptions = useMemo(
     () => [
       { value: 'tabs' as const, label: t('stage.layoutTabs') },
@@ -1144,7 +1152,7 @@ export function CourseStageView({
 
           <Menu
             open={moreMenuOpen}
-            onClose={() => { setMoreMenuOpen(false) }}
+            onClose={handleCloseMoreMenu}
             align="end"
             side="bottom"
             portal
@@ -1195,7 +1203,7 @@ export function CourseStageView({
             <Button
               variant="outline"
               size="sm"
-              onClick={() => { setIdleLaunchRequested(true) }}
+              onClick={handleRequestIdleLaunch}
             >
               {t('stage.newCourse')}
             </Button>
@@ -1226,7 +1234,7 @@ export function CourseStageView({
       )}
 
       <div className={css.stageWorkspace}>
-        {isPlanning && projection !== null ? (
+        {isPlanning ? (
           <CoursePlanningCard
             topic={projectedView.title.length > 0 ? projectedView.title : t('tab.title')}
             goal={projection.planningGoal}

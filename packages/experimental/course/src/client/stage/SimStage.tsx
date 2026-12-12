@@ -89,7 +89,7 @@ function readHostThemeSnapshot(
   /* v8 ignore next -- browser-only DOM guard; document always exists in jsdom/browser */
   if (typeof document === 'undefined') return { mode: theme?.colorScheme ?? 'light', tokens: {} }
   const mode: 'light' | 'dark' = theme?.colorScheme === 'dark' ? 'dark' : 'light'
-  const sampleNode = hostElement ?? document.body ?? document.documentElement
+  const sampleNode = hostElement ?? document.body
   const computed = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(sampleNode) : null
   const tokens: Record<string, string> = {}
   if (computed !== null) {
@@ -109,6 +109,33 @@ function readHostThemeSnapshot(
   if (accent !== undefined) tokens['--dsw-accent-primary'] = accent
   if (sans !== undefined) tokens['--dsw-font-sans'] = sans
   return { mode, tokens }
+}
+
+function SimToggleControl({
+  control,
+  checked,
+  onControlChange,
+}: {
+  readonly control: Extract<SimControl, { readonly kind: 'toggle' }>
+  readonly checked: boolean
+  readonly onControlChange: (control: SimControl, value: SimParamValue) => void
+}): ReactNode {
+  const handleChange = useCallback(
+    (next: boolean) => {
+      onControlChange(control, next)
+    },
+    [control, onControlChange],
+  )
+  return (
+    <div className={css.toggleRow}>
+      <span className={css.controlLabel}>{control.label}</span>
+      <Switch
+        checked={checked}
+        label={control.label}
+        onChange={handleChange}
+      />
+    </div>
+  )
 }
 
 /**
@@ -371,6 +398,10 @@ export function SimStage({
     sendControlAction('reset')
   }, [mountDescriptor, onParamsChange, postOverPort, sendControlAction])
 
+  const handleReload = useCallback(() => {
+    setReloadCount(count => count + 1)
+  }, [])
+
   const errorNoticeText =
     status === 'timeout'
       ? t('sim.statusTimeout')
@@ -476,7 +507,7 @@ export function SimStage({
                     variant="outline"
                     size="sm"
                     icon={<IconRefreshOutlineRegular size={14} />}
-                    onClick={() => { setReloadCount(count => count + 1) }}
+                    onClick={handleReload}
                   >
                     {t('sim.reload')}
                   </Button>
@@ -536,14 +567,12 @@ export function SimStage({
                 if (control.kind === 'toggle') {
                   const boolVal = typeof currentVal === 'boolean' ? currentVal : control.default_value
                   return (
-                    <div key={control.name} className={css.toggleRow}>
-                      <span className={css.controlLabel}>{control.label}</span>
-                      <Switch
-                        checked={boolVal}
-                        label={control.label}
-                        onChange={(next) => { handleControlChange(control, next) }}
-                      />
-                    </div>
+                    <SimToggleControl
+                      key={control.name}
+                      control={control}
+                      checked={boolVal}
+                      onControlChange={handleControlChange}
+                    />
                   )
                 }
                 const strVal = typeof currentVal === 'string' ? currentVal : control.default_value

@@ -7,8 +7,8 @@
  * @module @deepseek-ai/dsh-course/client/stage/QaOverlay
  */
 
-import { useEffect, useRef, useState } from 'react'
-import type { ReactNode, SyntheticEvent } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ChangeEvent, ReactNode, SyntheticEvent } from 'react'
 import clsx from 'clsx'
 import type { SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
 import {
@@ -167,10 +167,14 @@ export function QaOverlay({
     onSubmitQuestion?.(trimmed)
   }
 
-  const handleBack = (): void => {
+  const handleBack = useCallback((): void => {
     const trimmedSummary = summaryDraft.trim()
     onBackToClass(trimmedSummary.length > 0 ? trimmedSummary : undefined)
-  }
+  }, [summaryDraft, onBackToClass])
+
+  const handleDraftChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setDraft(event.target.value)
+  }, [])
 
   const hasContextBody = serializedContext.trim().length > 0
 
@@ -302,7 +306,7 @@ export function QaOverlay({
                   aria-label={t('qa.questionLabel')}
                   placeholder={t('qa.questionPlaceholder')}
                   value={draft}
-                  onChange={(event) => { setDraft(event.target.value) }}
+                  onChange={handleDraftChange}
                 />
                 <Button
                   type="submit"

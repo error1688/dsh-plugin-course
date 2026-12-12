@@ -43,6 +43,23 @@ const TOPIC_SUGGESTION_KEYS: readonly CourseLocaleKey[] = [
   'stage.topicSuggestion4',
 ]
 
+function TopicSuggestionPill({
+  label,
+  onSelect,
+}: {
+  readonly label: string
+  readonly onSelect: (topic: string) => void
+}): ReactNode {
+  const handleClick = useCallback(() => {
+    onSelect(label)
+  }, [label, onSelect])
+  return (
+    <Pill className={css.suggestionPill} onClick={handleClick}>
+      {label}
+    </Pill>
+  )
+}
+
 /** Inputs of {@link CourseIdleHero}. */
 export interface CourseIdleHeroProps extends PropsLocale<typeof NS> {
   readonly onStartCourse?: ((topic: string) => void | Promise<void>) | undefined
@@ -133,13 +150,11 @@ export function CourseIdleHero({
               {TOPIC_SUGGESTION_KEYS.map((key) => {
                 const label = t(key)
                 return (
-                  <Pill
+                  <TopicSuggestionPill
                     key={key}
-                    className={css.suggestionPill}
-                    onClick={() => { handleSelectSuggestion(label) }}
-                  >
-                    {label}
-                  </Pill>
+                    label={label}
+                    onSelect={handleSelectSuggestion}
+                  />
                 )
               })}
             </div>
@@ -194,6 +209,10 @@ export function CoursePlanningCard({
   onAbortCourse,
   t,
 }: CoursePlanningCardProps): ReactNode {
+  const handleAbortClick = useCallback(() => {
+    void onAbortCourse?.()
+  }, [onAbortCourse])
+
   return (
     <div className={css.planningWrap} role="status" data-testid="course-planning-card">
       <section className={css.planningCard}>
@@ -228,7 +247,7 @@ export function CoursePlanningCard({
                   <span className={clsx(css.planningItemLabel, done && css.planningItemDone)}>
                     {t(step.labelKey)}
                   </span>
-                  {matches.map((artifact) => (
+                  {matches.map(artifact => (
                     <span key={`${artifact.kind}-${artifact.label}`} className={css.planningArtifact}>
                       {artifact.summary ? `${artifact.label} · ${artifact.summary}` : artifact.label}
                     </span>
@@ -245,7 +264,7 @@ export function CoursePlanningCard({
               variant="ghost"
               size="sm"
               data-testid="course-abort-button"
-              onClick={() => { void onAbortCourse() }}
+              onClick={handleAbortClick}
             >
               {t('stage.planningCancel')}
             </Button>
@@ -329,6 +348,10 @@ export function CourseCheckpointCard({
       setSubmitting(false)
     }
   }, [checkpoint, onSkipCheckpoint, submitting])
+
+  const handleSkipClick = useCallback(() => {
+    void handleSkip()
+  }, [handleSkip])
 
   const handleAttachSimSnapshot = useCallback(() => {
     if (simSnapshotSummary.length === 0) return
@@ -442,7 +465,7 @@ export function CourseCheckpointCard({
                       variant="ghost"
                       size="sm"
                       disabled={submitting}
-                      onClick={() => { void handleSkip() }}
+                      onClick={handleSkipClick}
                     >
                       {t('stage.checkpointSkip')}
                     </Button>

@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-course",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Experimental interactive math and programming course bundle with isolated speech synthesis",
   "license": "MIT",
   "icon": "./icon.svg",

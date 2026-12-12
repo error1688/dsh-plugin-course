@@ -2249,10 +2249,11 @@ let CourseRemoteController = (() => {
 			});
 		}
 		static inject = ["course", "sessions"];
+		ownerCtx = __runInitializers(this, _instanceExtraInitializers);
 		/** @param ctx - Host Cordis context carrying `course` and `sessions`. */
 		constructor(ctx) {
 			super(ctx, "courseRemote", { namespace: "course" });
-			__runInitializers(this, _instanceExtraInitializers);
+			this.ownerCtx = ctx;
 		}
 		/**
 		* Enter `PLANNING` from `IDLE` for a live Session.
@@ -2386,7 +2387,7 @@ let CourseRemoteController = (() => {
 		* @returns current status followed by each distinct change.
 		*/
 		async *followTtsStatus(signal) {
-			yield* followHostTtsStatus(this.ctx, signal);
+			yield* followHostTtsStatus(this.ownerCtx, signal);
 		}
 		/**
 		* Synthesize one committed course beat into 200ms frames of 16-bit mono PCM.
@@ -2405,7 +2406,7 @@ let CourseRemoteController = (() => {
 				reason: "beat-not-found"
 			});
 			try {
-				yield* streamHostBeatPcmFrames(this.ctx, {
+				yield* streamHostBeatPcmFrames(this.ownerCtx, {
 					text: beat.spokenScript,
 					...request.voice === void 0 ? {} : { voice: request.voice }
 				}, signal);
@@ -3694,6 +3695,7 @@ var CourseService = class extends Service {
 		maxSpokenScriptChars: z.number().step(1).min(32).default(DEFAULT_COURSE_CONFIG.maxSpokenScriptChars).description("Maximum character count of a single spoken beat narration.")
 	});
 	projectionHandle;
+	ownerCtx;
 	sessionLocks = /* @__PURE__ */ new WeakMap();
 	qaInterruptedSessions = /* @__PURE__ */ new WeakSet();
 	config;
@@ -3705,6 +3707,7 @@ var CourseService = class extends Service {
 	*/
 	constructor(ctx, config = {}) {
 		super(ctx, "course");
+		this.ownerCtx = ctx;
 		this.config = {
 			maxLatexBytes: config.maxLatexBytes ?? DEFAULT_COURSE_CONFIG.maxLatexBytes,
 			maxCodeBytes: config.maxCodeBytes ?? DEFAULT_COURSE_CONFIG.maxCodeBytes,
@@ -3723,7 +3726,7 @@ var CourseService = class extends Service {
 		this.ctx.inject(["skills"], (scope) => {
 			registerCourseSkill(scope);
 		});
-		new CourseRemoteController(this.ctx);
+		new CourseRemoteController(this.ownerCtx);
 	}
 	/**
 	* Read the current projected course state of one Session.

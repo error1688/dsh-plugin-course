@@ -90,10 +90,12 @@ function mapCourseFailure(error: unknown): never {
  */
 export class CourseRemoteController extends TypertRemoteService {
   static inject = ['course', 'sessions']
+  private readonly ownerCtx: Context
 
   /** @param ctx - Host Cordis context carrying `course` and `sessions`. */
   constructor(ctx: Context) {
     super(ctx, 'courseRemote', { namespace: 'course' })
+    this.ownerCtx = ctx
   }
 
   /**
@@ -247,7 +249,7 @@ export class CourseRemoteController extends TypertRemoteService {
    */
   @Remote({ mode: 'stream' })
   async *followTtsStatus(signal: AbortSignal): AsyncIterable<CourseTtsStatus> {
-    yield* followHostTtsStatus(this.ctx, signal)
+    yield* followHostTtsStatus(this.ownerCtx, signal)
   }
 
   /**
@@ -277,7 +279,7 @@ export class CourseRemoteController extends TypertRemoteService {
 
     try {
       yield* streamHostBeatPcmFrames(
-        this.ctx,
+        this.ownerCtx,
         {
           text: beat.spokenScript,
           ...(request.voice === undefined ? {} : { voice: request.voice }),

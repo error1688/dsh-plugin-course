@@ -23,6 +23,7 @@ declare module '@deepseek-ai/cordis' {
  */
 export declare class CourseRemoteController extends TypertRemoteService {
     static inject: string[];
+    private readonly ownerCtx;
     /** @param ctx - Host Cordis context carrying `course` and `sessions`. */
     constructor(ctx: Context);
     /**

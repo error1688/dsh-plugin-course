@@ -126,6 +126,7 @@ export declare class CourseService extends Service {
         maxSpokenScriptChars: z<number, number, "defined">;
     }>>, "plain">;
     private projectionHandle;
+    private readonly ownerCtx;
     private readonly sessionLocks;
     private readonly qaInterruptedSessions;
     private readonly config;

@@ -255,6 +255,7 @@ export class CourseService extends Service {
   })
 
   private projectionHandle: ProjectionHandle<CourseState | null> | undefined
+  private readonly ownerCtx: Context
   private readonly sessionLocks = new WeakMap<Session, Promise<void>>()
   private readonly qaInterruptedSessions = new WeakSet<Session>()
   private readonly config: CourseConfig
@@ -267,6 +268,7 @@ export class CourseService extends Service {
    */
   constructor(ctx: Context, config: Partial<CourseConfig> = {}) {
     super(ctx, 'course')
+    this.ownerCtx = ctx
     this.config = {
       maxLatexBytes: config.maxLatexBytes ?? DEFAULT_COURSE_CONFIG.maxLatexBytes,
       maxCodeBytes: config.maxCodeBytes ?? DEFAULT_COURSE_CONFIG.maxCodeBytes,
@@ -286,7 +288,7 @@ export class CourseService extends Service {
     this.ctx.inject(['skills'], (scope) => {
       registerCourseSkill(scope)
     })
-    new CourseRemoteController(this.ctx)
+    new CourseRemoteController(this.ownerCtx)
   }
 
   /**

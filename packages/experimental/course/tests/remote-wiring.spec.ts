@@ -502,4 +502,77 @@ describe('Phase 5 Round 1: CourseRemoteController & ordered beatFrames projectio
     const parsed = courseStateSchema.parse(legacyState)
     expect(parsed.beatFrames).toEqual([])
   })
+
+  it('resolves isolated textToSpeech via ownerCtx when courseRemote is invoked from the root context', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+
+    await ctx.plugin(MemoryTestSessionDataService)
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(AgentRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+
+    // Mirrors `course-bundle/cordis.patch.yml` (`isolate: { textToSpeech: true }`).
+    const isolated = ctx.isolate('textToSpeech')
+    await isolated.plugin(TextToSpeech, { defaultProvider: 'isolated-tts' })
+    const provider: SynthesisProvider = {
+      info: {
+        id: brandString<SynthesisProviderId>('isolated-tts'),
+        name: 'Isolated TTS',
+        location: 'cloud',
+        audio: { encoding: 'pcm-s16le', sampleRate: 24_000 },
+        maxCharacters: 1000,
+        voices: ['stella'],
+      },
+      availability: {
+        snapshot: () => ({ phase: 'ready' }),
+        subscribe: () => () => {},
+      },
+      async *synthesize() {
+        yield Buffer.alloc(9_600)
+      },
+    }
+    const disposeProvider = isolated.textToSpeech.register(provider)
+    onTestFinished(() => disposeProvider())
+    await isolated.plugin(CourseService)
+
+    expect(ctx.get('textToSpeech')).toBeUndefined()
+
+    const mainId = SessionId('course-isolated-tts-1')
+    const mainData = await ctx.sessionData.create(mainId)
+    const mainSession = (ctx.sessions as SessionStore).prepare(mainData, { mode: 'create' })
+    ctx.sessions.enter(mainSession)
+    ctx.sessions.announce(mainSession)
+
+    ctx.course.startPlanning(mainSession, { topic: '孤立语音测试' })
+    ctx.course.commitOutline(mainSession, { courseId: 'c-iso', title: '孤立语音测试', beatsCount: 1 })
+    ctx.course.speakBeat(mainSession, { beatId: 'b1', spokenScript: '这是一段通过隔离语音服务合成的讲稿。' })
+
+    // Invoking via root `ctx.courseRemote` rebinds `this.ctx` to root (as Gateway does).
+    const statusAbort = new AbortController()
+    const statuses: unknown[] = []
+    for await (const status of ctx.courseRemote.followTtsStatus(statusAbort.signal)) {
+      statuses.push(status)
+      statusAbort.abort()
+      break
+    }
+    expect(statuses).toEqual([{
+      state: 'ready',
+      synthesis: { voices: ['stella'], voice: 'stella', sampleRate: 24_000 },
+    }])
+
+    const frames: { pcm: string; sampleRate: number }[] = []
+    for await (const frame of ctx.courseRemote.synthesizeBeat(
+      { sessionId: mainId, beatId: 'b1' },
+      new AbortController().signal,
+    )) {
+      frames.push(frame)
+    }
+    expect(frames).toHaveLength(1)
+    expect(frames[0]?.sampleRate).toBe(24_000)
+    expect(Buffer.from(frames[0]?.pcm ?? '', 'base64').byteLength).toBe(9_600)
+  })
 })

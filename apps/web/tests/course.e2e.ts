@@ -26,6 +26,7 @@ import {
   CODE_FILE_PATH,
   CODE_STDOUT,
   COURSE_TITLE,
+  COURSE_TOPIC,
   LESSON_CLOSING_REPLY,
   MATH_STEP_ID,
   QA_ANSWER_TEXT,
@@ -163,8 +164,12 @@ describe.skipIf(MODE === 'record')('web e2e: interactive course stage, streamed 
     await mainInput.fill('Teach me an interactive lesson on simple harmonic motion.')
     await mainInput.press('Enter')
 
-    // Entering PLANNING/TEACHING auto-opens the right-sidebar course stage tab.
-    await stageTab.waitFor({ timeout: 20_000 })
+    // Entering PLANNING/TEACHING auto-opens the right-sidebar course stage tab
+    // (whose chip title updates from the idle label to the active course title/topic).
+    const activeStageTab = page.getByRole('tab', {
+      name: new RegExp(`Interactive course stage|${COURSE_TITLE}|${COURSE_TOPIC}`),
+    })
+    await activeStageTab.waitFor({ timeout: 20_000 })
     await stageRoot.waitFor({ timeout: 20_000 })
     await page.getByText(LESSON_CLOSING_REPLY, { exact: true }).waitFor({ timeout: 30_000 })
     await lessonSettled

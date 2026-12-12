@@ -33,7 +33,7 @@
 需要 DSH `0.3.0-alpha.1` 或更新的 0.3 版本。在终端运行：
 
 ```sh
-dsh plugin --profile web add "github:error1688/dsh-plugin-course#f3ee014184bf1878897e5949f4a46749c1cb2599&path:dist-standalone"
+dsh plugin --profile web add "github:error1688/dsh-plugin-course#bbcd10bc9bc996a076a977e60fc521fbedc31899&path:dist-standalone"
 ```
 
 装好后插件会自动启用，不用另外配置。
@@ -93,7 +93,7 @@ pnpm install
 ## 更新日志与发布说明
 
 - 更新日志：[CHANGELOG.md](CHANGELOG.md)
-- 各版本 Release 说明：[docs/releases/](docs/releases/README.md)（最新版：[v0.3.1](docs/releases/v0.3.1.md)）
+- 各版本 Release 说明：[docs/releases/](docs/releases/README.md)（最新版：[v0.4.0](docs/releases/v0.4.0.md)）
 
 ## 许可
 

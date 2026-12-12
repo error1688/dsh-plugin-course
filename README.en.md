@@ -33,7 +33,7 @@ Any step can be replayed.
 Requires DSH `0.3.0-alpha.1` or a newer 0.3 release. In a terminal:
 
 ```sh
-dsh plugin --profile web add "github:error1688/dsh-plugin-course#f3ee014184bf1878897e5949f4a46749c1cb2599&path:dist-standalone"
+dsh plugin --profile web add "github:error1688/dsh-plugin-course#bbcd10bc9bc996a076a977e60fc521fbedc31899&path:dist-standalone"
 ```
 
 The plugin turns itself on after installing. No setup needed.
@@ -93,7 +93,7 @@ After changes, regenerate `dist-standalone/` with `packages/experimental/course/
 ## Changelog & releases
 
 - Changelog: [CHANGELOG.md](CHANGELOG.md)
-- Release notes: [docs/releases/](docs/releases/README.md) (latest: [v0.3.1](docs/releases/v0.3.1.md))
+- Release notes: [docs/releases/](docs/releases/README.md) (latest: [v0.4.0](docs/releases/v0.4.0.md))
 
 ## License
 

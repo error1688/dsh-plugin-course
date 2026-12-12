@@ -31,7 +31,7 @@
 需要 DSH `0.3.0-alpha.1` 或更新的 0.3 版本。在终端运行：
 
 ```sh
-dsh plugin --profile web add "github:error1688/dsh-plugin-course#2c170a1ceabb4cee9052c4cd2bcdccb2fa1a2bc3&path:dist-standalone"
+dsh plugin --profile web add "github:error1688/dsh-plugin-course#8bda2465c6e7947a4cf8078cb12a5538e8ffce5d&path:dist-standalone"
 ```
 
 装好后插件会自动启用，不用另外配置。

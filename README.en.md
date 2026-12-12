@@ -31,7 +31,7 @@ Any step can be replayed.
 Requires DSH `0.3.0-alpha.1` or a newer 0.3 release. In a terminal:
 
 ```sh
-dsh plugin --profile web add "github:error1688/dsh-plugin-course#2c170a1ceabb4cee9052c4cd2bcdccb2fa1a2bc3&path:dist-standalone"
+dsh plugin --profile web add "github:error1688/dsh-plugin-course#8bda2465c6e7947a4cf8078cb12a5538e8ffce5d&path:dist-standalone"
 ```
 
 The plugin turns itself on after installing. No setup needed.

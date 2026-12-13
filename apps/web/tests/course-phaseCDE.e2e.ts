@@ -249,6 +249,69 @@ describe.skipIf(MODE === 'record')('web e2e: course Phases C, D & E acceptance a
     const rpSlot = moduleSlot(ROLEPLAY_MODULE_ID)
     await expect.poll(() => rpSlot.isVisible(), { timeout: 10_000 }).toBe(true)
     await rpSlot.getByText(/Parisian Cafe/i).first().waitFor({ timeout: 10_000 })
+
+    const assertRoleplayInputClearOfCheckpoint = async (label: string): Promise<void> => {
+      const rpInput = rpSlot.getByTestId('roleplay-reply-input')
+      const rpSendBtn = rpSlot.getByTestId('roleplay-send-btn')
+      const cpDock = stageRoot().getByTestId('course-checkpoint-dock')
+      const [slotBox, inputBox, sendBox, cpBox] = await Promise.all([
+        rpSlot.boundingBox(),
+        rpInput.boundingBox(),
+        rpSendBtn.boundingBox(),
+        cpDock.boundingBox(),
+      ])
+      expect(slotBox, `${label}: roleplay slot box`).not.toBeNull()
+      expect(inputBox, `${label}: roleplay input box`).not.toBeNull()
+      expect(sendBox, `${label}: roleplay send box`).not.toBeNull()
+      expect(cpBox, `${label}: checkpoint dock box`).not.toBeNull()
+      if (slotBox === null || inputBox === null || sendBox === null || cpBox === null) return
+
+      // Roleplay composer sits strictly above the docked checkpoint panel and stays unclipped inside its slot.
+      expect(inputBox.y + inputBox.height, `${label}: input above checkpoint`).toBeLessThanOrEqual(cpBox.y + 1)
+      expect(sendBox.y + sendBox.height, `${label}: send button above checkpoint`).toBeLessThanOrEqual(cpBox.y + 1)
+      expect(inputBox.y, `${label}: input inside slot top`).toBeGreaterThanOrEqual(slotBox.y - 1)
+      expect(inputBox.y + inputBox.height, `${label}: input inside slot bottom`).toBeLessThanOrEqual(slotBox.y + slotBox.height + 1)
+
+      // Hit-testing the center of the input box reaches the input directly with no covering overlay.
+      const hitTestId = await page.evaluate(
+        ({ x, y }) => document.elementFromPoint(x, y)?.getAttribute('data-testid') ?? null,
+        { x: inputBox.x + inputBox.width / 2, y: inputBox.y + inputBox.height / 2 },
+      )
+      expect(hitTestId, `${label}: hit target at roleplay input center`).toBe('roleplay-reply-input')
+    }
+
+    const assertDockControlsClear = async (label: string): Promise<void> => {
+      const rootBox = await stageRoot().boundingBox()
+      const beatBox = await stageRoot().getByTestId('course-live-beat-progress').boundingBox()
+      const transcriptBox = await stageRoot().getByTestId('course-transcript-toggle').boundingBox()
+      const speedBox = await stageRoot().getByTestId('course-speed-button').boundingBox()
+      const raiseHandBox = await stageRoot().getByTestId('course-raise-hand-button').boundingBox()
+      expect(rootBox, `${label}: stage root box`).not.toBeNull()
+      expect(beatBox, `${label}: beat progress box`).not.toBeNull()
+      expect(transcriptBox, `${label}: transcript toggle box`).not.toBeNull()
+      expect(speedBox, `${label}: speed button box`).not.toBeNull()
+      expect(raiseHandBox, `${label}: raise hand button box`).not.toBeNull()
+      if (rootBox === null || beatBox === null || transcriptBox === null || speedBox === null || raiseHandBox === null) return
+
+      interface BoxRect {
+        readonly x: number
+        readonly y: number
+        readonly width: number
+        readonly height: number
+      }
+      const overlaps = (a: BoxRect, b: BoxRect): boolean =>
+        a.x < b.x + b.width - 1 && a.x + a.width > b.x + 1
+        && a.y < b.y + b.height - 1 && a.y + a.height > b.y + 1
+
+      expect(overlaps(beatBox, transcriptBox), `${label}: Beat progress must not overlap transcript toggle`).toBe(false)
+      expect(overlaps(beatBox, speedBox), `${label}: Beat progress must not overlap speed button`).toBe(false)
+      expect(overlaps(transcriptBox, speedBox), `${label}: transcript toggle must not overlap speed button`).toBe(false)
+      expect(speedBox.x + speedBox.width, `${label}: speed button inside stage right edge`).toBeLessThanOrEqual(rootBox.x + rootBox.width + 1)
+      expect(raiseHandBox.x + raiseHandBox.width, `${label}: raise hand button inside stage right edge`).toBeLessThanOrEqual(rootBox.x + rootBox.width + 1)
+    }
+
+    await assertRoleplayInputClearOfCheckpoint('collapsed checkpoint')
+    await assertDockControlsClear('desktop light collapsed checkpoint')
     await shot(page, '05-phaseC-roleplay-stage.png')
 
     // Re-expand checkpoint for Phase D screenshot
@@ -265,6 +328,14 @@ describe.skipIf(MODE === 'record')('web e2e: course Phases C, D & E acceptance a
     await hintBtn.click()
     await stageRoot().getByTestId('course-checkpoint-hint-2').waitFor({ timeout: 5_000 })
 
+    // Even with the checkpoint expanded and 2 progressive hints revealed, the Roleplay input stays unblocked and editable.
+    await assertRoleplayInputClearOfCheckpoint('expanded checkpoint with hints')
+    const rpInput = rpSlot.getByTestId('roleplay-reply-input')
+    await rpInput.click()
+    await rpInput.fill('Sur place, s\'il vous plait !')
+    expect(await rpInput.inputValue()).toBe('Sur place, s\'il vous plait !')
+    await rpInput.fill('')
+
     // Cycle WSOLA speed from 1x -> 1.25x
     const speedBtn = stageRoot().getByTestId('course-speed-button')
     await speedBtn.click()
@@ -273,7 +344,31 @@ describe.skipIf(MODE === 'record')('web e2e: course Phases C, D & E acceptance a
     // Trigger Ambient Steering ("Try an analogy")
     await stageRoot().getByTestId('course-steer-analogy').click()
     await stageRoot().getByTestId('course-steering-feedback').waitFor({ timeout: 5_000 })
+    await assertDockControlsClear('desktop light expanded checkpoint')
     await shot(page, '06-phaseD-checkpoint-hints-steering.png')
+
+    // Verify constrained height + narrow stage + dark theme keep Roleplay spacious, dock controls uncollided, and phrasebook readable.
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await expect.poll(() => page.locator('body').evaluate(el => el.hasAttribute('data-ds-dark-theme')), { timeout: 5_000 }).toBe(true)
+    await page.setViewportSize({ width: 1024, height: 680 })
+    await assertRoleplayInputClearOfCheckpoint('compact dark expanded checkpoint')
+    await assertDockControlsClear('compact dark expanded checkpoint')
+    const compactBodyBox = await rpSlot.getByTestId('roleplay-stage-body').boundingBox()
+    expect(compactBodyBox, 'compact dark roleplay stage body box').not.toBeNull()
+    expect(compactBodyBox?.height ?? 0, 'compact dark roleplay stage body retains readable height').toBeGreaterThanOrEqual(100)
+    await shot(page, '14-phaseD-roleplay-compact-dark.png')
+
+    const phrasebookBtn = rpSlot.getByTestId('roleplay-phrasebook-toggle')
+    await phrasebookBtn.click()
+    const phrasebook = rpSlot.getByTestId('roleplay-phrasebook')
+    await phrasebook.waitFor({ timeout: 5_000 })
+    const phrasebookBox = await phrasebook.boundingBox()
+    expect(phrasebookBox?.height ?? 0, 'compact dark phrasebook stays unclipped').toBeGreaterThanOrEqual(40)
+    await assertRoleplayInputClearOfCheckpoint('compact dark expanded checkpoint with phrasebook')
+    await phrasebookBtn.click()
+    await page.emulateMedia({ colorScheme: 'light' })
+    await expect.poll(() => page.locator('body').evaluate(el => el.hasAttribute('data-ds-dark-theme')), { timeout: 5_000 }).toBe(false)
+    await page.setViewportSize({ width: 1680, height: 1000 })
 
     // 07: Phase D5 — 5-View Switcher -> Notes View
     await stageRoot().getByTestId('course-view-tab-notes').click()

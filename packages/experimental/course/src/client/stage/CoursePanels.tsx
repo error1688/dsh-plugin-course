@@ -4,8 +4,8 @@
  *   recommended topic pills, and an explicit link into the Pendulum Mock Demo.
  * - {@link CoursePlanningCard}: centered preparation card showing planning goal,
  *   target level tag, three-step verification progress, and cancel action.
- * - {@link CourseCheckpointCard}: elevated floating bottom card (collapsible to a
- *   single-line bar so learners can inspect/drag the simulation behind it).
+ * - {@link CourseCheckpointCard}: bottom-docked checkpoint panel below the stage
+ *   surface (collapsible to a compact bar so learners can maximize stage space).
  * @module @deepseek-ai/dsh-course/client/stage/CoursePanels
  */
 
@@ -641,11 +641,11 @@ export interface CourseCheckpointCardProps extends PropsLocale<typeof NS> {
 }
 
 /**
- * Render the active interactive checkpoint as an elevated floating bottom card
- * (`single_choice`, `short_answer`, or `predict_sim`) that can collapse to a
- * single bar so learners can freely inspect or drag the stage behind it.
+ * Render the active interactive checkpoint as a bottom-docked panel below the stage
+ * (`single_choice`, `short_answer`, or `predict_sim`) so it never overlaps stage
+ * inputs or footers, and can collapse to a compact bar to maximize stage height.
  * @param props - active checkpoint metadata, current sim readout summary, and callbacks.
- * @returns floating checkpoint sheet element.
+ * @returns docked checkpoint panel element.
  */
 export function CourseCheckpointCard({
   checkpoint,
@@ -742,172 +742,177 @@ export function CourseCheckpointCard({
   }), [t])
 
   return (
-    <section
-      className={clsx(css.checkpointSheet, collapsed && css.checkpointSheetCollapsed)}
-      aria-label={t('stage.phaseCheckpoint')}
-      data-testid="course-checkpoint-card"
-      data-checkpoint-kind={checkpoint.kind}
+    <div
+      className={clsx(css.checkpointDock, collapsed && css.checkpointDockCollapsed)}
+      data-testid="course-checkpoint-dock"
     >
-      <div className={css.checkpointHeader}>
-        <div className={css.checkpointHeaderLeft}>
-          <Tag tone="info">{t(checkpointKindLocaleKey(checkpoint.kind))}</Tag>
-          {collapsed ? (
-            <span className={css.checkpointCollapsedTitle}>{checkpoint.question}</span>
-          ) : (
-            <Tag tone="quiet">
-              {checkpoint.allowSkip ? t('stage.checkpointAllowSkip') : t('stage.checkpointNoSkip')}
-            </Tag>
-          )}
-        </div>
-        <Tooltip label={collapseLabel} side="top" portal>
-          <button
-            type="button"
-            className={css.iconBtn}
-            aria-label={collapseLabel}
-            aria-expanded={!collapsed}
-            onClick={() => { setCollapsed(prev => !prev) }}
-          >
-            {collapsed
-              ? <IconChevronUpOutlineRegular size={14} />
-              : <IconChevronDownOutlineRegular size={14} />}
-          </button>
-        </Tooltip>
-      </div>
-
-      {!collapsed && (
-        <>
-          <div className={css.checkpointQuestion} data-testid="course-checkpoint-question">
-            <MarkdownText text={checkpoint.question} labels={markdownLabels} variant="compact" />
+      <section
+        className={clsx(css.checkpointSheet, collapsed && css.checkpointSheetCollapsed)}
+        aria-label={t('stage.phaseCheckpoint')}
+        data-testid="course-checkpoint-card"
+        data-checkpoint-kind={checkpoint.kind}
+      >
+        <div className={css.checkpointHeader}>
+          <div className={css.checkpointHeaderLeft}>
+            <Tag tone="info">{t(checkpointKindLocaleKey(checkpoint.kind))}</Tag>
+            {collapsed ? (
+              <span className={css.checkpointCollapsedTitle}>{checkpoint.question}</span>
+            ) : (
+              <Tag tone="quiet">
+                {checkpoint.allowSkip ? t('stage.checkpointAllowSkip') : t('stage.checkpointNoSkip')}
+              </Tag>
+            )}
           </div>
-          {hints.length > 0 && (
-            <div className={css.checkpointHintSection} data-testid="course-checkpoint-hints">
-              {revealedHints > 0 && (
-                <ol className={css.checkpointHintList}>
-                  {hints.slice(0, revealedHints).map((hint, idx) => (
-                    <li
-                      key={idx}
-                      className={css.checkpointHintItem}
-                      data-testid={`course-checkpoint-hint-${idx + 1}`}
-                    >
-                      <Tag tone="info">{t('stage.checkpointHintLevel', { level: String(idx + 1) })}</Tag>
-                      <span className={css.checkpointHintText}>{hint}</span>
-                    </li>
-                  ))}
-                </ol>
-              )}
-              {revealedHints < hints.length && (
-                <button
-                  type="button"
-                  className={css.checkpointHintBtn}
-                  data-testid="course-checkpoint-reveal-hint"
-                  onClick={handleRevealNextHint}
-                >
-                  <IconLightOutlineRegular size={13} />
-                  <span>
-                    {t('stage.checkpointRevealHint', {
-                      next: String(revealedHints + 1),
-                      total: String(hints.length),
-                    })}
-                  </span>
-                </button>
-              )}
+          <Tooltip label={collapseLabel} side="top" portal>
+            <button
+              type="button"
+              className={css.iconBtn}
+              aria-label={collapseLabel}
+              aria-expanded={!collapsed}
+              onClick={() => { setCollapsed(prev => !prev) }}
+            >
+              {collapsed
+                ? <IconChevronUpOutlineRegular size={14} />
+                : <IconChevronDownOutlineRegular size={14} />}
+            </button>
+          </Tooltip>
+        </div>
+
+        {!collapsed && (
+          <>
+            <div className={css.checkpointQuestion} data-testid="course-checkpoint-question">
+              <MarkdownText text={checkpoint.question} labels={markdownLabels} variant="compact" />
             </div>
-          )}
-          <form className={css.checkpointForm} onSubmit={(event) => { void handleSubmit(event) }}>
-            {checkpoint.kind === 'single_choice' && checkpoint.options !== undefined && checkpoint.options.length > 0 && (
-              <div className={css.checkpointOptions} role="radiogroup" aria-label={t('stage.checkpointAnswerLabel')}>
-                {checkpoint.options.map((option) => {
-                  const selected = selectedOption === option.id
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      disabled={submitting || onSubmitCheckpoint === undefined}
-                      className={clsx(css.checkpointOption, selected && css.checkpointOptionSelected)}
-                      onClick={() => { setSelectedOption(option.id) }}
-                    >
-                      <span className={clsx(css.radioCircle, selected && css.radioCircleSelected)} aria-hidden="true" />
-                      <span className={css.checkpointOptionId}>{option.id}</span>
-                      <span className={css.checkpointOptionLabel}>
-                        <MarkdownText text={option.label} labels={markdownLabels} variant="compact" />
-                      </span>
-                    </button>
-                  )
-                })}
+            {hints.length > 0 && (
+              <div className={css.checkpointHintSection} data-testid="course-checkpoint-hints">
+                {revealedHints > 0 && (
+                  <ol className={css.checkpointHintList}>
+                    {hints.slice(0, revealedHints).map((hint, idx) => (
+                      <li
+                        key={idx}
+                        className={css.checkpointHintItem}
+                        data-testid={`course-checkpoint-hint-${idx + 1}`}
+                      >
+                        <Tag tone="info">{t('stage.checkpointHintLevel', { level: String(idx + 1) })}</Tag>
+                        <span className={css.checkpointHintText}>{hint}</span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                {revealedHints < hints.length && (
+                  <button
+                    type="button"
+                    className={css.checkpointHintBtn}
+                    data-testid="course-checkpoint-reveal-hint"
+                    onClick={handleRevealNextHint}
+                  >
+                    <IconLightOutlineRegular size={13} />
+                    <span>
+                      {t('stage.checkpointRevealHint', {
+                        next: String(revealedHints + 1),
+                        total: String(hints.length),
+                      })}
+                    </span>
+                  </button>
+                )}
               </div>
             )}
-
-            {checkpoint.kind === 'predict_sim' && simSnapshotSummary.length > 0 && (
-              <div className={css.checkpointSimBar}>
-                <span className={css.checkpointSimText}>
-                  {t('stage.checkpointSimSnapshot', { snapshot: simSnapshotSummary })}
-                </span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={submitting}
-                  onClick={handleAttachSimSnapshot}
-                >
-                  {t('stage.checkpointAttachSimSnapshot')}
-                </Button>
-              </div>
-            )}
-
-            {(checkpoint.kind === 'short_answer' || checkpoint.kind === 'predict_sim') && (
-              <div className={css.checkpointInputRow}>
-                <textarea
-                  className={css.checkpointInput}
-                  rows={2}
-                  aria-label={t('stage.checkpointAnswerLabel')}
-                  placeholder={placeholder}
-                  value={draft}
-                  disabled={submitting || onSubmitCheckpoint === undefined}
-                  onChange={(event) => { setDraft(event.target.value) }}
-                />
-                <CourseVoiceButton
-                  onTranscript={handleVoiceDraft}
-                  onTranscribeVoice={onTranscribeVoice}
-                  hostSttAvailable={hostSttAvailable}
-                  disabled={submitting || onSubmitCheckpoint === undefined}
-                  testId="course-checkpoint-voice-btn"
-                  t={t}
-                />
-              </div>
-            )}
-
-            <div className={css.checkpointActions}>
-              <span className={css.checkpointFooter}>{t('stage.checkpointWaiting')}</span>
-              {(onSubmitCheckpoint !== undefined || (checkpoint.allowSkip && onSkipCheckpoint !== undefined)) && (
-                <div className={css.checkpointButtons}>
-                  {checkpoint.allowSkip && onSkipCheckpoint !== undefined && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={submitting}
-                      onClick={handleSkipClick}
-                    >
-                      {t('stage.checkpointSkip')}
-                    </Button>
-                  )}
-                  {onSubmitCheckpoint !== undefined && (
-                    <Button
-                      type="submit"
-                      variant="primary"
-                      size="sm"
-                      disabled={!canSubmit}
-                    >
-                      {submitLabel}
-                    </Button>
-                  )}
+            <form className={css.checkpointForm} onSubmit={(event) => { void handleSubmit(event) }}>
+              {checkpoint.kind === 'single_choice' && checkpoint.options !== undefined && checkpoint.options.length > 0 && (
+                <div className={css.checkpointOptions} role="radiogroup" aria-label={t('stage.checkpointAnswerLabel')}>
+                  {checkpoint.options.map((option) => {
+                    const selected = selectedOption === option.id
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        disabled={submitting || onSubmitCheckpoint === undefined}
+                        className={clsx(css.checkpointOption, selected && css.checkpointOptionSelected)}
+                        onClick={() => { setSelectedOption(option.id) }}
+                      >
+                        <span className={clsx(css.radioCircle, selected && css.radioCircleSelected)} aria-hidden="true" />
+                        <span className={css.checkpointOptionId}>{option.id}</span>
+                        <span className={css.checkpointOptionLabel}>
+                          <MarkdownText text={option.label} labels={markdownLabels} variant="compact" />
+                        </span>
+                      </button>
+                    )
+                  })}
                 </div>
               )}
-            </div>
-          </form>
-        </>
-      )}
-    </section>
+
+              {checkpoint.kind === 'predict_sim' && simSnapshotSummary.length > 0 && (
+                <div className={css.checkpointSimBar}>
+                  <span className={css.checkpointSimText}>
+                    {t('stage.checkpointSimSnapshot', { snapshot: simSnapshotSummary })}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={submitting}
+                    onClick={handleAttachSimSnapshot}
+                  >
+                    {t('stage.checkpointAttachSimSnapshot')}
+                  </Button>
+                </div>
+              )}
+
+              {(checkpoint.kind === 'short_answer' || checkpoint.kind === 'predict_sim') && (
+                <div className={css.checkpointInputRow}>
+                  <textarea
+                    className={css.checkpointInput}
+                    rows={2}
+                    aria-label={t('stage.checkpointAnswerLabel')}
+                    placeholder={placeholder}
+                    value={draft}
+                    disabled={submitting || onSubmitCheckpoint === undefined}
+                    onChange={(event) => { setDraft(event.target.value) }}
+                  />
+                  <CourseVoiceButton
+                    onTranscript={handleVoiceDraft}
+                    onTranscribeVoice={onTranscribeVoice}
+                    hostSttAvailable={hostSttAvailable}
+                    disabled={submitting || onSubmitCheckpoint === undefined}
+                    testId="course-checkpoint-voice-btn"
+                    t={t}
+                  />
+                </div>
+              )}
+
+              <div className={css.checkpointActions}>
+                <span className={css.checkpointFooter}>{t('stage.checkpointWaiting')}</span>
+                {(onSubmitCheckpoint !== undefined || (checkpoint.allowSkip && onSkipCheckpoint !== undefined)) && (
+                  <div className={css.checkpointButtons}>
+                    {checkpoint.allowSkip && onSkipCheckpoint !== undefined && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={submitting}
+                        onClick={handleSkipClick}
+                      >
+                        {t('stage.checkpointSkip')}
+                      </Button>
+                    )}
+                    {onSubmitCheckpoint !== undefined && (
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        size="sm"
+                        disabled={!canSubmit}
+                      >
+                        {submitLabel}
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </form>
+          </>
+        )}
+      </section>
+    </div>
   )
 }
 

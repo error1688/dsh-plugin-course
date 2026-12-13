@@ -331,4 +331,89 @@ describe('Phase D Client — WSOLA pitch preservation, WAV STT, Settings, Multi-
     fireEvent.click(screen.getByTestId('course-view-tab-flashcards'))
     expect(screen.getByTestId('course-multiview-flashcards')).toBeTruthy()
   })
+
+  it('docks active checkpoints beside RoleplayStageWidget so learner replies remain interactive', async () => {
+    const onWidgetAction = vi.fn()
+    const onSubmitCheckpoint = vi.fn()
+
+    const roleplayCheckpointState: CourseState = {
+      ...createInitialCourseState(),
+      phase: 'CHECKPOINT',
+      pedagogyMode: 'roleplay',
+      outline: {
+        courseId: 'c-roleplay-cp',
+        title: '日语点餐情景对话',
+        topic: 'Ordering food in Japanese',
+        beatsCount: 2,
+        verifiedArtifacts: [],
+      },
+      stage: {
+        layout: 'focus',
+        activeModuleIds: ['rp-1'],
+        moduleOrder: ['rp-1'],
+        modules: {
+          'rp-1': {
+            kind: 'widget',
+            moduleId: 'rp-1',
+            beatId: 'b1',
+            title: '东京咖啡馆点餐',
+            widgetType: 'roleplay_stage',
+            revision: 1,
+            spec: {
+              sceneTitle: 'Tokyo Cafe',
+              setting: 'Order an iced latte politely.',
+              backdropStyle: 'cafe',
+              learnerRole: { name: 'Alex', role: 'Traveler' },
+              partnerRole: { name: 'Yuki', role: 'Barista' },
+              turns: [
+                { id: 't1', speaker: 'partner', text: 'ご注文はお決まりですか？', translation: 'Are you ready to order?' },
+              ],
+              objectives: [{ id: 'o1', label: 'Order politely', done: false }],
+              suggestedReplies: ['アイスラテをお願いします'],
+            },
+          },
+        },
+      },
+      beats: [
+        { beatId: 'b1', beatSeq: 1, spokenScript: '请礼貌点一杯冰拿铁。', speechRate: 1, pauseAfterMs: 200 },
+      ],
+      activeCheckpoint: {
+        checkpointId: 'cp-rp-1',
+        beatId: 'b1',
+        kind: 'single_choice',
+        question: '点餐时最礼貌的表达是哪一个？',
+        options: [
+          { id: 'A', label: 'お願いします' },
+          { id: 'B', label: 'くれ' },
+        ],
+        allowSkip: true,
+      },
+    }
+
+    render(
+      <CourseStageView
+        projection={roleplayCheckpointState}
+        onWidgetAction={onWidgetAction}
+        onSubmitCheckpoint={onSubmitCheckpoint}
+        t={translate}
+      />,
+    )
+
+    const dynamicStage = screen.getByTestId('course-dynamic-stage')
+    const checkpointDock = screen.getByTestId('course-checkpoint-dock')
+    expect(dynamicStage.parentElement).toBe(checkpointDock.parentElement)
+    expect(checkpointDock.previousElementSibling).toBe(dynamicStage)
+
+    const replyInput = await screen.findByTestId('roleplay-reply-input')
+    fireEvent.change(replyInput, { target: { value: 'アイスラテをお願いします' } })
+    fireEvent.click(screen.getByTestId('roleplay-send-btn'))
+    expect(onWidgetAction).toHaveBeenCalledWith(expect.objectContaining({
+      moduleId: 'rp-1',
+      actionType: 'roleplay_send_reply',
+    }))
+
+    fireEvent.click(screen.getByRole('button', { name: zh['stage.checkpointCollapse'] }))
+    expect(screen.getByTestId('course-checkpoint-card').querySelector('button[aria-expanded="false"]')).toBeTruthy()
+    expect(screen.getByTestId('roleplay-reply-input')).toBeTruthy()
+  })
 })

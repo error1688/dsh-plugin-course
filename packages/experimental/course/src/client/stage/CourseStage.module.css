@@ -551,31 +551,44 @@
   display: none;
 }
 
-/* ---------- State 4: Floating Checkpoint Sheet ---------- */
+/* ---------- State 4: Docked Checkpoint Panel ---------- */
+
+.checkpointDock {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: min(48%, max(112px, calc(100% - 270px)));
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  background: light-dark(var(--dsw-alias-card-fill), var(--dsw-alias-bg-base));
+}
+
+.checkpointDockCollapsed {
+  padding: 6px 14px;
+}
 
 .checkpointSheet {
-  position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 14px;
-  z-index: 15;
+  flex: 0 1 auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  max-width: 560px;
-  max-height: calc(100% - 28px);
+  width: 100%;
+  max-width: 780px;
+  min-height: 0;
   margin: 0 auto;
-  padding: 14px 16px;
+  padding: 12px 14px;
+  box-sizing: border-box;
   overflow-y: auto;
-  border: 0;
-  border-radius: var(--dsw-radius-xl);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg);
   background: var(--dsw-alias-bg-layer-1);
-  box-shadow: var(--dsw-elevation-prominent);
 }
 
 .checkpointSheetCollapsed {
   gap: 0;
-  padding: 8px 10px 8px 14px;
+  padding: 6px 8px 6px 12px;
 }
 
 .checkpointHeader {
@@ -1207,9 +1220,10 @@
 
 .dockControls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 4px 10px;
   min-height: 40px;
   padding: 4px 10px;
 }
@@ -1229,7 +1243,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
+  min-width: auto;
   flex: 1 1 auto;
 }
 
@@ -1346,6 +1360,10 @@
   cursor: not-allowed;
 }
 
+.raiseHandLabel {
+  display: inline;
+}
+
 .srOnly {
   position: absolute;
   width: 1px;
@@ -1381,9 +1399,96 @@
   }
 }
 
-@container (max-width: 440px) {
+@container (max-width: 540px) {
   .progressTrack {
     display: none;
+  }
+}
+
+@container (max-width: 460px) {
+  .focusTabBar {
+    padding: 4px 10px;
+  }
+
+  .checkpointDock {
+    padding: 8px 10px;
+  }
+
+  .checkpointDockCollapsed {
+    padding: 5px 10px;
+  }
+
+  .checkpointSheet {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .checkpointSheetCollapsed {
+    gap: 0;
+    padding: 5px 8px 5px 10px;
+  }
+
+  .captionToggle {
+    padding: 6px 10px;
+  }
+
+  .dockControls {
+    gap: 4px 6px;
+    min-height: 34px;
+    padding: 4px 8px;
+  }
+
+  .dockLeft {
+    gap: 1px;
+  }
+
+  .dockControls .iconBtn {
+    width: 24px;
+    height: 24px;
+  }
+
+  .dockCenter {
+    flex: 1 1 auto;
+    min-width: max-content;
+  }
+
+  .progressLabel {
+    font: var(--dsw-font-xxxs-11);
+  }
+
+  .dockRight {
+    gap: 3px;
+  }
+
+  .speedBtn {
+    min-width: 34px;
+    height: 24px;
+    padding: 0 4px;
+  }
+
+  .raiseHandBtn {
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+  }
+
+  .raiseHandLabel {
+    display: none;
+  }
+
+  .subBar {
+    gap: 6px;
+    padding: 4px 10px;
+  }
+
+  .modeTriggerBtn {
+    max-width: 128px;
+    padding: 0 7px;
+  }
+
+  .steeringRow {
+    padding: 4px 10px;
   }
 }
 
@@ -1453,22 +1558,29 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex: none;
+  min-width: 0;
   padding: 5px 12px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-layer-1);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .viewSwitcher {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  flex-wrap: wrap;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .viewTab {
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: 4px;
   height: 24px;
   padding: 0 8px;
@@ -1478,6 +1590,7 @@
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xxxs-11);
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition: background-color var(--ds-transition-duration-fast) var(--ds-ease-in-out),
     color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
@@ -1491,6 +1604,7 @@
 .subBarRight {
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: 6px;
 }
 
@@ -1499,14 +1613,24 @@
   align-items: center;
   gap: 4px;
   height: 24px;
+  max-width: 180px;
   padding: 0 8px;
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xxxs-11);
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
+}
+
+.modeTriggerLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .speedBtn {
@@ -1531,31 +1655,39 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-width: 0;
   padding: 4px 12px;
   border-top: 0.5px solid var(--dsw-alias-border-l1);
   background: var(--dsw-alias-bg-layer-1);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .steeringChips {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  flex-wrap: wrap;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .steeringChip {
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: 4px;
   height: 22px;
   padding: 0 8px;
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xxxs-11);
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition: border-color var(--ds-transition-duration-fast) var(--ds-ease-in-out),
     color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
@@ -1567,6 +1699,12 @@
 }
 
 .steeringFeedback {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font: var(--dsw-font-xxxs-11);
   color: var(--dsw-alias-label-tertiary);
 }

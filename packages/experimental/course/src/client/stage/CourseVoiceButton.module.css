@@ -6,20 +6,24 @@
   min-width: 30px;
   height: 30px;
   padding: 0 8px;
-  border-radius: 8px;
-  border: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.12));
-  background: var(--dsw-alias-bg-l2, #ffffff);
-  color: var(--dsw-alias-label-secondary, #4b5563);
-  font-size: 12px;
+  border-radius: var(--dsw-radius-sm);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
   font-weight: 500;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition: background-color var(--ds-transition-duration-fast) var(--ds-ease-in-out),
+    color var(--ds-transition-duration-fast) var(--ds-ease-in-out),
+    border-color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 
-.voiceBtn:hover:not(:disabled) {
-  background: var(--dsw-alias-bg-hover, rgba(0, 0, 0, 0.05));
-  color: var(--dsw-alias-label-primary, #111827);
+@media (hover: hover) {
+  .voiceBtn:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 .voiceBtn:disabled {
@@ -28,14 +32,14 @@
 }
 
 .voiceBtnRecording {
-  border-color: var(--dsw-alias-state-error-primary, #dc2626);
-  background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #dc2626) 10%, transparent);
-  color: var(--dsw-alias-state-error-primary, #dc2626);
+  border-color: var(--dsw-alias-state-error-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
+  color: var(--dsw-alias-state-error-primary);
 }
 
 .voiceBtnTranscribing {
-  border-color: var(--dsw-alias-brand-primary, #2563eb);
-  color: var(--dsw-alias-brand-primary, #2563eb);
+  border-color: var(--dsw-alias-state-business-primary);
+  color: var(--dsw-alias-state-business-primary);
 }
 
 .spinner {
@@ -48,7 +52,7 @@
 }
 
 .errorNote {
-  font-size: 11px;
-  color: var(--dsw-alias-state-error-primary, #dc2626);
+  font: var(--dsw-font-xxxs-11);
+  color: var(--dsw-alias-state-error-primary);
   margin-left: 4px;
 }

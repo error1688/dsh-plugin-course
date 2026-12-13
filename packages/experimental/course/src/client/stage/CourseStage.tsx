@@ -2043,7 +2043,7 @@ export function CourseStageView({
                   onClick={handleToggleModeMenu}
                 >
                   <IconSparkleRegular size={12} />
-                  <span>{t(pedagogyModeLabelKey(activePedagogyMode))}</span>
+                  <span className={css.modeTriggerLabel}>{t(pedagogyModeLabelKey(activePedagogyMode))}</span>
                   <IconChevronDownOutlineRegular size={11} />
                 </button>
               )}
@@ -2625,15 +2625,19 @@ export function CourseStageView({
                 </button>
               </Tooltip>
 
-              <button
-                type="button"
-                className={css.raiseHandBtn}
-                disabled={activeQaOpen}
-                onClick={handleDockRaiseHand}
-              >
-                <IconQuestionOutlineRegular size={14} />
-                <span>{t('stage.raiseHand')}</span>
-              </button>
+              <Tooltip label={t('stage.raiseHand')} side="top" portal>
+                <button
+                  type="button"
+                  className={css.raiseHandBtn}
+                  aria-label={t('stage.raiseHand')}
+                  data-testid="course-raise-hand-button"
+                  disabled={activeQaOpen}
+                  onClick={handleDockRaiseHand}
+                >
+                  <IconQuestionOutlineRegular size={14} />
+                  <span className={css.raiseHandLabel}>{t('stage.raiseHand')}</span>
+                </button>
+              </Tooltip>
             </div>
           </div>
 

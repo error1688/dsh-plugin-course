@@ -6,7 +6,7 @@
  * @module @deepseek-ai/dsh-course/client/widgets/RoleplayStageWidget
  */
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
 import {
@@ -18,6 +18,7 @@ import {
   IconSendOutlineRegular,
   IconSkillOutlineRegular,
   IconUsersOutlineRegular,
+  Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
   formatWidgetActionSummary,
@@ -62,6 +63,7 @@ export default function RoleplayStageWidget({
   const [hideTranslationsOverride, setHideTranslationsOverride] = useState<boolean | null>(null)
   const [phrasebookOpen, setPhrasebookOpen] = useState(false)
   const [replyDraft, setReplyDraft] = useState('')
+  const stageBodyRef = useRef<HTMLDivElement | null>(null)
 
   const hideTranslations = hideTranslationsOverride ?? spec.hideTranslations
   const doneCount = useMemo(
@@ -117,6 +119,20 @@ export default function RoleplayStageWidget({
     setReplyDraft(prev => prev.trim().length === 0 ? text : `${prev.trim()} ${text}`)
   }, [])
 
+  const handleTogglePhrasebook = useCallback(() => {
+    const next = !phrasebookOpen
+    setPhrasebookOpen(next)
+    if (next && stageBodyRef.current !== null) {
+      stageBodyRef.current.scrollTop = 0
+    }
+  }, [phrasebookOpen])
+
+  const translationToggleLabel = hideTranslations
+    ? t('widget.roleplay.showTranslations')
+    : t('widget.roleplay.hideTranslations')
+  const phrasebookLabel = t('widget.roleplay.phrasebook')
+  const sendReplyLabel = t('widget.roleplay.sendReply')
+
   return (
     <section
       className={css.root}
@@ -130,156 +146,163 @@ export default function RoleplayStageWidget({
           <h3 className={css.title}>{module.title}</h3>
         </div>
         <div className={css.headerActions}>
-          <button
-            type="button"
-            className={clsx(css.toolBtn, hideTranslations && css.toolBtnActive)}
-            data-testid="roleplay-toggle-translations"
-            onClick={() => { setHideTranslationsOverride(prev => !(prev ?? spec.hideTranslations)) }}
-          >
-            {hideTranslations ? <IconEyeOutlineRegular size={13} /> : <IconEyeOffOutlineRegular size={13} />}
-            <span>
-              {hideTranslations ? t('widget.roleplay.showTranslations') : t('widget.roleplay.hideTranslations')}
-            </span>
-          </button>
-          {spec.phrasebook.length > 0 && (
+          <Tooltip label={translationToggleLabel} side="bottom" portal>
             <button
               type="button"
-              className={clsx(css.toolBtn, phrasebookOpen && css.toolBtnActive)}
-              data-testid="roleplay-phrasebook-toggle"
-              onClick={() => { setPhrasebookOpen(o => !o) }}
+              className={clsx(css.toolBtn, hideTranslations && css.toolBtnActive)}
+              aria-label={translationToggleLabel}
+              data-testid="roleplay-toggle-translations"
+              onClick={() => { setHideTranslationsOverride(prev => !(prev ?? spec.hideTranslations)) }}
             >
-              <IconSkillOutlineRegular size={13} />
-              <span>{t('widget.roleplay.phrasebook')}</span>
+              {hideTranslations ? <IconEyeOutlineRegular size={13} /> : <IconEyeOffOutlineRegular size={13} />}
+              <span className={css.toolBtnLabel}>{translationToggleLabel}</span>
             </button>
+          </Tooltip>
+          {spec.phrasebook.length > 0 && (
+            <Tooltip label={phrasebookLabel} side="bottom" portal>
+              <button
+                type="button"
+                className={clsx(css.toolBtn, phrasebookOpen && css.toolBtnActive)}
+                aria-label={phrasebookLabel}
+                aria-expanded={phrasebookOpen}
+                data-testid="roleplay-phrasebook-toggle"
+                onClick={handleTogglePhrasebook}
+              >
+                <IconSkillOutlineRegular size={13} />
+                <span className={css.toolBtnLabel}>{phrasebookLabel}</span>
+              </button>
+            </Tooltip>
           )}
         </div>
       </header>
 
-      <div className={clsx(css.sceneBanner, backdropClassOf(spec.backdropStyle))}>
-        <div className={css.sceneHeadingRow}>
-          <div>
-            <h4 className={css.sceneTitle}>{spec.sceneTitle}</h4>
-            {spec.setting.length > 0 && <p className={css.sceneSetting}>{spec.setting}</p>}
-          </div>
-          {spec.backdropImageUrl !== undefined && (
-            <img src={spec.backdropImageUrl} alt={spec.sceneTitle} className={css.backdropThumb} />
-          )}
-        </div>
-        <div className={css.castGrid}>
-          <div className={css.castCard}>
-            <span className={css.avatar}>
-              {initialsOf(spec.partnerRole.name, spec.partnerRole.avatarLabel)}
-            </span>
-            <div className={css.castMeta}>
-              <span className={css.castName}>{spec.partnerRole.name}</span>
-              <span className={css.castRole}>{spec.partnerRole.role}</span>
-            </div>
-          </div>
-          <div className={css.castCard}>
-            <span className={css.avatar}>
-              {initialsOf(spec.learnerRole.name, spec.learnerRole.avatarLabel)}
-            </span>
-            <div className={css.castMeta}>
-              <span className={css.castName}>{`${spec.learnerRole.name} (${t('widget.roleplay.you')})`}</span>
-              <span className={css.castRole}>{spec.learnerRole.goal ?? spec.learnerRole.role}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {spec.objectives.length > 0 && (
-        <div className={css.objectivesBar} data-testid="roleplay-objectives">
-          <div className={css.objectivesTop}>
-            <span>
-              <IconGoalOutlineRegular size={12} />{' '}
-              {t('widget.roleplay.objectives', { done: doneCount, total: spec.objectives.length })}
-            </span>
-            <span>{`${objectivePct}%`}</span>
-          </div>
-          <div className={css.progressTrack}>
-            <div className={css.progressFill} style={{ width: `${objectivePct}%` }} />
-          </div>
-          <div className={css.objectiveList}>
-            {spec.objectives.map(obj => (
-              <span
-                key={obj.id}
-                data-objective-id={obj.id}
-                data-objective-done={String(obj.done)}
-                className={clsx(css.objectivePill, obj.done && css.objectiveDone)}
+      <div ref={stageBodyRef} className={css.stageBody} data-testid="roleplay-stage-body">
+        {phrasebookOpen && spec.phrasebook.length > 0 && (
+          <div className={css.phrasebookDrawer} data-testid="roleplay-phrasebook">
+            {spec.phrasebook.map((item, idx) => (
+              <button
+                key={`${item.phrase}-${idx}`}
+                type="button"
+                className={css.phraseItem}
+                title={t('widget.roleplay.insertPhrase')}
+                onClick={() => { handleInsertPhrase(item.phrase) }}
               >
-                {obj.done && <IconCheckOutlineRegular size={11} />}
-                <span>{obj.label}</span>
-              </span>
+                <span>
+                  <span className={css.phraseMain}>{item.phrase}</span>
+                  {item.reading !== undefined && (
+                    <span className={css.phraseReading}>{item.reading}</span>
+                  )}
+                </span>
+                <span className={css.phraseMeaning}>{item.meaning}</span>
+              </button>
             ))}
           </div>
-        </div>
-      )}
+        )}
 
-      {phrasebookOpen && spec.phrasebook.length > 0 && (
-        <div className={css.phrasebookDrawer} data-testid="roleplay-phrasebook">
-          {spec.phrasebook.map((item, idx) => (
-            <button
-              key={`${item.phrase}-${idx}`}
-              type="button"
-              className={css.phraseItem}
-              title={t('widget.roleplay.insertPhrase')}
-              onClick={() => { handleInsertPhrase(item.phrase) }}
-            >
-              <span>
-                <span className={css.phraseMain}>{item.phrase}</span>
-                {item.reading !== undefined && (
-                  <span className={css.phraseReading}>{item.reading}</span>
-                )}
+        <div className={clsx(css.sceneBanner, backdropClassOf(spec.backdropStyle))}>
+          <div className={css.sceneHeadingRow}>
+            <div className={css.sceneHeadingText}>
+              <h4 className={css.sceneTitle}>{spec.sceneTitle}</h4>
+              {spec.setting.length > 0 && <p className={css.sceneSetting}>{spec.setting}</p>}
+            </div>
+            {spec.backdropImageUrl !== undefined && (
+              <img src={spec.backdropImageUrl} alt={spec.sceneTitle} className={css.backdropThumb} />
+            )}
+          </div>
+          <div className={css.castGrid}>
+            <div className={css.castCard}>
+              <span className={css.avatar}>
+                {initialsOf(spec.partnerRole.name, spec.partnerRole.avatarLabel)}
               </span>
-              <span className={css.phraseMeaning}>{item.meaning}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div className={css.dialogueStream} data-testid="roleplay-turns">
-        {spec.turns.map((turn) => {
-          if (turn.speaker === 'narrator') {
-            return <div key={turn.id} className={css.narratorLine}>{turn.text}</div>
-          }
-          const isLearner = turn.speaker === 'learner'
-          const speakerName = isLearner ? spec.learnerRole.name : spec.partnerRole.name
-          return (
-            <div
-              key={turn.id}
-              data-roleplay-turn={turn.id}
-              className={clsx(css.turnRow, isLearner ? css.turnLearner : css.turnPartner)}
-            >
-              <div className={css.turnBubble}>
-                <div className={css.turnMeta}>
-                  <span>{speakerName}</span>
-                  <button
-                    type="button"
-                    className={css.askInlineBtn}
-                    title={t('widget.roleplay.askTurn')}
-                    onClick={() => { handleAskTurn(turn) }}
-                  >
-                    <IconQuestionOutlineRegular size={11} />
-                  </button>
-                </div>
-                <div className={css.turnText}>{turn.text}</div>
-                {turn.reading !== undefined && (
-                  <div className={css.turnReading}>{turn.reading}</div>
-                )}
-                {!hideTranslations && turn.translation !== undefined && (
-                  <div className={css.turnTranslation} data-roleplay-translation={turn.id}>
-                    {turn.translation}
-                  </div>
-                )}
-                {turn.feedback !== undefined && (
-                  <div className={css.turnFeedback}>
-                    {`${t('widget.roleplay.tutorFeedback')}: ${turn.feedback}`}
-                  </div>
-                )}
+              <div className={css.castMeta}>
+                <span className={css.castName}>{spec.partnerRole.name}</span>
+                <span className={css.castRole}>{spec.partnerRole.role}</span>
               </div>
             </div>
-          )
-        })}
+            <div className={css.castCard}>
+              <span className={css.avatar}>
+                {initialsOf(spec.learnerRole.name, spec.learnerRole.avatarLabel)}
+              </span>
+              <div className={css.castMeta}>
+                <span className={css.castName}>{`${spec.learnerRole.name} (${t('widget.roleplay.you')})`}</span>
+                <span className={css.castRole}>{spec.learnerRole.goal ?? spec.learnerRole.role}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {spec.objectives.length > 0 && (
+          <div className={css.objectivesBar} data-testid="roleplay-objectives">
+            <div className={css.objectivesTop}>
+              <span>
+                <IconGoalOutlineRegular size={12} />{' '}
+                {t('widget.roleplay.objectives', { done: doneCount, total: spec.objectives.length })}
+              </span>
+              <span>{`${objectivePct}%`}</span>
+            </div>
+            <div className={css.progressTrack}>
+              <div className={css.progressFill} style={{ width: `${objectivePct}%` }} />
+            </div>
+            <div className={css.objectiveList}>
+              {spec.objectives.map(obj => (
+                <span
+                  key={obj.id}
+                  data-objective-id={obj.id}
+                  data-objective-done={String(obj.done)}
+                  className={clsx(css.objectivePill, obj.done && css.objectiveDone)}
+                >
+                  {obj.done && <IconCheckOutlineRegular size={11} />}
+                  <span>{obj.label}</span>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className={css.dialogueStream} data-testid="roleplay-turns">
+          {spec.turns.map((turn) => {
+            if (turn.speaker === 'narrator') {
+              return <div key={turn.id} className={css.narratorLine}>{turn.text}</div>
+            }
+            const isLearner = turn.speaker === 'learner'
+            const speakerName = isLearner ? spec.learnerRole.name : spec.partnerRole.name
+            return (
+              <div
+                key={turn.id}
+                data-roleplay-turn={turn.id}
+                className={clsx(css.turnRow, isLearner ? css.turnLearner : css.turnPartner)}
+              >
+                <div className={css.turnBubble}>
+                  <div className={css.turnMeta}>
+                    <span>{speakerName}</span>
+                    <button
+                      type="button"
+                      className={css.askInlineBtn}
+                      title={t('widget.roleplay.askTurn')}
+                      onClick={() => { handleAskTurn(turn) }}
+                    >
+                      <IconQuestionOutlineRegular size={11} />
+                    </button>
+                  </div>
+                  <div className={css.turnText}>{turn.text}</div>
+                  {turn.reading !== undefined && (
+                    <div className={css.turnReading}>{turn.reading}</div>
+                  )}
+                  {!hideTranslations && turn.translation !== undefined && (
+                    <div className={css.turnTranslation} data-roleplay-translation={turn.id}>
+                      {turn.translation}
+                    </div>
+                  )}
+                  {turn.feedback !== undefined && (
+                    <div className={css.turnFeedback}>
+                      {`${t('widget.roleplay.tutorFeedback')}: ${turn.feedback}`}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </div>
       </div>
 
       <footer className={css.composer}>
@@ -319,16 +342,19 @@ export default function RoleplayStageWidget({
             testId="roleplay-voice-btn"
             t={t}
           />
-          <button
-            type="button"
-            className={css.sendBtn}
-            data-testid="roleplay-send-btn"
-            disabled={replyDraft.trim().length === 0 || onWidgetAction === undefined}
-            onClick={handleSendReply}
-          >
-            <IconSendOutlineRegular size={13} />
-            <span>{t('widget.roleplay.sendReply')}</span>
-          </button>
+          <Tooltip label={sendReplyLabel} side="top" portal>
+            <button
+              type="button"
+              className={css.sendBtn}
+              aria-label={sendReplyLabel}
+              data-testid="roleplay-send-btn"
+              disabled={replyDraft.trim().length === 0 || onWidgetAction === undefined}
+              onClick={handleSendReply}
+            >
+              <IconSendOutlineRegular size={13} />
+              <span className={css.sendBtnLabel}>{sendReplyLabel}</span>
+            </button>
+          </Tooltip>
         </div>
       </footer>
     </section>

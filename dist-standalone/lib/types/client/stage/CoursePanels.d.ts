@@ -4,8 +4,8 @@
  *   recommended topic pills, and an explicit link into the Pendulum Mock Demo.
  * - {@link CoursePlanningCard}: centered preparation card showing planning goal,
  *   target level tag, three-step verification progress, and cancel action.
- * - {@link CourseCheckpointCard}: elevated floating bottom card (collapsible to a
- *   single-line bar so learners can inspect/drag the simulation behind it).
+ * - {@link CourseCheckpointCard}: bottom-docked checkpoint panel below the stage
+ *   surface (collapsible to a compact bar so learners can maximize stage space).
  * @module @deepseek-ai/dsh-course/client/stage/CoursePanels
  */
 import type { ReactNode } from 'react';
@@ -66,11 +66,11 @@ export interface CourseCheckpointCardProps extends PropsLocale<typeof NS> {
     readonly hostSttAvailable?: boolean | undefined;
 }
 /**
- * Render the active interactive checkpoint as an elevated floating bottom card
- * (`single_choice`, `short_answer`, or `predict_sim`) that can collapse to a
- * single bar so learners can freely inspect or drag the stage behind it.
+ * Render the active interactive checkpoint as a bottom-docked panel below the stage
+ * (`single_choice`, `short_answer`, or `predict_sim`) so it never overlaps stage
+ * inputs or footers, and can collapse to a compact bar to maximize stage height.
  * @param props - active checkpoint metadata, current sim readout summary, and callbacks.
- * @returns floating checkpoint sheet element.
+ * @returns docked checkpoint panel element.
  */
 export declare function CourseCheckpointCard({ checkpoint, simSnapshotSummary, onSubmitCheckpoint, onSkipCheckpoint, onTranscribeVoice, hostSttAvailable, t, }: CourseCheckpointCardProps): ReactNode;
 /** One narration entry listed inside {@link CourseTranscriptDrawer}. */

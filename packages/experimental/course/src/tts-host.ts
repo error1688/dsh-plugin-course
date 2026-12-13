@@ -5,13 +5,22 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import type { SpeechSnapshot } from '@deepseek-ai/dsh-experimental-speech-to-text'
 import { SpeechSynthesisError } from '@deepseek-ai/dsh-text-to-speech'
 import type {
   SynthesisProviderView,
   SynthesisSnapshot,
 } from '@deepseek-ai/dsh-text-to-speech/types'
 import { CourseError } from './errors.ts'
-import type { CourseBeatAudioFrame, CourseTtsStatus } from './types.ts'
+import type {
+  BeatSpeaker,
+  CourseBeatAudioFrame,
+  CourseSttStatus,
+  CourseSynthesizeSampleRequest,
+  CourseTranscribeVoiceRequest,
+  CourseTranscribeVoiceValue,
+  CourseTtsStatus,
+} from './types.ts'
 import { checkPureSpokenScript } from './tts-types.ts'
 import type {
   TtsBackend,
@@ -195,6 +204,162 @@ export async function* streamHostBeatPcmFrames(
       pcm: Buffer.from(frame.buffer, frame.byteOffset, frame.byteLength).toString('base64'),
       sampleRate,
     }
+  }
+}
+
+/** Default sample text synthesized when previewing a TTS voice in plugin settings. */
+export const VOICE_SAMPLE_DEFAULT_TEXT = '你好，我是你的交互式课程助教，今天一起把新知识彻底弄懂。'
+
+/** Maximum accepted WAV payload size for `course.transcribeVoice` (10 MiB). */
+export const STT_MAX_WAV_BYTES = 10 * 1024 * 1024
+
+/**
+ * Resolve the concrete TTS voice identifier for one spoken beat given its optional
+ * dual-voice `speaker` role (`host` / `cohost` / `character_a` / `character_b`)
+ * and user voice preference (`stella`, `tide`, `'dual'`, or omitted).
+ * @param speaker - optional beat speaker role emitted by `speak_beat`.
+ * @param requestedVoice - optional voice preference from the Client (`'dual'` enables automatic speaker alternation).
+ * @param availableVoices - voices offered by the active synthesis provider.
+ * @returns concrete provider voice name, or `undefined` to let the provider pick its default.
+ */
+export function resolveVoiceForBeatSpeaker(
+  speaker: BeatSpeaker | undefined,
+  requestedVoice: string | undefined,
+  availableVoices?: readonly string[],
+): string | undefined {
+  const pickPreferred = (preferred: string, fallbackIndex: number): string | undefined => {
+    if (availableVoices === undefined || availableVoices.length === 0) {
+      return preferred
+    }
+    if (availableVoices.includes(preferred)) {
+      return preferred
+    }
+    return availableVoices[fallbackIndex] ?? availableVoices[0]
+  }
+
+  const isSecondarySpeaker = speaker === 'cohost' || speaker === 'character_b'
+  if (requestedVoice === 'dual') {
+    return isSecondarySpeaker ? pickPreferred('tide', 1) : pickPreferred('stella', 0)
+  }
+  if (requestedVoice !== undefined && requestedVoice.trim().length > 0) {
+    return requestedVoice.trim()
+  }
+  if (speaker === undefined) {
+    return undefined
+  }
+  return isSecondarySpeaker ? pickPreferred('tide', 1) : pickPreferred('stella', 0)
+}
+
+/**
+ * Stream a short voice sample through Host `ctx.textToSpeech` for plugin settings auditioning.
+ * @param ctx - Host Cordis context.
+ * @param request - requested voice id and optional preview phrase.
+ * @param signal - cancellation signal.
+ * @returns streamed 16-bit mono PCM audio frames.
+ */
+export async function* streamHostSamplePcmFrames(
+  ctx: Context,
+  request: CourseSynthesizeSampleRequest,
+  signal: AbortSignal,
+): AsyncGenerator<CourseBeatAudioFrame> {
+  const sampleText = request.text?.trim() || VOICE_SAMPLE_DEFAULT_TEXT
+  const tts = ctx.get('textToSpeech')
+  const availableVoices = tts === undefined ? undefined : selectedProviderOf(tts.snapshot())?.voices
+  const voice = resolveVoiceForBeatSpeaker('host', request.voice, availableVoices)
+  yield* streamHostBeatPcmFrames(
+    ctx,
+    {
+      text: sampleText,
+      ...(voice === undefined ? {} : { voice }),
+    },
+    signal,
+  )
+}
+
+/**
+ * Project a Host `ctx.speechToText` snapshot into wire {@link CourseSttStatus}.
+ * @param snapshot - Host STT snapshot.
+ * @returns wire-safe STT availability and supported languages.
+ */
+export function sttStatusOfSnapshot(snapshot: SpeechSnapshot): CourseSttStatus {
+  const selected = snapshot.providers.find(provider => provider.id === snapshot.selection.providerId)
+  if (selected === undefined) {
+    return { available: false, languages: [] }
+  }
+  const phase = selected.preparation.phase
+  const available = phase === 'ready' || phase === 'standby' || phase === 'waking'
+  return {
+    available,
+    languages: [...selected.languages],
+    providerName: selected.name,
+  }
+}
+
+/**
+ * Follow Host `ctx.speechToText` availability, yielding distinct status changes.
+ * Emits `{ available: false, languages: [] }` when `ctx.speechToText` is unmounted.
+ * @param ctx - Host Cordis context.
+ * @param signal - observation cancellation signal.
+ * @returns deduplicated {@link CourseSttStatus} stream.
+ */
+export async function* followHostSttStatus(
+  ctx: Context,
+  signal: AbortSignal,
+): AsyncGenerator<CourseSttStatus> {
+  signal.throwIfAborted()
+  const stt = ctx.get('speechToText')
+  if (stt === undefined) {
+    yield { available: false, languages: [] }
+    return
+  }
+  let lastKey: string | undefined
+  for await (const snapshot of stt.follow(signal)) {
+    const status = sttStatusOfSnapshot(snapshot)
+    const key = JSON.stringify(status)
+    if (key === lastKey) continue
+    lastKey = key
+    yield status
+  }
+}
+
+/**
+ * Transcribe recorded 16-bit mono WAV audio through Host `ctx.speechToText`.
+ * @param ctx - Host Cordis context.
+ * @param request - base64-encoded WAV payload and optional language hint.
+ * @param signal - cancellation signal.
+ * @returns transcribed text and timing metadata.
+ */
+export async function transcribeHostVoice(
+  ctx: Context,
+  request: CourseTranscribeVoiceRequest,
+  signal: AbortSignal,
+): Promise<CourseTranscribeVoiceValue> {
+  signal.throwIfAborted()
+  const stt = ctx.get('speechToText')
+  if (stt === undefined) {
+    throw new CourseError('Host speech-to-text service is not mounted', 'COURSE_INVALID_INPUT')
+  }
+  const encoded = request.audioBase64.trim()
+  if (encoded.length === 0) {
+    throw new CourseError('audioBase64 must be non-empty', 'COURSE_INVALID_INPUT')
+  }
+  const audioBytes = new Uint8Array(Buffer.from(encoded, 'base64'))
+  if (audioBytes.byteLength === 0 || audioBytes.byteLength > STT_MAX_WAV_BYTES) {
+    throw new CourseError(
+      `recorded WAV audio size (${audioBytes.byteLength} bytes) must be within 1..${STT_MAX_WAV_BYTES} bytes`,
+      'COURSE_INVALID_INPUT',
+    )
+  }
+  const language = request.language?.trim()
+  const spec = stt.resolve({
+    audio: audioBytes,
+    ...(language === undefined || language.length === 0 ? {} : { language }),
+  })
+  const transcript = await stt.transcribe(spec, signal)
+  return {
+    text: transcript.text,
+    audioSeconds: transcript.audioSeconds,
+    inferenceSeconds: transcript.inferenceSeconds,
   }
 }
 

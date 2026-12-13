@@ -11,15 +11,36 @@ import type { CourseState } from './types.ts';
 export declare const COURSE_PROMPT_SECTION_NAME: 'course:phase-guidance';
 /** SystemPrompt section name injected inside forked Q&A Teaching Assistant child sessions. */
 export declare const COURSE_QA_TUTOR_SECTION_NAME: 'course:qa-tutor';
-/** Bundled skill name registered on `ctx.skills` for on-demand course guidance. */
+/** Bundled core skill name registered on `ctx.skills` for on-demand course guidance. */
 export declare const COURSE_SKILL_NAME: 'interactive-course';
-/** Parsed frontmatter + body of the bundled `skills/interactive-course.md` file. */
+/** Bundled domain pedagogy skill names registered on `ctx.skills` alongside the core course skill. */
+export declare const COURSE_PEDAGOGY_SKILL_NAMES: readonly ['pedagogy-languages', 'pedagogy-humanities', 'pedagogy-visual-design', 'pedagogy-coding-lab', 'pedagogy-stem', 'pedagogy-exam-coach', 'pedagogy-communication', 'pedagogy-life-craft'];
+/** Complete list of bundled course skills shipped with `@deepseek-ai/dsh-course`. */
+export declare const COURSE_BUNDLED_SKILL_NAMES: readonly ["interactive-course", "pedagogy-languages", "pedagogy-humanities", "pedagogy-visual-design", "pedagogy-coding-lab", "pedagogy-stem", "pedagogy-exam-coach", "pedagogy-communication", "pedagogy-life-craft"];
+/** Parsed frontmatter + body of a bundled or custom course skill Markdown file. */
 export interface ParsedCourseSkill {
     readonly name: string;
     readonly description: string;
     readonly whenToUse?: string | undefined;
     readonly content: string;
 }
+/** Loaded course skill entry pairing its source path, origin, and parsed definition. */
+export interface LoadedCourseSkill {
+    readonly path: string;
+    readonly source: 'bundled' | 'custom';
+    readonly skill: ParsedCourseSkill;
+}
+/** Options controlling bundled and custom pedagogy skill discovery. */
+export interface RegisterCourseSkillsOptions {
+    /** Optional directory containing user-authored Markdown pedagogy skills (`*.md`). */
+    readonly customSkillsDir?: string | undefined;
+}
+/**
+ * Resolve the absolute filesystem directory containing the packaged `skills/*.md` files.
+ * Works identically from both source-plane `src/prompts.ts` and built `lib/index.js`.
+ * @returns absolute path to the bundled `skills/` directory.
+ */
+export declare function resolveCourseSkillsDir(): string;
 /**
  * Resolve the absolute filesystem path of the packaged `skills/interactive-course.md` file.
  * Works identically from both source-plane `src/prompts.ts` and built `lib/index.js`.
@@ -44,6 +65,14 @@ export declare function loadCourseSkillMarkdown(skillPath?: string): {
     readonly skill: ParsedCourseSkill;
 };
 /**
+ * Load all bundled course skills (`interactive-course` + 8 domain pedagogy skills)
+ * and any user-authored `*.md` skills inside an optional `customSkillsDir`.
+ * @param options - optional custom user pedagogy skill directory.
+ * @returns ordered list of loaded skill entries.
+ * @throws {CourseError} if an explicitly configured `customSkillsDir` does not exist or is not a directory.
+ */
+export declare function loadAllCourseSkills(options?: RegisterCourseSkillsOptions): readonly LoadedCourseSkill[];
+/**
  * Render concise phase-scoped course instructions for the current Session state.
  * Returns `''` in `IDLE` and for forked side/subagent sessions so normal non-course
  * chats incur zero system-prompt and KV-cache overhead.
@@ -51,7 +80,7 @@ export declare function loadCourseSkillMarkdown(skillPath?: string): {
  * @param sessionOrigin - Session header origin (`'side'` / `'subagent'` suppress main-course guidance).
  * @returns phase guidance text, or empty string when inactive.
  */
-export declare function renderCoursePhasePrompt(state: CourseState, sessionOrigin?: SessionHeader['origin']): string;
+export declare function renderCoursePhasePrompt(state: CourseState, sessionOrigin?: SessionHeader['origin'], learnerMemoryContext?: string): string;
 /**
  * Build the scoped Teaching Assistant system prompt injected into a forked Q&A side Session.
  * @param serializedContext - structured stage anchor context captured when raising a hand.
@@ -75,9 +104,17 @@ export declare function registerCoursePrompts(ctx: Context, service: CourseServi
  */
 export declare function registerCourseQaTutorPrompt(agentCtx: Context, qaSessionId: SessionId, serializedContext: string): () => void;
 /**
- * Register the bundled `interactive-course` skill (`skills/interactive-course.md`) on `ctx.skills`.
+ * Register all bundled course skills (`interactive-course` + 8 domain pedagogy skills)
+ * plus any custom user Markdown pedagogy skills configured via `customSkillsDir`.
  * @param ctx - plugin context providing `skills`.
- * @param skillPath - optional override path to the skill Markdown file.
- * @returns Cordis effect disposer removing the registered skill.
+ * @param options - optional custom pedagogy skill directory.
+ * @returns composite Cordis effect disposer removing every registered skill.
+ */
+export declare function registerCourseSkills(ctx: Context, options?: RegisterCourseSkillsOptions): () => void;
+/**
+ * Register the bundled course skills on `ctx.skills` (or one specific skill file when `skillPath` is supplied).
+ * @param ctx - plugin context providing `skills`.
+ * @param skillPath - optional override path to a single skill Markdown file.
+ * @returns Cordis effect disposer removing the registered skill(s).
  */
 export declare function registerCourseSkill(ctx: Context, skillPath?: string): () => void;

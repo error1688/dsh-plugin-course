@@ -1,10 +1,13 @@
 /**
  * Client-side lifecycle wiring for `@deepseek-ai/dsh-course`:
  * mounts the generated `course` Typert Remote, registers locale dictionaries,
- * the `/course` slash command, the `course-stage` right-Sidebar tab type/body/title,
- * the embedded Q&A Conversation child slot, refreshes projections on already-retained
- * Sessions after hot-enable, and auto-opens the `course-stage` tab the first time the
- * active Session enters `PLANNING` or `TEACHING`.
+ * decorates the Host `/course [topic]` command and listens to `command/executed`,
+ * registers the `course-stage` right-Sidebar tab type/body/title, embedded Q&A
+ * Conversation child slot, `tool.call.toolview` cards, `conversation.input.dock`,
+ * `conversation.chat.selection-actions`, optional `ctx.shortcuts` binding,
+ * refreshes projections on already-retained Sessions after hot-enable, and
+ * auto-opens the `course-stage` tab the first time the active Session enters
+ * `PLANNING` or `TEACHING`.
  * @module @deepseek-ai/dsh-course/client/mount
  */
 
@@ -12,20 +15,46 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
+import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-client-ui-commands/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
-import { IconSparkleRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
+import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
+import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
+import type {} from '@deepseek-ai/dsh-message-quotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-course/remote'
-import type { CoursePhase, CourseState, CourseTtsStatus } from '../types.ts'
-import { COURSE_STAGE_ID, COURSE_STAGE_KIND, courseStageTabDefinition } from './course-tab-definition.ts'
+import type {
+  CourseBrainSnapshot,
+  CoursePhase,
+  CourseState,
+  CourseSttStatus,
+  CourseTtsStatus,
+} from '../types.ts'
+import { CourseAudioPreferencesStore } from './audio/audio-preferences.ts'
+import {
+  LEARNING_HUB_PANEL_ID,
+  LearningHubDueBadge,
+  LearningHubIcon,
+  LearningHubPage,
+  type LearningHubBadgeInjected,
+  type LearningHubPageInjected,
+} from './hub/LearningHub.tsx'
+import {
+  COURSE_STAGE_ID,
+  COURSE_STAGE_KIND,
+  courseStageTabDefinition,
+  type CourseStageTabParams,
+} from './course-tab-definition.ts'
 import { CourseAudioOutput } from './audio/pcm-stream-player.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import {
@@ -34,8 +63,24 @@ import {
   type CourseStageRemoteActions,
   type CourseStageTabInjected,
 } from './qa-live-session.ts'
+import { CourseBundleSettings, type CourseBundleSettingsInjected } from './stage/CourseBundleSettings.tsx'
 import { CourseQaConversation, CourseStageTabTitle } from './stage/CourseSlotViews.tsx'
 import { CourseStageTab } from './stage/CourseStage.tsx'
+import {
+  COURSE_CLIENT_TOOL_NAMES,
+  CourseInputDock,
+  CourseSelectionAction,
+  CourseToolCard,
+  type CourseInputDockInjected,
+  type CourseSelectionActionInjected,
+  type CourseToolCardInjected,
+} from './stage/CourseWorkspaceViews.tsx'
+
+/** Package name of the optional course bundle carrying plugin-manager settings. */
+const COURSE_BUNDLE_PACKAGE = '@deepseek-ai/dsh-course-bundle'
+
+/** Global keyboard shortcut identifier opening the interactive course stage. */
+export const COURSE_OPEN_STAGE_SHORTCUT_ID = 'course.openStage' as ShortcutCommandId
 
 /** Client services required by `@deepseek-ai/dsh-course`; the UI also waits for `remote.course`. */
 export const inject = [
@@ -69,6 +114,7 @@ function readCoursePhase(value: unknown): CoursePhase | undefined {
     case 'TEACHING':
     case 'PAUSED_QA':
     case 'CHECKPOINT':
+    case 'COMPLETED':
       return phase
     default:
       return undefined
@@ -104,7 +150,7 @@ export function observeCourseAutoOpen(ctx: Context): () => void {
 
   const evaluate = (sessionId: SessionId): void => {
     const phase = resolveSessionCoursePhase(ctx, sessionId)
-    if (phase === 'IDLE') {
+    if (phase === 'IDLE' || phase === 'COMPLETED') {
       autoOpened.delete(sessionId)
       return
     }
@@ -182,12 +228,82 @@ function createCourseStageActions(
       checkpointId,
       ...(reason === undefined ? {} : { reason }),
     }),
+    ...(typeof ctx.remote.course.updateOutlineChapters === 'function'
+      ? {
+        updateOutlineChapters: (chapters, confirm) => ctx.remote.course.updateOutlineChapters({
+          sessionId,
+          chapters,
+          ...(confirm === undefined ? {} : { confirm }),
+        }),
+      }
+      : {}),
+    ...(typeof ctx.remote.course.runLabCode === 'function'
+      ? {
+        runLabCode: (request, signal) => ctx.remote.course.runLabCode({
+          sessionId,
+          ...request,
+        }, signal),
+      }
+      : {}),
+    ...(typeof ctx.remote.course.submitLabWork === 'function'
+      ? {
+        submitLabWork: request => ctx.remote.course.submitLabWork({
+          sessionId,
+          ...request,
+        }),
+      }
+      : {}),
+    ...(typeof ctx.remote.course.submitWidgetAction === 'function'
+      ? {
+        submitWidgetAction: request => ctx.remote.course.submitWidgetAction({
+          sessionId,
+          ...request,
+        }),
+      }
+      : {}),
     ...(typeof ctx.remote.course.synthesizeBeat === 'function'
       ? {
         synthesizeBeat: (request, signal) => ctx.remote.course.synthesizeBeat({
           sessionId,
           ...request,
         }, signal),
+      }
+      : {}),
+    ...(typeof ctx.remote.course.setPedagogyMode === 'function'
+      ? {
+        setPedagogyMode: mode => ctx.remote.course.setPedagogyMode({ sessionId, mode }),
+      }
+      : {}),
+    ...(typeof ctx.remote.course.steerCourse === 'function'
+      ? {
+        steerCourse: (signal, note) => ctx.remote.course.steerCourse({
+          sessionId,
+          signal,
+          ...(note === undefined ? {} : { note }),
+        }),
+      }
+      : {}),
+    ...(typeof ctx.remote.course.exportCourse === 'function'
+      ? {
+        exportCourse: format => ctx.remote.course.exportCourse({ sessionId, format }),
+      }
+      : {}),
+    ...(typeof ctx.remote.course.transcribeVoice === 'function'
+      ? {
+        transcribeVoice: (request, signal) => ctx.remote.course.transcribeVoice(request, signal),
+      }
+      : {}),
+    ...(typeof ctx.remote.course.getCoStudyStatus === 'function'
+      ? {
+        getCoStudyStatus: () => ctx.remote.course.getCoStudyStatus({ sessionId }),
+      }
+      : {}),
+    ...(typeof ctx.remote.course.shareCoStudyClassroom === 'function'
+      ? {
+        shareCoStudyClassroom: title => ctx.remote.course.shareCoStudyClassroom({
+          sessionId,
+          ...(title === undefined ? {} : { title }),
+        }),
       }
       : {}),
   }
@@ -236,6 +352,104 @@ export function observeCourseTtsStatus(ctx: Context): {
   }
 }
 
+/**
+ * Mirror Host `course.followSttStatus` into a shared observable snapshot store.
+ * Falls back cleanly to `{ available: false, languages: [] }` if the stream ends or is absent.
+ * @param ctx - Client Cordis context owning `remote.course`.
+ * @returns observable STT status store and disposer cancelling the stream.
+ */
+export function observeCourseSttStatus(ctx: Context): {
+  readonly state: ObservableSnapshot<CourseSttStatus>
+  readonly dispose: () => void
+} {
+  const store = createSnapshotStore<CourseSttStatus>({ available: false, languages: [] })
+  if (typeof ctx.remote.course.followSttStatus !== 'function') {
+    return { state: store, dispose: () => {} }
+  }
+  const abort = new AbortController()
+  let handle: { dispose?(): void } | undefined
+  void (async () => {
+    try {
+      const stream = ctx.remote.course.followSttStatus(abort.signal)
+      handle = stream
+      for await (const status of stream) {
+        if (abort.signal.aborted) break
+        store.set(status)
+      }
+    } catch (_streamErr) {
+      // Stream error or cancellation falls back to browser STT until next connection.
+      if (!abort.signal.aborted) store.set({ available: false, languages: [] })
+    }
+  })()
+  return {
+    state: store,
+    dispose: () => {
+      abort.abort()
+      try {
+        handle?.dispose?.()
+      } catch (_disposeErr) {
+        // Ignore already-closed stream handle on plugin teardown.
+      }
+    },
+  }
+}
+
+/**
+ * Mirror Host `course.followBrain` into a shared observable store powering the
+ * left-sidebar due-review badge and Learning Hub main panel.
+ * @param ctx - Client Cordis context owning `remote.course`.
+ * @returns observable brain store and disposer cancelling the stream.
+ */
+export function observeCourseBrain(ctx: Context): {
+  readonly state: ObservableSnapshot<CourseBrainSnapshot>
+  readonly dispose: () => void
+} {
+  const empty: CourseBrainSnapshot = {
+    profile: {
+      displayName: '',
+      background: '',
+      preferredLanguage: 'zh',
+      defaultPedagogyMode: 'lecture',
+      analogies: [],
+      updatedAt: '',
+    },
+    masteryNodes: [],
+    masteryEdges: [],
+    courses: [],
+    cards: [],
+    dueCount: 0,
+  }
+  const store = createSnapshotStore<CourseBrainSnapshot>(empty)
+  if (typeof ctx.remote.course.followBrain !== 'function') {
+    return { state: store, dispose: () => {} }
+  }
+  const abort = new AbortController()
+  let handle: { dispose?(): void } | undefined
+  void (async () => {
+    try {
+      const stream = ctx.remote.course.followBrain(abort.signal)
+      handle = stream
+      for await (const snapshot of stream) {
+        if (abort.signal.aborted) break
+        store.set(snapshot)
+      }
+    } catch (_streamErr) {
+      // Stream error or teardown retains the last observed snapshot safely.
+    }
+  })()
+  return {
+    state: store,
+    dispose: () => {
+      abort.abort()
+      try {
+        handle?.dispose?.()
+      } catch (_disposeErr) {
+        // Ignore already-closed stream handle on plugin teardown.
+      }
+    },
+  }
+}
+
 interface AccountSignInFace {
   open(): void
 }
@@ -256,8 +470,11 @@ function createCourseStageTabInjected(
   ctx: Context,
   sessionId: SessionId,
   audioOutput: CourseAudioOutput,
+  audioPreferences: CourseAudioPreferencesStore,
   ttsStatus: ObservableSnapshot<CourseTtsStatus>,
+  sttStatus: ObservableSnapshot<CourseSttStatus>,
   accountSignInAvailable: ObservableSnapshot<boolean>,
+  setStageVisibility: (sessionId: SessionId, visible: boolean) => void,
 ): CourseStageTabInjected {
   return {
     courseActions: createCourseStageActions(ctx, sessionId, audioOutput),
@@ -268,10 +485,55 @@ function createCourseStageTabInjected(
       signal,
     ),
     audioOutput,
+    audioPreferences,
     ttsStatus,
+    sttStatus,
     accountSignInAvailable,
     openAccountSignIn: () => {
       resolveAccountSignIn(ctx)?.open()
+    },
+    toggleFullscreen: () => {
+      if (ctx.sidebarRight.isFullscreen()) {
+        ctx.sidebarRight.exitFullscreen()
+      } else {
+        ctx.sidebarRight.enterFullscreen()
+      }
+    },
+    toggleFloat: (tabId, paneId, isFloating) => {
+      if (isFloating) {
+        ctx.sidebarRight.dock(paneId)
+      } else {
+        ctx.sidebarRight.float(tabId)
+      }
+    },
+    onStageVisibilityChange: (visible) => {
+      setStageVisibility(sessionId, visible)
+    },
+    openDocumentResource: (uri) => {
+      const normalized = uri.startsWith('dsh-resource://')
+        ? uri
+        : `dsh-resource://file/session/${encodeURIComponent(sessionId)}/${uri.replace(/^\/+/u, '').split('/').map(encodeURIComponent).join('/')}`
+      try {
+        ctx.sidebarRight.openResourceIn(sessionId, normalized)
+      } catch (_openErr) {
+        // Document preview tab type may not be mounted in minimal standalone profiles.
+      }
+    },
+    openWebInBrowser: (url) => {
+      try {
+        ctx.sidebarRight.openTabIn(sessionId, 'browser')
+      } catch (_browserErr) {
+        if (typeof globalThis.open === 'function') {
+          globalThis.open(url, '_blank', 'noopener,noreferrer')
+        }
+      }
+    },
+    openTerminal: () => {
+      try {
+        ctx.sidebarRight.openTabIn(sessionId, 'terminal')
+      } catch (_termErr) {
+        // Terminal sidebar tab type may not be mounted in browser-only profiles.
+      }
     },
   }
 }
@@ -312,8 +574,16 @@ function registerUi(ctx: Context): void {
   const audioOutput = new CourseAudioOutput()
   ctx.effect(() => () => { audioOutput.dispose() }, 'dsh-course: audio output')
 
+  const audioPreferences = new CourseAudioPreferencesStore()
+
   const ttsStatus = observeCourseTtsStatus(ctx)
   ctx.effect(() => () => { ttsStatus.dispose() }, 'dsh-course: tts status stream')
+
+  const sttStatus = observeCourseSttStatus(ctx)
+  ctx.effect(() => () => { sttStatus.dispose() }, 'dsh-course: stt status stream')
+
+  const brainStream = observeCourseBrain(ctx)
+  ctx.effect(() => () => { brainStream.dispose() }, 'dsh-course: brain status stream')
 
   // Mirror `client-ui-read-aloud/src/client/mount.ts`: observe optional `accountSignIn`
   // presence without requiring it as a hard plugin dependency.
@@ -325,11 +595,23 @@ function registerUi(ctx: Context): void {
     }, 'dsh-course: account sign-in presence')
   })
 
-  ctx.effect(() => ctx.commandUi.register({
+  const visibleStageSessions = createSnapshotStore<ReadonlySet<SessionId>>(new Set())
+  const setStageVisibility = (sessionId: SessionId, visible: boolean): void => {
+    const prev = visibleStageSessions.getSnapshot()
+    if (visible === prev.has(sessionId)) return
+    const next = new Set(prev)
+    if (visible) next.add(sessionId)
+    else next.delete(sessionId)
+    visibleStageSessions.set(next)
+  }
+  ctx.effect(() => () => { visibleStageSessions.set(new Set()) }, 'dsh-course: stage visibility')
+
+  // Decorate the Host `/course [topic]` command so bare `/course` or menu picks
+  // unlock browser audio synchronously and open the stage tab without a Host round-trip,
+  // while argued `/course <topic>` (+ attachments) runs on the Host and reveals the
+  // stage via `command/executed`.
+  ctx.effect(() => ctx.commandUi.decorate({
     name: 'course',
-    label: () => t('command.course'),
-    description: () => t('command.courseDescription'),
-    icon: IconSparkleRegular,
     available: () => true,
     ui: {
       kind: 'action',
@@ -338,7 +620,42 @@ function registerUi(ctx: Context): void {
         ctx.sidebarRight.openTabIn(session.sessionId, COURSE_STAGE_KIND)
       },
     },
-  }), 'dsh-course: /course command')
+  }), 'dsh-course: /course command decoration')
+
+  ctx.on('command/executed', (sessionId, name, result) => {
+    if (name !== 'course' || result.kind !== 'success') return
+    ctx.sidebarRight.openTabIn(sessionId, COURSE_STAGE_KIND)
+  })
+
+  const defaultOpenShortcut = { code: 'KeyC', modifiers: ['primary', 'alt'] } as const
+  ctx.inject(['shortcuts'], (scope: Context) => {
+    scope.effect(() => scope.shortcuts.register({
+      id: COURSE_OPEN_STAGE_SHORTCUT_ID,
+      label: () => t('stage.shortcutOpenStage'),
+      aliases: ['course', 'interactive course', 'stage'],
+      regions: ['page', 'editable', 'terminal'],
+      modals: [],
+      // `dsh-client-shortcuts` restricts `web:linux` defaults to its three-combination browser set, so Linux Web leaves it unbound.
+      defaults: {
+        'desktop:macos': defaultOpenShortcut,
+        'desktop:windows': defaultOpenShortcut,
+        'desktop:linux': defaultOpenShortcut,
+        'web:macos': defaultOpenShortcut,
+        'web:windows': defaultOpenShortcut,
+      },
+      resolve: ({ target: element }) => {
+        const target = ctx.sidebarRight.commandTarget(element)
+        if (target === undefined) return { status: 'blocked', reason: t('stage.shortcutNoSession') }
+        return {
+          status: 'handled',
+          run: () => {
+            void audioOutput.unlock()
+            ctx.sidebarRight.openTabIn(target.sessionId, COURSE_STAGE_KIND)
+          },
+        }
+      },
+    }), 'dsh-course: open stage shortcut')
+  })
 
   ctx.effect(() => ctx.sidebarRightTabs.register(courseStageTabDefinition(t)), 'dsh-course: sidebar-right tab type')
 
@@ -352,8 +669,11 @@ function registerUi(ctx: Context): void {
         ctx,
         sessionId,
         audioOutput,
+        audioPreferences,
         ttsStatus.state,
+        sttStatus.state,
         accountSignInAvailable,
+        setStageVisibility,
       ),
     }, CourseStageTab)),
     'dsh-course: sidebar-right tab body',
@@ -373,6 +693,166 @@ function registerUi(ctx: Context): void {
       locale: NS,
     }, CourseStageTabTitle)),
     'dsh-course: sidebar-right tab title',
+  )
+
+  for (const toolName of COURSE_CLIENT_TOOL_NAMES) {
+    ctx.effect(
+      () => ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+        name: 'tool.call.toolview',
+        key: toolName,
+        locale: NS,
+        inject: (sessionId): CourseToolCardInjected => ({
+          openStage: (params) => {
+            void audioOutput.unlock()
+            ctx.sidebarRight.openTabIn(
+              sessionId,
+              COURSE_STAGE_KIND,
+              params === undefined ? undefined : { params },
+            )
+          },
+        }),
+      }, CourseToolCard)),
+      `dsh-course: toolview ${toolName}`,
+    )
+  }
+
+  ctx.effect(
+    () => ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+      name: 'conversation.input.dock',
+      id: 'course',
+      order: 25,
+      locale: NS,
+      inject: (sessionId): CourseInputDockInjected => ({
+        hooks: { stageVisible: visibleStageSessions },
+        openStage: () => {
+          void audioOutput.unlock()
+          ctx.sidebarRight.openTabIn(sessionId, COURSE_STAGE_KIND)
+        },
+      }),
+    }, CourseInputDock)),
+    'dsh-course: conversation input dock',
+  )
+
+  ctx.effect(
+    () => ctx.slots.inject('conversation.chat.selection-actions', () => ctx.slots.register({
+      name: 'conversation.chat.selection-actions',
+      id: 'course.selection',
+      order: 110,
+      locale: NS,
+      inject: (): CourseSelectionActionInjected => ({
+        teachSelectionOnStage: (sessionId, excerpt) => {
+          void audioOutput.unlock()
+          const params: CourseStageTabParams = { pendingSelectionExcerpt: excerpt }
+          ctx.sidebarRight.openTabIn(sessionId, COURSE_STAGE_KIND, { params })
+        },
+      }),
+    }, CourseSelectionAction)),
+    'dsh-course: chat selection action',
+  )
+
+  const bundleSettings: CourseBundleSettingsInjected = {
+    hooks: {
+      audioPreferences,
+      ttsStatus: ttsStatus.state,
+      sttStatus: sttStatus.state,
+    },
+    updatePreferences: (patch) => {
+      audioPreferences.update(patch)
+    },
+    ...(typeof ctx.remote.course.synthesizeSample === 'function'
+      ? {
+        synthesizeSample: (voice, signal) => ctx.remote.course.synthesizeSample({ voice }, signal),
+      }
+      : {}),
+    audioOutput,
+  }
+  ctx.effect(
+    () => ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
+      name: 'plugins.bundle.config',
+      key: COURSE_BUNDLE_PACKAGE,
+      locale: NS,
+      inject: () => bundleSettings,
+    }, CourseBundleSettings)),
+    'dsh-course: bundle config panel',
+  )
+
+  const hubInjected: LearningHubPageInjected = {
+    hooks: { brain: brainStream.state },
+    onOpenCourseSession: (targetSessionId) => {
+      const sid = targetSessionId as SessionId
+      ctx.get('layout')?.selectPanel('conversation' as MainPanelId)
+      const sessionController = ctx.sessions as { select?: (id: SessionId) => void }
+      sessionController.select?.(sid)
+      ctx.sidebarRight.openTabIn(sid, COURSE_STAGE_KIND)
+    },
+    ...(typeof ctx.remote.course.reviewFlashcard === 'function'
+      ? {
+        onReviewCard: async (cardId, rating) => {
+          const res = await ctx.remote.course.reviewFlashcard({ cardId, rating })
+          if (!res.ok) throw res.error
+          return res.value
+        },
+      }
+      : {}),
+    ...(typeof ctx.remote.course.scheduleReview === 'function'
+      ? {
+        onScheduleReview: async (request) => {
+          const res = await ctx.remote.course.scheduleReview(request)
+          if (!res.ok) throw res.error
+          return res.value
+        },
+      }
+      : {}),
+    ...(typeof ctx.remote.course.updateLearnerProfile === 'function'
+      ? {
+        onUpdateProfile: async (patch) => {
+          const res = await ctx.remote.course.updateLearnerProfile(patch)
+          if (!res.ok) throw res.error
+        },
+      }
+      : {}),
+    ...(typeof ctx.remote.course.upsertMasteryNode === 'function'
+      ? {
+        onUpsertMastery: async (input) => {
+          const res = await ctx.remote.course.upsertMasteryNode(input)
+          if (!res.ok) throw res.error
+        },
+      }
+      : {}),
+  }
+
+  ctx.effect(
+    () => ctx.slots.inject('main', () => ctx.slots.register({
+      name: 'main',
+      key: LEARNING_HUB_PANEL_ID,
+      locale: NS,
+      inject: () => hubInjected,
+    }, LearningHubPage)),
+    'dsh-course: learning hub main panel',
+  )
+
+  ctx.effect(
+    () => ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+      name: 'sidebar.panellist',
+      id: LEARNING_HUB_PANEL_ID,
+      order: 25,
+      locale: NS,
+      label: () => t('hub.panelTitle'),
+    }, LearningHubIcon)),
+    'dsh-course: learning hub sidebar icon',
+  )
+
+  const badgeInjected: LearningHubBadgeInjected = {
+    hooks: { brain: brainStream.state },
+  }
+  ctx.effect(
+    () => ctx.slots.inject('sidebar.panellist.trailing', () => ctx.slots.register({
+      name: 'sidebar.panellist.trailing',
+      id: LEARNING_HUB_PANEL_ID,
+      locale: NS,
+      inject: () => badgeInjected,
+    }, LearningHubDueBadge)),
+    'dsh-course: learning hub due badge',
   )
 
   ctx.effect(() => observeCourseAutoOpen(ctx), 'dsh-course: auto-open on PLANNING/TEACHING')

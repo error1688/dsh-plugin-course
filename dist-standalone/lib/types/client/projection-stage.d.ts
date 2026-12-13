@@ -7,7 +7,7 @@
  * selection between live backend projection and Mock demo mode.
  * @module @deepseek-ai/dsh-course/client/projection-stage
  */
-import type { ActiveCheckpoint, ActiveQaState, BeatEntry, CodeFileState, CoursePane, CoursePhase, CourseState, MathStep, QaAnchor, QaAnswerStatus, ResumeCursor, SimParamValue, SimStageState } from '../types.ts';
+import type { ActiveCheckpoint, ActiveQaState, BeatEntry, CodeFileState, CoursePane, CoursePhase, CourseState, MathStep, QaAnchor, QaAnswerStatus, ResumeCursor, SimParamValue, SimStageState, StageSceneState } from '../types.ts';
 import type { LatestCodePatchEffect, RaisedStageQuestion, StageLayoutMode } from './beat-player.ts';
 import type { CodeMirrorChangeSpec } from './code-patch.ts';
 /** User-selectable stage data source preference. */
@@ -50,6 +50,7 @@ export interface ProjectedCourseStageView {
     readonly latestCodePatch: LatestCodePatchEffect | null;
     readonly sim: SimStageState | null;
     readonly simParams: Readonly<Record<string, SimParamValue>>;
+    readonly stage: StageSceneState | null;
     readonly beats: readonly BeatEntry[];
     readonly latestBeat: BeatEntry | null;
     readonly plannedBeatsCount: number | null;

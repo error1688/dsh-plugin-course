@@ -22,6 +22,7 @@ import type {
   ResumeCursor,
   SimParamValue,
   SimStageState,
+  StageSceneState,
 } from '../types.ts'
 import type { LatestCodePatchEffect, RaisedStageQuestion, StageLayoutMode } from './beat-player.ts'
 import type { CodeMirrorChangeSpec } from './code-patch.ts'
@@ -70,6 +71,7 @@ export interface ProjectedCourseStageView {
   readonly latestCodePatch: LatestCodePatchEffect | null
   readonly sim: SimStageState | null
   readonly simParams: Readonly<Record<string, SimParamValue>>
+  readonly stage: StageSceneState | null
   readonly beats: readonly BeatEntry[]
   readonly latestBeat: BeatEntry | null
   readonly plannedBeatsCount: number | null
@@ -122,6 +124,7 @@ export function hasActiveCourseProjection(
     projection.math.steps.length > 0 ||
     Object.keys(projection.code.files).length > 0 ||
     projection.sim !== null ||
+    (projection.stage !== undefined && projection.stage.moduleOrder.length > 0) ||
     projection.beats.length > 0 ||
     projection.activeCheckpoint !== null ||
     projection.lastSummary !== null
@@ -294,6 +297,7 @@ export function projectCourseStateToStage(
     latestCodePatch,
     sim: projection.sim,
     simParams,
+    stage: projection.stage !== undefined && projection.stage.moduleOrder.length > 0 ? projection.stage : null,
     beats: projection.beats,
     latestBeat,
     plannedBeatsCount: projection.outline?.beatsCount ?? null,

@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button,
@@ -17,17 +17,24 @@ import {
   IconChevronLeftOutlineRegular,
   IconChevronRightOutlineRegular,
   IconChevronUpOutlineRegular,
+  IconChecklistOutlineRegular,
   IconCloseOutlineRegular,
   IconCodeOutlineRegular,
+  IconDeliverDocRegular,
+  IconDownloadOutlineRegular,
   IconEllipsisOutlineRegular,
+  IconFullscreenOutlineRegular,
   IconGaugeOutlineRegular,
+  IconLayersOutlineRegular,
   IconPauseOutlineRegular,
   IconPlayOutlineRegular,
   IconQuestionOutlineRegular,
   IconRefreshOutlineRegular,
+  IconShareOutlineRegular,
   IconSparkleRegular,
   IconSpeakerOutlineRegular,
   IconUserOutlineRegular,
+  IconWindowOutlineRegular,
   Menu,
   type MenuEntry,
   SegmentedControl,
@@ -46,16 +53,29 @@ import type {
 import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
+  CodeRunOutput,
+  CourseCoStudyShareInfo,
+  CourseCoStudyStatus,
+  CourseExportFormat,
+  CourseExportValue,
+  CourseOutlineChapter,
   CoursePane,
   CoursePhase,
   CourseRemoteQaAnchor,
+  CourseStageViewMode,
   CourseState,
+  CourseSteeringSignal,
+  CourseSttStatus,
   CourseTtsStatus,
   MathStep,
+  PedagogyMode,
   QaAnchor,
   SimParamValue,
   SimStageState,
+  StageLayout,
 } from '../../types.ts'
+import { buildCourseExportArtifact } from '../../export.ts'
+import type { WidgetActionEvent } from '../../widget-protocol.ts'
 import {
   clearStageQuestion,
   createBeatPlayerState,
@@ -86,6 +106,12 @@ import {
   type CourseAudioOutput,
   type CourseAudioOutputSnapshot,
 } from '../audio/pcm-stream-player.ts'
+import {
+  getSharedCourseAudioPreferences,
+  type CourseAudioPreferences,
+  type CourseAudioPreferencesStore,
+} from '../audio/audio-preferences.ts'
+import { COURSE_PLAYBACK_RATES, type CoursePlaybackRate } from '../audio/wsola.ts'
 import { TtsQueue } from '../audio/tts-queue.ts'
 import type { TtsQueueSnapshot } from '../audio/tts-queue.ts'
 import type { TtsBackend, TtsBackendKind } from '../../tts-types.ts'
@@ -103,6 +129,7 @@ import {
 } from '../projection-stage.ts'
 import type { StageSourcePreference } from '../projection-stage.ts'
 import { MOCK_PENDULUM_COURSE_SCRIPT } from '../mock-course.ts'
+import type { CourseStageTabParams } from '../course-tab-definition.ts'
 import type { CourseLocaleKey, NS } from '../locales.ts'
 import {
   COURSE_QA_CONVERSATION_SLOT,
@@ -111,9 +138,20 @@ import {
 } from '../qa-live-session.ts'
 import { MathBoard } from './MathBoard.tsx'
 import { CodeStage } from './CodeStage.tsx'
+import { CourseMultiView } from './CourseMultiView.tsx'
+import type { CourseVoiceTranscriber } from './CourseVoiceButton.tsx'
+import { DynamicStageSurface, resolveDynamicStageLayout } from './DynamicStageSurface.tsx'
 import { SimStage, type SimHostTheme } from './SimStage.tsx'
 import { QaOverlay } from './QaOverlay.tsx'
-import { CourseCheckpointCard, CourseIdleHero, CoursePlanningCard } from './CoursePanels.tsx'
+import {
+  CourseCheckpointCard,
+  CourseIdleHero,
+  CoursePlanningCard,
+  CourseRaiseHandPopover,
+  CourseTranscriptDrawer,
+  type CourseStartPreferences,
+  type TranscriptBeatItem,
+} from './CoursePanels.tsx'
 import css from './CourseStage.module.css'
 
 /** Container width breakpoint (px) below which the stage defaults to single-pane Focus mode. */
@@ -143,6 +181,22 @@ export interface CourseStageViewProps extends PropsLocale<typeof NS> {
   readonly audioOutput?: CourseAudioOutput | undefined
   /** Optional Host TTS availability status mirrored from `course.followTtsStatus`. */
   readonly hostTtsStatus?: CourseTtsStatus | undefined
+  /** Optional Host STT availability mirrored from `course.followSttStatus`. */
+  readonly hostSttStatus?: CourseSttStatus | undefined
+  /** Optional Host STT voice transcription callback (`course.transcribeVoice`). */
+  readonly onTranscribeVoice?: CourseVoiceTranscriber | undefined
+  /** Optional shared audio preferences store (voice mode, WSOLA speed, silent mode). */
+  readonly audioPreferences?: CourseAudioPreferencesStore | undefined
+  /** Optional callback switching the active pedagogy mode on the Host. */
+  readonly onSetPedagogyMode?: ((mode: PedagogyMode) => void | Promise<void>) | undefined
+  /** Optional callback sending a mid-lesson ambient learner steering cue to the Host. */
+  readonly onSteerCourse?: ((signal: CourseSteeringSignal, note?: string) => void | Promise<void>) | undefined
+  /** Optional callback exporting the course via Host `course.exportCourse`. */
+  readonly onExportCourse?: ((format: CourseExportFormat) => Promise<CourseExportValue>) | undefined
+  /** Optional LiveShare Co-Study availability & active classroom share links. */
+  readonly coStudyStatus?: CourseCoStudyStatus | undefined
+  /** Optional callback publishing a LiveShare Co-Study classroom link. */
+  readonly onShareCoStudy?: (() => Promise<CourseCoStudyShareInfo | null>) | undefined
   /** Optional callback opening the account sign-in / settings dialog on `sign-in-required`. */
   readonly onSignInForTts?: (() => void) | undefined
   /**
@@ -151,13 +205,17 @@ export interface CourseStageViewProps extends PropsLocale<typeof NS> {
    */
   readonly skipHistoricalOnAttach?: boolean | undefined
   /** Optional external hook invoked when the learner submits a topic from the idle hero. */
-  readonly onStartCourse?: ((topic: string) => void | Promise<void>) | undefined
+  readonly onStartCourse?: ((
+    topic: string,
+    preferences?: CourseStartPreferences,
+  ) => void | Promise<void>) | undefined
   /** Optional external hook invoked when the learner ends/cancels an active course in Live mode. */
   readonly onAbortCourse?: (() => void | Promise<void>) | undefined
   /** Optional external hook invoked whenever the learner raises a hand on a math step, code line, sim, or dock. */
   readonly onRaiseHand?: ((
     anchor: QaAnchor,
     detail?: {
+      readonly question?: string | undefined
       readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>
       readonly audioOffsetMs: number
     },
@@ -172,12 +230,53 @@ export interface CourseStageViewProps extends PropsLocale<typeof NS> {
   ) => void | Promise<void>) | undefined
   /** Optional external hook invoked when the learner skips an active skippable checkpoint. */
   readonly onSkipCheckpoint?: ((checkpointId: string) => void | Promise<void>) | undefined
+  /** Optional external hook persisting or confirming learner-edited outline chapters during `PLANNING`. */
+  readonly onUpdateOutlineChapters?: ((
+    chapters: readonly CourseOutlineChapter[],
+    confirm: boolean,
+  ) => void | Promise<void>) | undefined
+  /** Optional external hook running learner code in an editable Lab module via Host `ctx.shell`. */
+  readonly onRunLabCode?: ((request: {
+    readonly moduleId?: string | undefined
+    readonly filePath: string
+    readonly language: string
+    readonly content: string
+  }) => Promise<CodeRunOutput>) | undefined
+  /** Optional external hook submitting learner lab code and output back to the live tutor. */
+  readonly onSubmitLabWork?: ((request: {
+    readonly moduleId?: string | undefined
+    readonly filePath: string
+    readonly language: string
+    readonly content: string
+    readonly runOutput?: CodeRunOutput | undefined
+  }) => void | Promise<void>) | undefined
+  /** Optional callback opening a workspace document/file inside right-Sidebar Document Preview. */
+  readonly onOpenDocument?: ((uri: string, page?: number) => void) | undefined
+  /** Optional callback opening a web URL inside right-Sidebar Browser. */
+  readonly onOpenWeb?: ((url: string) => void) | undefined
+  /** Optional callback opening a right-Sidebar Terminal tab beside the Lab. */
+  readonly onOpenTerminal?: (() => void) | undefined
+  /** Optional external hook sending interactive micro-widget events (and optional visual snapshots) to Host. */
+  readonly onWidgetAction?: ((event: WidgetActionEvent) => void | Promise<void>) | undefined
   /** Optional live Q&A embedded conversation host (`SessionProvider` + `retainSession` + slot renderer). */
   readonly liveQaHost?: LiveQaHost | undefined
   /** Optional remote action error message displayed above the stage. */
   readonly remoteError?: string | null | undefined
   /** Optional callback to clear `remoteError`. */
   readonly onDismissRemoteError?: (() => void) | undefined
+  /** Whether the hosting right Sidebar is currently presenting in fullscreen mode. */
+  readonly isFullscreen?: boolean | undefined
+  /** Optional callback toggling fullscreen stage presentation. */
+  readonly onToggleFullscreen?: (() => void) | undefined
+  /** Whether the hosting tab is currently detached in a floating panel. */
+  readonly isFloating?: boolean | undefined
+  /** Optional callback toggling floating vs. docked placement for the stage tab. */
+  readonly onToggleFloat?: (() => void) | undefined
+  /** Optional navigation request delivered when jumping from chat tool cards or text selections. */
+  readonly navigationRequest?: {
+    readonly revision: number
+    readonly params: CourseStageTabParams
+  } | undefined
 }
 
 /** Composed right-Sidebar tab props for {@link CourseStageTab}. */
@@ -193,13 +292,16 @@ function toRemoteQaAnchor(anchor: QaAnchor): CourseRemoteQaAnchor {
     ...(anchor.refId === undefined ? {} : { refId: anchor.refId }),
     ...(anchor.lines === undefined ? {} : { lines: anchor.lines }),
     ...(anchor.excerpt === undefined ? {} : { excerpt: anchor.excerpt }),
+    ...(anchor.moduleId === undefined ? {} : { moduleId: anchor.moduleId }),
+    ...(anchor.moduleKind === undefined ? {} : { moduleKind: anchor.moduleKind }),
   }
 }
 
 function phaseDotState(phase: CoursePhase | null): StateDotState {
   switch (phase) {
     case 'PLANNING': return 'ongoing'
-    case 'TEACHING': return 'done'
+    case 'TEACHING':
+    case 'COMPLETED': return 'done'
     case 'CHECKPOINT':
     case 'PAUSED_QA': return 'warning'
     case 'IDLE':
@@ -246,6 +348,150 @@ export function resolveDisplayedTtsBackend(params: {
   return params.browserSpeechAvailable ? 'browser-speech-synthesis' : 'silent-timer'
 }
 
+function isEditableShortcutTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  const tag = target.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
+  if (target.isContentEditable) return true
+  if (target.closest('[contenteditable="true"], .cm-editor') !== null) return true
+  return false
+}
+
+function isCourseStageTabParams(value: unknown): value is CourseStageTabParams {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const record = value as Record<string, unknown>
+  if (record.beatId !== undefined && typeof record.beatId !== 'string') return false
+  if (
+    record.pane !== undefined
+    && record.pane !== 'math'
+    && record.pane !== 'code'
+    && record.pane !== 'sim'
+  ) {
+    return false
+  }
+  if (record.moduleId !== undefined && typeof record.moduleId !== 'string') return false
+  if (record.pendingSelectionExcerpt !== undefined && typeof record.pendingSelectionExcerpt !== 'string') {
+    return false
+  }
+  return (
+    record.beatId !== undefined
+    || record.pane !== undefined
+    || record.moduleId !== undefined
+    || record.pendingSelectionExcerpt !== undefined
+  )
+}
+
+interface PendingRaiseHand {
+  readonly anchor: QaAnchor
+  readonly label: string
+  readonly mockWasPlaying: boolean
+}
+
+const PEDAGOGY_MODES: readonly { readonly id: PedagogyMode; readonly labelKey: CourseLocaleKey }[] = [
+  { id: 'lecture', labelKey: 'mode.lecture' },
+  { id: 'socratic', labelKey: 'mode.socratic' },
+  { id: 'workshop', labelKey: 'mode.workshop' },
+  { id: 'feynman', labelKey: 'mode.feynman' },
+  { id: 'roleplay', labelKey: 'mode.roleplay' },
+  { id: 'podcast', labelKey: 'mode.podcast' },
+  { id: 'deep_read', labelKey: 'mode.deepRead' },
+  { id: 'drill', labelKey: 'mode.drill' },
+]
+
+const STEERING_SIGNALS: readonly {
+  readonly id: CourseSteeringSignal
+  readonly labelKey: CourseLocaleKey
+}[] = [
+  { id: 'slower', labelKey: 'steer.slower' },
+  { id: 'faster', labelKey: 'steer.faster' },
+  { id: 'analogy', labelKey: 'steer.analogy' },
+  { id: 'hands_on', labelKey: 'steer.handsOn' },
+]
+
+const STAGE_VIEW_TABS: readonly {
+  readonly id: CourseStageViewMode
+  readonly labelKey: CourseLocaleKey
+}[] = [
+  { id: 'theater', labelKey: 'view.theater' },
+  { id: 'notes', labelKey: 'view.notes' },
+  { id: 'mindmap', labelKey: 'view.mindmap' },
+  { id: 'audio', labelKey: 'view.audio' },
+  { id: 'flashcards', labelKey: 'view.flashcards' },
+]
+
+function pedagogyModeLabelKey(mode: PedagogyMode): CourseLocaleKey {
+  return PEDAGOGY_MODES.find(item => item.id === mode)?.labelKey ?? 'mode.lecture'
+}
+
+function triggerBrowserDownload(artifact: CourseExportValue): void {
+  if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+    return
+  }
+  const blob = new Blob([artifact.content], { type: artifact.mimeType })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = artifact.filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
+
+function ViewTabButton({
+  id,
+  label,
+  active,
+  onSelect,
+}: {
+  readonly id: CourseStageViewMode
+  readonly label: string
+  readonly active: boolean
+  readonly onSelect: (mode: CourseStageViewMode) => void
+}): ReactNode {
+  const handleClick = useCallback(() => {
+    onSelect(id)
+  }, [id, onSelect])
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      data-testid={`course-view-tab-${id}`}
+      className={clsx(css.viewTab, active && css.viewTabActive)}
+      onClick={handleClick}
+    >
+      {label}
+    </button>
+  )
+}
+
+function SteeringChipButton({
+  id,
+  label,
+  active,
+  onSteer,
+}: {
+  readonly id: CourseSteeringSignal
+  readonly label: string
+  readonly active: boolean
+  readonly onSteer: (signal: CourseSteeringSignal) => void
+}): ReactNode {
+  const handleClick = useCallback(() => {
+    onSteer(id)
+  }, [id, onSteer])
+  return (
+    <button
+      type="button"
+      data-testid={`course-steer-${id}`}
+      className={clsx(css.steeringChip, active && css.steeringChipActive)}
+      onClick={handleClick}
+    >
+      {label}
+    </button>
+  )
+}
+
 /**
  * Render the three-in-one course stage from either the live Host Session
  * Projection, the clean Idle landing screen, or the optional Pendulum Mock Demo.
@@ -264,6 +510,14 @@ export function CourseStageView({
   ttsPlayer,
   audioOutput,
   hostTtsStatus,
+  hostSttStatus,
+  onTranscribeVoice,
+  audioPreferences,
+  onSetPedagogyMode,
+  onSteerCourse,
+  onExportCourse,
+  coStudyStatus,
+  onShareCoStudy,
   onSignInForTts,
   skipHistoricalOnAttach = true,
   onStartCourse,
@@ -272,17 +526,41 @@ export function CourseStageView({
   onResumeFromQa,
   onSubmitCheckpoint,
   onSkipCheckpoint,
+  onUpdateOutlineChapters,
+  onRunLabCode,
+  onSubmitLabWork,
+  onOpenDocument,
+  onOpenWeb,
+  onOpenTerminal,
+  onWidgetAction,
   liveQaHost,
   remoteError = null,
   onDismissRemoteError,
+  isFullscreen = false,
+  onToggleFullscreen,
+  isFloating = false,
+  onToggleFloat,
+  navigationRequest,
   t,
 }: CourseStageViewProps): ReactNode {
   const rootRef = useRef<HTMLDivElement | null>(null)
   const [containerNarrow, setContainerNarrow] = useState(false)
   const [layoutOverride, setLayoutOverride] = useState<StageLayoutMode | null>(null)
+  const [dynamicLayoutOverride, setDynamicLayoutOverride] = useState<StageLayout | null>(null)
+  const [selectedModuleId, setSelectedModuleId] = useState<string | null>(null)
+  const [viewMode, setViewMode] = useState<CourseStageViewMode>('theater')
   const [moreMenuOpen, setMoreMenuOpen] = useState(false)
+  const [modeMenuOpen, setModeMenuOpen] = useState(false)
+  const [localPedagogyMode, setLocalPedagogyMode] = useState<PedagogyMode>('lecture')
+  const [lastSteeredSignal, setLastSteeredSignal] = useState<CourseSteeringSignal | null>(null)
+  const [activeCoStudyLink, setActiveCoStudyLink] = useState<string | null>(null)
+  const [sharingCoStudy, setSharingCoStudy] = useState(false)
   const [captionExpanded, setCaptionExpanded] = useState(false)
+  const [transcriptOpen, setTranscriptOpen] = useState(false)
   const [idleLaunchRequested, setIdleLaunchRequested] = useState(false)
+  const [pendingRaiseHand, setPendingRaiseHand] = useState<PendingRaiseHand | null>(null)
+  const [idlePrefill, setIdlePrefill] = useState<{ readonly topic: string; readonly revision: number } | null>(null)
+  const lastHandledNavRevRef = useRef(0)
 
   const [player, setPlayer] = useState(() => createBeatPlayerState(script, true))
   const [liveUi, setLiveUi] = useState(() => createLiveStageUiState(initialSourcePreference))
@@ -316,6 +594,21 @@ export function CourseStageView({
     () => ttsPlayer ?? createBrowserAudioPlayer({ audioOutput: resolvedAudioOutput }),
     [ttsPlayer, resolvedAudioOutput],
   )
+  const resolvedAudioPrefs = useMemo(
+    () => audioPreferences ?? getSharedCourseAudioPreferences(),
+    [audioPreferences],
+  )
+  const [audioPrefsSnapshot, setAudioPrefsSnapshot] = useState<CourseAudioPreferences>(
+    () => resolvedAudioPrefs.getSnapshot(),
+  )
+
+  useEffect(() => {
+    setAudioPrefsSnapshot(resolvedAudioPrefs.getSnapshot())
+    return resolvedAudioPrefs.subscribe(() => {
+      setAudioPrefsSnapshot(resolvedAudioPrefs.getSnapshot())
+    })
+  }, [resolvedAudioPrefs])
+
   const [audioOutputSnapshot, setAudioOutputSnapshot] = useState<CourseAudioOutputSnapshot>(
     () => resolvedAudioOutput.getSnapshot(),
   )
@@ -327,17 +620,30 @@ export function CourseStageView({
     })
   }, [resolvedAudioOutput])
 
-  const voiceEnabled = controlledVoiceEnabled ?? uncontrolledVoiceEnabled
+  const resolvedDefaultVoiceEnabled = audioPreferences !== undefined
+    ? !audioPrefsSnapshot.silentMode
+    : uncontrolledVoiceEnabled
+  const voiceEnabled = controlledVoiceEnabled ?? resolvedDefaultVoiceEnabled
   const handleToggleVoice = useCallback(() => {
     const next = !voiceEnabled
     if (next) {
       void resolvedAudioOutput.unlock()
     }
     if (controlledVoiceEnabled === undefined) {
-      setUncontrolledVoiceEnabled(next)
+      if (audioPreferences !== undefined) {
+        resolvedAudioPrefs.update({ silentMode: !next })
+      } else {
+        setUncontrolledVoiceEnabled(next)
+      }
     }
     onVoiceEnabledChange?.(next)
-  }, [voiceEnabled, resolvedAudioOutput, controlledVoiceEnabled, onVoiceEnabledChange])
+  }, [voiceEnabled, resolvedAudioOutput, controlledVoiceEnabled, audioPreferences, resolvedAudioPrefs, onVoiceEnabledChange])
+
+  const handleCyclePlaybackRate = useCallback(() => {
+    const idx = COURSE_PLAYBACK_RATES.indexOf(audioPrefsSnapshot.playbackRate)
+    const nextRate: CoursePlaybackRate = COURSE_PLAYBACK_RATES[(idx + 1) % COURSE_PLAYBACK_RATES.length] ?? 1
+    resolvedAudioPrefs.update({ playbackRate: nextRate })
+  }, [audioPrefsSnapshot.playbackRate, resolvedAudioPrefs])
 
   const handleUnlockAutoplay = useCallback(() => {
     void resolvedAudioOutput.unlock()
@@ -464,6 +770,16 @@ export function CourseStageView({
     liveTtsQueueRef.current?.setVoiceEnabled(voiceEnabled)
   }, [voiceEnabled])
 
+  useEffect(() => {
+    ttsQueueRef.current?.setPlaybackRate(audioPrefsSnapshot.playbackRate)
+    liveTtsQueueRef.current?.setPlaybackRate(audioPrefsSnapshot.playbackRate)
+  }, [audioPrefsSnapshot.playbackRate])
+
+  useEffect(() => {
+    ttsQueueRef.current?.setDefaultVoice(audioPrefsSnapshot.voiceMode)
+    liveTtsQueueRef.current?.setDefaultVoice(audioPrefsSnapshot.voiceMode)
+  }, [audioPrefsSnapshot.voiceMode])
+
   const [prevScript, setPrevScript] = useState(script)
   if (prevScript !== script) {
     setPrevScript(script)
@@ -487,9 +803,9 @@ export function CourseStageView({
   const isMock = !isLive && liveUi.sourcePreference === 'mock'
   const isIdleHero = !isLive && !isMock
 
-  // Clear manual "start new course" idle override as soon as a live course becomes non-IDLE.
+  // Clear manual "start new course" idle override as soon as a live course becomes actively running.
   useEffect(() => {
-    if (projection !== null && projection.phase !== 'IDLE') {
+    if (projection !== null && projection.phase !== 'IDLE' && projection.phase !== 'COMPLETED') {
       setIdleLaunchRequested(false)
     }
   }, [projection?.phase])
@@ -591,8 +907,8 @@ export function CourseStageView({
   const activePane = isLive && projectedView !== null ? projectedView.activePane : player.activePane
   const raisedQuestion = isLive ? liveUi.raisedQuestion : player.raisedQuestion
 
-  const triggerRaiseHand = useCallback(
-    (anchor: QaAnchor, label: string) => {
+  const commitRaiseHand = useCallback(
+    (anchor: QaAnchor, label: string, question?: string) => {
       ttsQueueRef.current?.pause({ abortPrefetch: true })
       if (isLive) {
         liveBufferRef.current?.pauseForQa()
@@ -602,7 +918,7 @@ export function CourseStageView({
         }))
       } else {
         setPlayer((prev) => {
-          const paused = raiseStageQuestion(prev, anchor, label)
+          const paused = raiseStageQuestion(prev, anchor, label, question)
           if (paused.activeQa !== null) {
             startMockQaStream(paused.activeQa.serialized, paused.activeQa.question)
           }
@@ -611,7 +927,9 @@ export function CourseStageView({
       }
       const simSnapshot = isLive && projectedView !== null ? projectedView.simParams : undefined
       if (isLive && onRaiseHand !== undefined) {
+        const trimmedQuestion = question?.trim()
         const detail = {
+          ...(trimmedQuestion !== undefined && trimmedQuestion.length > 0 ? { question: trimmedQuestion } : {}),
           ...(simSnapshot !== undefined && Object.keys(simSnapshot).length > 0 ? { simParamsSnapshot: simSnapshot } : {}),
           audioOffsetMs: 0,
         }
@@ -636,6 +954,44 @@ export function CourseStageView({
     [isLive, projectedView, startMockQaStream, onRaiseHand],
   )
 
+  const openRaiseHandPopover = useCallback(
+    (anchor: QaAnchor, label: string) => {
+      ttsQueueRef.current?.pause({ abortPrefetch: true })
+      let mockWasPlaying = false
+      if (isLive) {
+        liveBufferRef.current?.pauseForQa()
+      } else {
+        mockWasPlaying = player.isPlaying
+        if (player.isPlaying) {
+          setPlayer(prev => (prev.isPlaying ? { ...prev, isPlaying: false } : prev))
+        }
+      }
+      setPendingRaiseHand({ anchor, label, mockWasPlaying })
+    },
+    [isLive, player.isPlaying],
+  )
+
+  const handleSubmitRaiseHandPopover = useCallback(
+    (question: string) => {
+      if (pendingRaiseHand === null) return
+      const target = pendingRaiseHand
+      setPendingRaiseHand(null)
+      commitRaiseHand(target.anchor, target.label, question)
+    },
+    [pendingRaiseHand, commitRaiseHand],
+  )
+
+  const handleCancelRaiseHandPopover = useCallback(() => {
+    if (pendingRaiseHand === null) return
+    const target = pendingRaiseHand
+    setPendingRaiseHand(null)
+    if (isLive) {
+      liveBufferRef.current?.resumeFromQa()
+    } else if (target.mockWasPlaying) {
+      setPlayer(prev => ({ ...prev, isPlaying: true }))
+    }
+  }, [pendingRaiseHand, isLive])
+
   const handleAskStep = useCallback(
     (step: MathStep) => {
       const anchor: QaAnchor = {
@@ -643,9 +999,9 @@ export function CourseStageView({
         refId: step.stepId,
         excerpt: step.label ?? step.latex,
       }
-      triggerRaiseHand(anchor, `${step.stepId} · ${step.label ?? step.latex}`)
+      openRaiseHandPopover(anchor, `${step.stepId} · ${step.label ?? step.latex}`)
     },
-    [triggerRaiseHand],
+    [openRaiseHandPopover],
   )
 
   const handleAskLine = useCallback(
@@ -656,9 +1012,9 @@ export function CourseStageView({
         lines: [lineNumber],
         excerpt: lineText.trim(),
       }
-      triggerRaiseHand(anchor, `${filePath}:L${lineNumber} · ${lineText.trim()}`)
+      openRaiseHandPopover(anchor, `${filePath}:L${lineNumber} · ${lineText.trim()}`)
     },
-    [triggerRaiseHand],
+    [openRaiseHandPopover],
   )
 
   const handleAskSim = useCallback(
@@ -671,9 +1027,9 @@ export function CourseStageView({
         refId: simState.simId,
         excerpt: summary.length > 0 ? `${simState.title} (${summary})` : simState.title,
       }
-      triggerRaiseHand(anchor, anchor.excerpt ?? simState.title)
+      openRaiseHandPopover(anchor, anchor.excerpt ?? simState.title)
     },
-    [triggerRaiseHand],
+    [openRaiseHandPopover],
   )
 
   const handleSubmitMockQaFollowup = useCallback(
@@ -786,10 +1142,10 @@ export function CourseStageView({
   }, [])
 
   const handleStartFromIdle = useCallback(
-    async (topic: string) => {
+    async (topic: string, preferences?: CourseStartPreferences) => {
       if (onStartCourse === undefined) return
       setIdleLaunchRequested(false)
-      await onStartCourse(topic)
+      await (preferences === undefined ? onStartCourse(topic) : onStartCourse(topic, preferences))
     },
     [onStartCourse],
   )
@@ -822,12 +1178,16 @@ export function CourseStageView({
     : player.latestCodePatch
   const sim = isLive && projectedView !== null ? projectedView.sim : player.sim
   const simParams = isLive && projectedView !== null ? projectedView.simParams : player.simParams
+  const dynamicStage = isLive && projectedView !== null ? projectedView.stage : null
+  const hasDynamicStage = dynamicStage !== null && dynamicStage.moduleOrder.length > 0
 
   const codeFileCount = Object.keys(codeFiles).length
   const hasMath = mathSteps.length > 0
   const hasCode = codeFileCount > 0
   const hasSim = sim !== null
-  const populatedCount = Number(hasMath) + Number(hasCode) + Number(hasSim)
+  const populatedCount = hasDynamicStage
+    ? dynamicStage.moduleOrder.length
+    : (Number(hasMath) + Number(hasCode) + Number(hasSim))
 
   // Primary visual anchor for asymmetric 3-pane Split layout (Sim gets the 56% left stage by default).
   const primarySplitPane: CoursePane = hasSim ? 'sim' : activePane
@@ -901,7 +1261,7 @@ export function CourseStageView({
       return
     }
     const fallbackExcerpt = captionScript ?? headerTitle
-    triggerRaiseHand({ pane: activePane, excerpt: fallbackExcerpt }, fallbackExcerpt)
+    openRaiseHandPopover({ pane: activePane, excerpt: fallbackExcerpt }, fallbackExcerpt)
   }, [
     activePane,
     mathSteps,
@@ -915,11 +1275,157 @@ export function CourseStageView({
     handleAskSim,
     captionScript,
     headerTitle,
-    triggerRaiseHand,
+    openRaiseHandPopover,
   ])
 
   const isPlanning = isLive && projectedView !== null && projectedView.phase === 'PLANNING'
   const showLayoutToggle = !isPlanning && populatedCount >= 2
+
+  // Clear pending raise-hand popover when entering Q&A, planning, or idle hero.
+  useEffect(() => {
+    if (activeQaOpen || isPlanning || isIdleHero) {
+      setPendingRaiseHand(null)
+    }
+  }, [activeQaOpen, isPlanning, isIdleHero])
+
+  // Apply explicit navigation intents from Chat tool cards (`beatId`/`pane`) or text selection (`pendingSelectionExcerpt`).
+  useEffect(() => {
+    if (navigationRequest === undefined || navigationRequest.revision <= lastHandledNavRevRef.current) {
+      return
+    }
+    lastHandledNavRevRef.current = navigationRequest.revision
+    const { beatId, pane, moduleId, pendingSelectionExcerpt } = navigationRequest.params
+    if (beatId !== undefined && isLive) {
+      const frames = liveBufferRef.current?.getSnapshot().state.frames ?? []
+      const frameIndex = frames.findIndex(frame => frame.beatId === beatId)
+      if (frameIndex >= 0) {
+        liveBufferRef.current?.seekToBeat(frameIndex)
+      }
+    }
+    if (moduleId !== undefined) {
+      setSelectedModuleId(moduleId)
+    }
+    if (pane !== undefined) {
+      handleSelectPane(pane)
+    }
+    const excerpt = pendingSelectionExcerpt?.trim()
+    if (excerpt !== undefined && excerpt.length > 0) {
+      if (isIdleHero) {
+        setIdlePrefill({ topic: excerpt.slice(0, 280), revision: navigationRequest.revision })
+      } else if (!isPlanning && !activeQaOpen) {
+        openRaiseHandPopover(
+          { pane: pane ?? activePane, excerpt: excerpt.slice(0, 600) },
+          excerpt.slice(0, 120),
+        )
+      }
+    }
+  }, [
+    navigationRequest,
+    isLive,
+    isIdleHero,
+    isPlanning,
+    activeQaOpen,
+    activePane,
+    handleSelectPane,
+    openRaiseHandPopover,
+  ])
+
+  const activePedagogyMode: PedagogyMode = (isLive ? projection.pedagogyMode : undefined) ?? localPedagogyMode
+
+  const currentExportState = useMemo<CourseState>(() => {
+    if (isLive && effectiveLiveProjection !== null) return effectiveLiveProjection
+    return {
+      phase: 'TEACHING',
+      pedagogyMode: activePedagogyMode,
+      planningTopic: player.script.title,
+      planningGoal: player.script.subtitle,
+      planningTargetLevel: null,
+      planningBeatsCount: player.script.beats.length,
+      outline: {
+        courseId: player.script.courseId,
+        title: player.script.title,
+        topic: player.script.title,
+        beatsCount: player.script.beats.length,
+        verifiedArtifacts: [],
+      },
+      activePane: player.activePane,
+      math: { steps: player.mathSteps, highlightedStepId: player.highlightedMathStepId },
+      code: { activeFilePath: player.activeCodeFile, files: player.codeFiles },
+      sim: player.sim,
+      beats: player.script.beats.map((b, idx) => ({
+        beatId: b.beatId,
+        beatSeq: idx + 1,
+        spokenScript: b.spokenScript,
+        speechRate: 1,
+        pauseAfterMs: 300,
+      })),
+      beatFrames: [],
+      activeCheckpoint: null,
+      settledCheckpoints: [],
+      activeQa: null,
+      lastSummary: null,
+    }
+  }, [isLive, effectiveLiveProjection, activePedagogyMode, player])
+
+  const handleExportFormat = useCallback(async (format: CourseExportFormat) => {
+    if (isLive && onExportCourse !== undefined) {
+      const artifact = await onExportCourse(format)
+      triggerBrowserDownload(artifact)
+      return
+    }
+    triggerBrowserDownload(buildCourseExportArtifact(currentExportState, format))
+  }, [isLive, onExportCourse, currentExportState])
+
+  const handleSelectPedagogyMode = useCallback((modeId: string) => {
+    setModeMenuOpen(false)
+    const matched = PEDAGOGY_MODES.find(item => item.id === modeId)
+    if (matched === undefined) return
+    setLocalPedagogyMode(matched.id)
+    if (isLive && onSetPedagogyMode !== undefined) {
+      void onSetPedagogyMode(matched.id)
+    }
+  }, [isLive, onSetPedagogyMode])
+
+  const handleCloseModeMenu = useCallback(() => {
+    setModeMenuOpen(false)
+  }, [])
+
+  const handleToggleModeMenu = useCallback(() => {
+    setModeMenuOpen(prev => !prev)
+  }, [])
+
+  const handleSteerSignal = useCallback((signal: CourseSteeringSignal) => {
+    setLastSteeredSignal(signal)
+    if (isLive && onSteerCourse !== undefined) {
+      void onSteerCourse(signal)
+    }
+  }, [isLive, onSteerCourse])
+
+  const displayedCoStudyLink = activeCoStudyLink ?? coStudyStatus?.activeShares[0]?.link ?? null
+  const handleShareCoStudyClick = useCallback(() => {
+    if (onShareCoStudy === undefined || sharingCoStudy) return
+    setSharingCoStudy(true)
+    void onShareCoStudy().then((info) => {
+      if (info !== null) setActiveCoStudyLink(info.link)
+    }, () => {}).finally(() => {
+      setSharingCoStudy(false)
+    })
+  }, [onShareCoStudy, sharingCoStudy])
+
+  const handleCopyCoStudyLink = useCallback(() => {
+    if (displayedCoStudyLink === null || typeof globalThis.navigator === 'undefined') return
+    const nav: { readonly clipboard?: Partial<Clipboard> } = globalThis.navigator
+    const clip = nav.clipboard
+    if (clip !== undefined && typeof clip.writeText === 'function') {
+      void clip.writeText(displayedCoStudyLink).catch(() => {})
+    }
+  }, [displayedCoStudyLink])
+
+  const pedagogyMenuItems = useMemo<readonly MenuEntry[]>(() => PEDAGOGY_MODES.map(item => ({
+    id: item.id,
+    label: t(item.labelKey),
+    checked: item.id === activePedagogyMode,
+  })), [t, activePedagogyMode])
 
   const headerDotState: StateDotState = isLive && projectedView !== null
     ? phaseDotState(projectedView.phase)
@@ -931,6 +1437,22 @@ export function CourseStageView({
         type: 'label',
         id: 'engine-status',
         text: t('stage.audioEngineLabel', { engine: activeEngineLabel }),
+      },
+      { type: 'separator', id: 'sep-export' },
+      {
+        id: 'export-markdown',
+        label: t('export.markdown'),
+        icon: <IconDeliverDocRegular size={16} />,
+      },
+      {
+        id: 'export-anki',
+        label: t('export.ankiCsv'),
+        icon: <IconLayersOutlineRegular size={16} />,
+      },
+      {
+        id: 'export-html',
+        label: t('export.offlineHtml'),
+        icon: <IconDownloadOutlineRegular size={16} />,
       },
     ]
     if (isLive && hostTtsStatus?.state === 'sign-in-required' && onSignInForTts !== undefined) {
@@ -947,14 +1469,19 @@ export function CourseStageView({
         label: t('stage.switchToMock'),
         icon: <IconPlayOutlineRegular size={16} />,
       })
-      if (projectedView?.phase === 'IDLE' && onStartCourse !== undefined) {
+      if ((projectedView?.phase === 'IDLE' || projectedView?.phase === 'COMPLETED') && onStartCourse !== undefined) {
         entries.push({
           id: 'new-course',
           label: t('stage.newCourse'),
           icon: <IconSparkleRegular size={16} />,
         })
       }
-      if (projectedView !== null && projectedView.phase !== 'IDLE' && onAbortCourse !== undefined) {
+      if (
+        projectedView !== null
+        && projectedView.phase !== 'IDLE'
+        && projectedView.phase !== 'COMPLETED'
+        && onAbortCourse !== undefined
+      ) {
         entries.push({ type: 'separator', id: 'sep-danger' })
         entries.push({
           id: 'abort-course',
@@ -995,6 +1522,12 @@ export function CourseStageView({
     setMoreMenuOpen(false)
     if (id === 'tts-signin') {
       onSignInForTts?.()
+    } else if (id === 'export-markdown') {
+      void handleExportFormat('markdown')
+    } else if (id === 'export-anki') {
+      void handleExportFormat('anki_csv')
+    } else if (id === 'export-html') {
+      void handleExportFormat('offline_html')
     } else if (id === 'switch-mock') {
       handleEnterDemo()
     } else if (id === 'switch-live') {
@@ -1006,7 +1539,7 @@ export function CourseStageView({
     } else if (id === 'abort-course') {
       void onAbortCourse?.()
     }
-  }, [onSignInForTts, handleEnterDemo, handleReturnToLive, handleExitDemo, onAbortCourse])
+  }, [onSignInForTts, handleExportFormat, handleEnterDemo, handleReturnToLive, handleExitDemo, onAbortCourse])
 
   const handleCloseMoreMenu = useCallback(() => {
     setMoreMenuOpen(false)
@@ -1015,6 +1548,33 @@ export function CourseStageView({
   const handleRequestIdleLaunch = useCallback(() => {
     setIdleLaunchRequested(true)
   }, [])
+
+  const handleSelectDynamicModule = useCallback((moduleId: string) => {
+    setSelectedModuleId(moduleId)
+  }, [])
+
+  const handleSetDynamicLayout = useCallback((next: StageLayout) => {
+    setDynamicLayoutOverride(next)
+  }, [])
+
+  const dynamicLayoutOptions = useMemo(
+    () => [
+      { value: 'focus' as const, label: t('stage.layoutTabs') },
+      { value: 'split-horizontal' as const, label: t('stage.layoutSplit') },
+      { value: 'gallery' as const, label: t('stage.layoutGallery') },
+    ],
+    [t],
+  )
+
+  const displayedDynamicLayout: 'focus' | 'split-horizontal' | 'gallery' = useMemo(() => {
+    if (dynamicStage === null) return 'focus'
+    const resolved = resolveDynamicStageLayout(
+      dynamicStage.layout,
+      containerNarrow,
+      dynamicLayoutOverride,
+    )
+    return resolved === 'split-vertical' ? 'split-horizontal' : resolved
+  }, [dynamicStage, containerNarrow, dynamicLayoutOverride])
 
   const layoutOptions = useMemo(
     () => [
@@ -1066,6 +1626,136 @@ export function CourseStageView({
   const segmentActiveIndex = isLive ? liveCurrentCount - 1 : player.currentBeatIndex
   const segmentDeliveredCount = isLive ? liveDeliveredTotal : totalMockBeats
 
+  const isLiveQaPaused =
+    liveBufferSnapshot.pauseReason === 'qa' || liveBufferSnapshot.pauseReason === 'qa-pending'
+  const canLiveStepPrev = isLive && !isLiveQaPaused && liveBufferSnapshot.displayIndex > 0
+  const canLiveStepNext =
+    isLive
+    && !isLiveQaPaused
+    && liveBufferSnapshot.displayIndex >= 0
+    && liveBufferSnapshot.displayIndex < liveBufferSnapshot.totalFrames - 1
+
+  const transcriptBeats = useMemo<readonly TranscriptBeatItem[]>(() => {
+    if (isLive) {
+      if (liveBufferSnapshot.state.frames.length > 0) {
+        return liveBufferSnapshot.state.frames.map((frame, index) => ({
+          index,
+          beatId: frame.beatId,
+          spokenScript: frame.spokenScript,
+        }))
+      }
+      return projection.beats.map((beat, index) => ({
+        index,
+        beatId: beat.beatId,
+        spokenScript: beat.spokenScript,
+      }))
+    }
+    return player.script.beats.map((beat, index) => ({
+      index,
+      beatId: beat.beatId,
+      spokenScript: beat.spokenScript,
+    }))
+  }, [isLive, liveBufferSnapshot.state.frames, projection, player.script.beats])
+
+  const handleSelectTranscriptBeat = useCallback(
+    (index: number) => {
+      if (isLive) {
+        liveBufferRef.current?.seekToBeat(index)
+      } else {
+        ttsQueueRef.current?.stop()
+        setPlayer(prev => ({ ...seekBeat(prev, index), isPlaying: false }))
+      }
+    },
+    [isLive],
+  )
+
+  const handleToggleMultiViewPlay = useCallback(() => {
+    if (isLive) {
+      liveBufferRef.current?.toggleManualPause()
+    } else {
+      if (!player.isPlaying) void resolvedAudioOutput.unlock()
+      setPlayer(prev => toggleBeatPlayback(prev))
+    }
+  }, [isLive, player.isPlaying, resolvedAudioOutput])
+
+  const handleCloseTranscript = useCallback(() => {
+    setTranscriptOpen(false)
+  }, [])
+
+  const handleStageKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
+    if (isIdleHero || isPlanning || activeQaOpen || pendingRaiseHand !== null) return
+    if (event.metaKey || event.ctrlKey || event.altKey) return
+    if (isEditableShortcutTarget(event.target)) return
+
+    if (event.key === ' ' || event.code === 'Space') {
+      event.preventDefault()
+      if (isLive) {
+        if (!isLiveQaPaused && liveBufferSnapshot.totalFrames > 0) {
+          liveBufferRef.current?.toggleManualPause()
+        }
+      } else if (totalMockBeats > 0) {
+        if (!player.isPlaying) void resolvedAudioOutput.unlock()
+        setPlayer(prev => toggleBeatPlayback(prev))
+      }
+      return
+    }
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault()
+      if (isLive) {
+        if (canLiveStepPrev) liveBufferRef.current?.stepPrevious()
+      } else if (canStepPrev) {
+        ttsQueueRef.current?.stop()
+        setPlayer(prev => stepBeatBackward(prev))
+      }
+      return
+    }
+    if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      if (isLive) {
+        if (canLiveStepNext) liveBufferRef.current?.stepNext()
+      } else if (canStepNext) {
+        ttsQueueRef.current?.stop()
+        setPlayer(prev => stepBeatForward(prev))
+      }
+      return
+    }
+    const lower = event.key.toLowerCase()
+    if (lower === 'h') {
+      event.preventDefault()
+      handleDockRaiseHand()
+    } else if (lower === 't') {
+      if (transcriptBeats.length > 0) {
+        event.preventDefault()
+        setTranscriptOpen(prev => !prev)
+      }
+    } else if (lower === 'm') {
+      event.preventDefault()
+      handleToggleVoice()
+    } else if (lower === 'f' && onToggleFullscreen !== undefined) {
+      event.preventDefault()
+      onToggleFullscreen()
+    }
+  }, [
+    isIdleHero,
+    isPlanning,
+    activeQaOpen,
+    pendingRaiseHand,
+    isLive,
+    isLiveQaPaused,
+    liveBufferSnapshot.totalFrames,
+    totalMockBeats,
+    player.isPlaying,
+    resolvedAudioOutput,
+    canLiveStepPrev,
+    canStepPrev,
+    canLiveStepNext,
+    canStepNext,
+    handleDockRaiseHand,
+    transcriptBeats.length,
+    handleToggleVoice,
+    onToggleFullscreen,
+  ])
+
   // Decide pane visibility while preserving mounted DOM identity for CodeMirror & Sim iframe.
   const showMath = activeLayoutMode === 'split'
     ? (populatedCount === 0 ? activePane === 'math' : hasMath)
@@ -1110,6 +1800,7 @@ export function CourseStageView({
           onStartCourse={onStartCourse === undefined ? undefined : handleStartFromIdle}
           onOpenDemo={handleEnterDemo}
           completedSummary={projection?.lastSummary ?? null}
+          prefillTopic={idlePrefill}
           t={t}
         />
       </div>
@@ -1119,10 +1810,12 @@ export function CourseStageView({
   return (
     <div
       ref={rootRef}
+      tabIndex={-1}
       className={css.root}
       data-testid="course-stage-root"
       data-stage-source={isLive ? 'live' : 'mock'}
       data-course-phase={isLive && projectedView !== null ? projectedView.phase : 'TEACHING'}
+      onKeyDown={handleStageKeyDown}
     >
       <header className={css.topBar}>
         <div className={css.topLeft}>
@@ -1139,7 +1832,16 @@ export function CourseStageView({
         </div>
 
         <div className={css.topRight}>
-          {showLayoutToggle && (
+          {showLayoutToggle && (hasDynamicStage ? (
+            <SegmentedControl
+              id="course-stage-dynamic-layout"
+              value={displayedDynamicLayout}
+              options={dynamicLayoutOptions}
+              onChange={handleSetDynamicLayout}
+              label={t('stage.layoutSwitcher')}
+              className={css.layoutControl}
+            />
+          ) : (
             <SegmentedControl
               id="course-stage-layout"
               value={activeLayoutMode}
@@ -1148,6 +1850,59 @@ export function CourseStageView({
               label={t('stage.layoutSwitcher')}
               className={css.layoutControl}
             />
+          ))}
+
+          {coStudyStatus?.available === true && onShareCoStudy !== undefined && (
+            <Tooltip label={t('costudy.shareButton')} side="bottom" portal>
+              <button
+                type="button"
+                className={clsx(css.iconBtn, displayedCoStudyLink !== null && css.iconBtnActive)}
+                aria-label={t('costudy.shareButton')}
+                disabled={sharingCoStudy}
+                data-testid="course-costudy-share-btn"
+                onClick={handleShareCoStudyClick}
+              >
+                <IconShareOutlineRegular size={15} />
+              </button>
+            </Tooltip>
+          )}
+
+          {onToggleFloat !== undefined && (
+            <Tooltip
+              label={isFloating ? t('stage.floatDock') : t('stage.floatOpen')}
+              side="bottom"
+              portal
+            >
+              <button
+                type="button"
+                className={clsx(css.iconBtn, isFloating && css.iconBtnActive)}
+                aria-label={isFloating ? t('stage.floatDock') : t('stage.floatOpen')}
+                aria-pressed={isFloating}
+                data-testid="course-float-toggle"
+                onClick={onToggleFloat}
+              >
+                <IconWindowOutlineRegular size={15} />
+              </button>
+            </Tooltip>
+          )}
+
+          {onToggleFullscreen !== undefined && (
+            <Tooltip
+              label={isFullscreen ? t('stage.fullscreenExit') : t('stage.fullscreenEnter')}
+              side="bottom"
+              portal
+            >
+              <button
+                type="button"
+                className={clsx(css.iconBtn, isFullscreen && css.iconBtnActive)}
+                aria-label={isFullscreen ? t('stage.fullscreenExit') : t('stage.fullscreenEnter')}
+                aria-pressed={isFullscreen}
+                data-testid="course-fullscreen-toggle"
+                onClick={onToggleFullscreen}
+              >
+                <IconFullscreenOutlineRegular size={15} />
+              </button>
+            </Tooltip>
           )}
 
           <Menu
@@ -1193,16 +1948,38 @@ export function CourseStageView({
         </div>
       )}
 
-      {isLive && projectedView !== null && projectedView.phase === 'IDLE' && projectedView.lastSummary !== null && (
-        <div className={css.infoBanner} role="status">
+      {displayedCoStudyLink !== null && (
+        <div className={css.infoBanner} role="status" data-testid="course-costudy-banner">
           <div className={css.infoBannerMain}>
             <StateDot state="done" size={8} />
-            <span>{t('stage.completedNotice', { summary: projectedView.lastSummary })}</span>
+            <Tag tone="info">{t('costudy.liveBadge')}</Tag>
+            <span className={css.bannerText}>{t('costudy.isolationNote')}</span>
+          </div>
+          <Button variant="outline" size="sm" data-testid="course-costudy-copy" onClick={handleCopyCoStudyLink}>
+            {t('costudy.copyLink')}
+          </Button>
+        </div>
+      )}
+
+      {isLive && projectedView !== null && (
+        projectedView.phase === 'COMPLETED'
+        || (projectedView.phase === 'IDLE' && projectedView.lastSummary !== null)
+      ) && (
+        <div className={css.infoBanner} role="status" data-testid="course-completed-banner">
+          <div className={css.infoBannerMain}>
+            <StateDot state="done" size={8} />
+            <Tag tone="success">{t('stage.phaseCompleted')}</Tag>
+            <span className={css.bannerText}>
+              {projectedView.lastSummary !== null && projectedView.lastSummary.length > 0
+                ? t('stage.completedNotice', { summary: projectedView.lastSummary })
+                : t('stage.completedReviewHint')}
+            </span>
           </div>
           {onStartCourse !== undefined && (
             <Button
               variant="outline"
               size="sm"
+              data-testid="course-new-lesson-button"
               onClick={handleRequestIdleLaunch}
             >
               {t('stage.newCourse')}
@@ -1233,118 +2010,217 @@ export function CourseStageView({
         </div>
       )}
 
+      {!isPlanning && (
+        <div className={css.subBar} data-testid="course-stage-subbar">
+          <div className={css.viewSwitcher} role="tablist" aria-label={t('view.switcherLabel')}>
+            {STAGE_VIEW_TABS.map(tab => (
+              <ViewTabButton
+                key={tab.id}
+                id={tab.id}
+                label={t(tab.labelKey)}
+                active={viewMode === tab.id}
+                onSelect={setViewMode}
+              />
+            ))}
+          </div>
+          <div className={css.subBarRight}>
+            <Menu
+              open={modeMenuOpen}
+              onClose={handleCloseModeMenu}
+              align="end"
+              side="bottom"
+              portal
+              items={pedagogyMenuItems}
+              onSelect={handleSelectPedagogyMode}
+              anchor={(
+                <button
+                  type="button"
+                  className={css.modeTriggerBtn}
+                  aria-haspopup="menu"
+                  aria-expanded={modeMenuOpen}
+                  data-testid="course-pedagogy-mode-button"
+                  data-pedagogy-mode={activePedagogyMode}
+                  onClick={handleToggleModeMenu}
+                >
+                  <IconSparkleRegular size={12} />
+                  <span>{t(pedagogyModeLabelKey(activePedagogyMode))}</span>
+                  <IconChevronDownOutlineRegular size={11} />
+                </button>
+              )}
+            />
+          </div>
+        </div>
+      )}
+
       <div className={css.stageWorkspace}>
         {isPlanning ? (
           <CoursePlanningCard
             topic={projectedView.title.length > 0 ? projectedView.title : t('tab.title')}
             goal={projection.planningGoal}
             targetLevel={projection.outline?.targetLevel ?? projection.planningTargetLevel}
-            verifiedArtifacts={projection.outline?.verifiedArtifacts ?? []}
+            plannedBeatsCount={projection.planningBeatsCount ?? null}
+            verifiedArtifacts={projection.planningArtifacts ?? projection.outline?.verifiedArtifacts ?? []}
+            chapters={projection.planningChapters}
+            onUpdateOutlineChapters={onUpdateOutlineChapters}
             onAbortCourse={onAbortCourse}
             t={t}
           />
         ) : (
           <>
-            {activeLayoutMode === 'tabs' && (
-              <div className={css.focusTabBar} role="tablist" aria-label={t('stage.paneSwitcher')}>
-                {paneTabs.map((pane) => {
-                  const selected = activePane === pane.id
-                  return (
-                    <button
-                      key={pane.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={selected}
-                      data-populated={pane.populated ? 'true' : 'false'}
-                      className={clsx(
-                        css.focusTab,
-                        selected && css.focusTabActive,
-                        !pane.populated && css.focusTabDimmed,
-                      )}
-                      onClick={() => { handleSelectPane(pane.id) }}
-                    >
-                      {pane.icon}
-                      <span>{pane.label}</span>
-                      {pane.count > 0 && <span className={css.focusTabCount}>{pane.count}</span>}
-                    </button>
-                  )
-                })}
-              </div>
+            {viewMode !== 'theater' ? (
+              <CourseMultiView
+                viewMode={viewMode}
+                courseState={currentExportState}
+                activeBeatIndex={segmentActiveIndex}
+                isPlaying={isLive ? !liveBufferSnapshot.paused && liveTtsSnapshot.status === 'playing' : player.isPlaying}
+                playbackRate={audioPrefsSnapshot.playbackRate}
+                onSelectBeat={handleSelectTranscriptBeat}
+                onTogglePlay={handleToggleMultiViewPlay}
+                onAskAnchor={openRaiseHandPopover}
+                onWidgetAction={onWidgetAction}
+                onExport={handleExportFormat}
+                t={t}
+              />
+            ) : hasDynamicStage ? (
+              <DynamicStageSurface
+                scene={dynamicStage}
+                containerNarrow={containerNarrow}
+                layoutOverride={dynamicLayoutOverride}
+                activeModuleOverride={selectedModuleId}
+                theme={theme}
+                onSelectModule={handleSelectDynamicModule}
+                onAskAnchor={openRaiseHandPopover}
+                onRunLabCode={onRunLabCode}
+                onSubmitLabWork={onSubmitLabWork}
+                onOpenDocument={onOpenDocument}
+                onOpenWeb={onOpenWeb}
+                onOpenTerminal={onOpenTerminal}
+                onWidgetAction={onWidgetAction}
+                onTranscribeVoice={onTranscribeVoice}
+                hostSttAvailable={hostSttStatus?.available ?? false}
+                t={t}
+              />
+            ) : (
+              <>
+                {activeLayoutMode === 'tabs' && (
+                  <div className={css.focusTabBar} role="tablist" aria-label={t('stage.paneSwitcher')}>
+                    {paneTabs.map((pane) => {
+                      const selected = activePane === pane.id
+                      return (
+                        <button
+                          key={pane.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={selected}
+                          data-populated={pane.populated ? 'true' : 'false'}
+                          className={clsx(
+                            css.focusTab,
+                            selected && css.focusTabActive,
+                            !pane.populated && css.focusTabDimmed,
+                          )}
+                          onClick={() => { handleSelectPane(pane.id) }}
+                        >
+                          {pane.icon}
+                          <span>{pane.label}</span>
+                          {pane.count > 0 && <span className={css.focusTabCount}>{pane.count}</span>}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+
+                <div
+                  className={clsx(
+                    css.stageGrid,
+                    activeLayoutMode === 'split' ? css.stageSplit : css.stageFocus,
+                  )}
+                  data-populated-count={String(populatedCount)}
+                  data-has-sim={hasSim ? 'true' : 'false'}
+                >
+                  <div
+                    className={clsx(
+                      css.paneSlot,
+                      !showMath && css.paneHidden,
+                      activeLayoutMode === 'split' && populatedCount === 1 && hasMath && css.paneCentered,
+                      activeLayoutMode === 'split' && populatedCount === 3 && primarySplitPane === 'math' && css.panePrimary,
+                    )}
+                    data-pane="math"
+                    hidden={!showMath}
+                  >
+                    <MathBoard
+                      steps={mathSteps}
+                      highlightedStepId={highlightedMathStepId}
+                      onSelectStep={handleSelectMathStep}
+                      onAskStep={handleAskStep}
+                      t={t}
+                    />
+                  </div>
+
+                  <div
+                    className={clsx(
+                      css.paneSlot,
+                      !showCode && css.paneHidden,
+                      activeLayoutMode === 'split' && populatedCount === 3 && primarySplitPane === 'code' && css.panePrimary,
+                    )}
+                    data-pane="code"
+                    hidden={!showCode}
+                  >
+                    <CodeStage
+                      files={codeFiles}
+                      activeFilePath={activeCodeFile}
+                      latestPatch={latestCodePatch}
+                      onSelectFile={handleSelectCodeFile}
+                      onAskLine={handleAskLine}
+                      onRunCode={onRunLabCode}
+                      onSubmitCode={onSubmitLabWork}
+                      onOpenLocalFile={onOpenDocument}
+                      onOpenTerminal={onOpenTerminal}
+                      t={t}
+                    />
+                  </div>
+
+                  <div
+                    className={clsx(
+                      css.paneSlot,
+                      !showSim && css.paneHidden,
+                      activeLayoutMode === 'split' && populatedCount === 3 && primarySplitPane === 'sim' && css.panePrimary,
+                    )}
+                    data-pane="sim"
+                    hidden={!showSim}
+                  >
+                    <SimStage
+                      sim={sim}
+                      params={simParams}
+                      theme={theme}
+                      onParamsChange={handleSimParamsChange}
+                      onAskSim={handleAskSim}
+                      onReadoutsChange={setLiveSimReadouts}
+                      t={t}
+                    />
+                  </div>
+                </div>
+              </>
             )}
 
-            <div
-              className={clsx(
-                css.stageGrid,
-                activeLayoutMode === 'split' ? css.stageSplit : css.stageFocus,
-              )}
-              data-populated-count={String(populatedCount)}
-              data-has-sim={hasSim ? 'true' : 'false'}
-            >
-              <div
-                className={clsx(
-                  css.paneSlot,
-                  !showMath && css.paneHidden,
-                  activeLayoutMode === 'split' && populatedCount === 1 && hasMath && css.paneCentered,
-                  activeLayoutMode === 'split' && populatedCount === 3 && primarySplitPane === 'math' && css.panePrimary,
-                )}
-                data-pane="math"
-                hidden={!showMath}
-              >
-                <MathBoard
-                  steps={mathSteps}
-                  highlightedStepId={highlightedMathStepId}
-                  onSelectStep={handleSelectMathStep}
-                  onAskStep={handleAskStep}
-                  t={t}
-                />
-              </div>
-
-              <div
-                className={clsx(
-                  css.paneSlot,
-                  !showCode && css.paneHidden,
-                  activeLayoutMode === 'split' && populatedCount === 3 && primarySplitPane === 'code' && css.panePrimary,
-                )}
-                data-pane="code"
-                hidden={!showCode}
-              >
-                <CodeStage
-                  files={codeFiles}
-                  activeFilePath={activeCodeFile}
-                  latestPatch={latestCodePatch}
-                  onSelectFile={handleSelectCodeFile}
-                  onAskLine={handleAskLine}
-                  t={t}
-                />
-              </div>
-
-              <div
-                className={clsx(
-                  css.paneSlot,
-                  !showSim && css.paneHidden,
-                  activeLayoutMode === 'split' && populatedCount === 3 && primarySplitPane === 'sim' && css.panePrimary,
-                )}
-                data-pane="sim"
-                hidden={!showSim}
-              >
-                <SimStage
-                  sim={sim}
-                  params={simParams}
-                  theme={theme}
-                  onParamsChange={handleSimParamsChange}
-                  onAskSim={handleAskSim}
-                  onReadoutsChange={setLiveSimReadouts}
-                  t={t}
-                />
-              </div>
-            </div>
-
-            {activeCheckpoint !== null && (
+            {viewMode === 'theater' && activeCheckpoint !== null && (
               <CourseCheckpointCard
                 checkpoint={activeCheckpoint}
                 simSnapshotSummary={simSnapshotSummary}
                 onSubmitCheckpoint={onSubmitCheckpoint}
                 onSkipCheckpoint={onSkipCheckpoint}
+                onTranscribeVoice={onTranscribeVoice}
+                hostSttAvailable={hostSttStatus?.available ?? false}
+                t={t}
+              />
+            )}
+
+            {pendingRaiseHand !== null && !activeQaOpen && (
+              <CourseRaiseHandPopover
+                anchorLabel={pendingRaiseHand.label}
+                onSubmit={handleSubmitRaiseHandPopover}
+                onCancel={handleCancelRaiseHandPopover}
+                onTranscribeVoice={onTranscribeVoice}
+                hostSttAvailable={hostSttStatus?.available ?? false}
                 t={t}
               />
             )}
@@ -1437,6 +2313,16 @@ export function CourseStageView({
             </div>
           )}
 
+          {transcriptOpen && transcriptBeats.length > 0 && (
+            <CourseTranscriptDrawer
+              beats={transcriptBeats}
+              activeIndex={segmentActiveIndex}
+              onSelectBeat={handleSelectTranscriptBeat}
+              onClose={handleCloseTranscript}
+              t={t}
+            />
+          )}
+
           {captionScript !== null && (
             <div className={css.captionRow}>
               <button
@@ -1469,10 +2355,21 @@ export function CourseStageView({
             <div className={css.dockLeft}>
               {isLive ? (
                 <>
-                  {liveBufferSnapshot.totalFrames > 0
-                    && liveBufferSnapshot.pauseReason !== 'qa'
-                    && liveBufferSnapshot.pauseReason !== 'qa-pending' && (
+                  {liveBufferSnapshot.totalFrames > 0 && !isLiveQaPaused && (
                     <>
+                      <Tooltip label={t('stage.prevBeat')} side="top" portal>
+                        <button
+                          type="button"
+                          className={css.iconBtn}
+                          aria-label={t('stage.prevBeat')}
+                          data-testid="course-live-prev-beat"
+                          disabled={!canLiveStepPrev}
+                          onClick={() => liveBufferRef.current?.stepPrevious()}
+                        >
+                          <IconChevronLeftOutlineRegular size={15} />
+                        </button>
+                      </Tooltip>
+
                       <Tooltip
                         label={liveBufferSnapshot.paused ? t('stage.play') : t('stage.pause')}
                         side="top"
@@ -1480,7 +2377,7 @@ export function CourseStageView({
                       >
                         <button
                           type="button"
-                          className={css.iconBtn}
+                          className={clsx(css.iconBtn, css.playBtn)}
                           aria-label={liveBufferSnapshot.paused ? t('stage.play') : t('stage.pause')}
                           data-testid="course-live-pause-toggle"
                           onClick={() => liveBufferRef.current?.toggleManualPause()}
@@ -1488,6 +2385,19 @@ export function CourseStageView({
                           {liveBufferSnapshot.paused
                             ? <IconPlayOutlineRegular size={15} />
                             : <IconPauseOutlineRegular size={15} />}
+                        </button>
+                      </Tooltip>
+
+                      <Tooltip label={t('stage.nextBeat')} side="top" portal>
+                        <button
+                          type="button"
+                          className={css.iconBtn}
+                          aria-label={t('stage.nextBeat')}
+                          data-testid="course-live-next-beat"
+                          disabled={!canLiveStepNext}
+                          onClick={() => liveBufferRef.current?.stepNext()}
+                        >
+                          <IconChevronRightOutlineRegular size={15} />
                         </button>
                       </Tooltip>
 
@@ -1573,15 +2483,16 @@ export function CourseStageView({
 
             <div className={css.dockCenter}>
               {segmentTotal > 0 && (
-                <div className={css.progressTrack} aria-hidden={isLive}>
+                <div className={css.progressTrack}>
                   {Array.from({ length: segmentTotal }, (_, idx) => {
-                    const segState = idx < segmentActiveIndex
-                      ? 'played'
-                      : idx === segmentActiveIndex
-                        ? 'active'
-                        : idx < segmentDeliveredCount
-                          ? 'buffered'
-                          : 'upcoming'
+                    let segState: 'played' | 'active' | 'buffered' | 'upcoming' = 'upcoming'
+                    if (idx < segmentActiveIndex) {
+                      segState = 'played'
+                    } else if (idx === segmentActiveIndex) {
+                      segState = 'active'
+                    } else if (idx < segmentDeliveredCount) {
+                      segState = 'buffered'
+                    }
                     if (isMock) {
                       return (
                         <Tooltip key={idx} label={t('stage.beatSegment', { index: String(idx + 1) })} side="top" portal>
@@ -1594,6 +2505,24 @@ export function CourseStageView({
                               ttsQueueRef.current?.stop()
                               setPlayer(prev => ({ ...seekBeat(prev, idx), isPlaying: false }))
                             }}
+                          />
+                        </Tooltip>
+                      )
+                    }
+                    const canScrubLiveSegment =
+                      !isLiveQaPaused
+                      && liveBufferSnapshot.totalFrames > 0
+                      && idx < liveBufferSnapshot.totalFrames
+                    if (canScrubLiveSegment) {
+                      return (
+                        <Tooltip key={idx} label={t('stage.beatSegment', { index: String(idx + 1) })} side="top" portal>
+                          <button
+                            type="button"
+                            className={css.progressSegmentBtn}
+                            data-segment-state={segState}
+                            data-testid={`course-live-beat-segment-${idx + 1}`}
+                            aria-label={t('stage.beatSegment', { index: String(idx + 1) })}
+                            onClick={() => liveBufferRef.current?.seekToBeat(idx)}
                           />
                         </Tooltip>
                       )
@@ -1647,6 +2576,34 @@ export function CourseStageView({
             </div>
 
             <div className={css.dockRight}>
+              {transcriptBeats.length > 0 && (
+                <Tooltip label={t('stage.transcriptToggle')} side="top" portal>
+                  <button
+                    type="button"
+                    className={clsx(css.iconBtn, transcriptOpen && css.iconBtnActive)}
+                    aria-pressed={transcriptOpen}
+                    aria-label={t('stage.transcriptToggle')}
+                    data-testid="course-transcript-toggle"
+                    onClick={() => { setTranscriptOpen(prev => !prev) }}
+                  >
+                    <IconChecklistOutlineRegular size={15} />
+                  </button>
+                </Tooltip>
+              )}
+
+              <Tooltip label={t('stage.playbackSpeed')} side="top" portal>
+                <button
+                  type="button"
+                  className={css.speedBtn}
+                  aria-label={t('stage.playbackSpeed')}
+                  data-testid="course-speed-button"
+                  data-speed={String(audioPrefsSnapshot.playbackRate)}
+                  onClick={handleCyclePlaybackRate}
+                >
+                  {t('stage.speedBadge', { rate: String(audioPrefsSnapshot.playbackRate) })}
+                </button>
+              </Tooltip>
+
               <Tooltip label={voiceTooltip} side="top" portal>
                 <button
                   type="button"
@@ -1679,6 +2636,25 @@ export function CourseStageView({
               </button>
             </div>
           </div>
+
+          <div className={css.steeringRow} data-testid="course-steering-bar">
+            <div className={css.steeringChips} role="group" aria-label={t('steer.groupLabel')}>
+              {STEERING_SIGNALS.map(item => (
+                <SteeringChipButton
+                  key={item.id}
+                  id={item.id}
+                  label={t(item.labelKey)}
+                  active={lastSteeredSignal === item.id}
+                  onSteer={handleSteerSignal}
+                />
+              ))}
+            </div>
+            {lastSteeredSignal !== null && (
+              <span className={css.steeringFeedback} data-testid="course-steering-feedback">
+                {t('steer.sent')}
+              </span>
+            )}
+          </div>
         </footer>
       )}
     </div>
@@ -1696,26 +2672,61 @@ export function CourseStageView({
 export function CourseStageTab({
   useProjection,
   useTheme,
+  useTabInfo,
   SessionProvider,
   renderSlot,
   courseActions,
   retainQaSession,
   audioOutput,
   ttsStatus,
+  sttStatus,
+  audioPreferences,
   accountSignInAvailable,
   openAccountSignIn,
+  toggleFullscreen,
+  toggleFloat,
+  onStageVisibilityChange,
+  openDocumentResource,
+  openWebInBrowser,
+  openTerminal,
   t,
 }: CourseStageTabProps): ReactNode {
   const projection = useProjection('course')
   const activeTheme = typeof useTheme === 'function' ? useTheme(s => s.active) : undefined
+  const tabInfo = typeof useTabInfo === 'function' ? useTabInfo() : undefined
   const [remoteError, setRemoteError] = useState<string | null>(null)
   const [hostTtsStatus, setHostTtsStatus] = useState<CourseTtsStatus | undefined>(
     () => ttsStatus?.getSnapshot(),
   )
+  const [hostSttStatus, setHostSttStatus] = useState<CourseSttStatus | undefined>(
+    () => sttStatus?.getSnapshot(),
+  )
+  const [coStudyStatus, setCoStudyStatus] = useState<CourseCoStudyStatus | undefined>(undefined)
+
+  useEffect(() => {
+    const fetchCoStudy = courseActions?.getCoStudyStatus
+    if (fetchCoStudy === undefined) {
+      setCoStudyStatus(undefined)
+      return
+    }
+    let cancelled = false
+    void fetchCoStudy().then((res) => {
+      if (!cancelled && res.ok) setCoStudyStatus(res.value)
+    }, () => {})
+    return () => { cancelled = true }
+  }, [courseActions?.getCoStudyStatus])
   const [canOpenSignIn, setCanOpenSignIn] = useState<boolean>(
     () => accountSignInAvailable?.getSnapshot() ?? false,
   )
   const raiseHandAbortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    if (onStageVisibilityChange === undefined) return
+    onStageVisibilityChange(tabInfo?.tab.visible ?? false)
+    return () => {
+      onStageVisibilityChange(false)
+    }
+  }, [onStageVisibilityChange, tabInfo?.tab.visible])
 
   useEffect(() => {
     if (ttsStatus === undefined) {
@@ -1727,6 +2738,17 @@ export function CourseStageTab({
       setHostTtsStatus(ttsStatus.getSnapshot())
     })
   }, [ttsStatus])
+
+  useEffect(() => {
+    if (sttStatus === undefined) {
+      setHostSttStatus(undefined)
+      return
+    }
+    setHostSttStatus(sttStatus.getSnapshot())
+    return sttStatus.subscribe(() => {
+      setHostSttStatus(sttStatus.getSnapshot())
+    })
+  }, [sttStatus])
 
   useEffect(() => {
     if (accountSignInAvailable === undefined) {
@@ -1745,11 +2767,111 @@ export function CourseStageTab({
   }, [])
 
   const handleStartCourse = useCallback(
-    async (topic: string) => {
+    async (topic: string, preferences?: CourseStartPreferences) => {
       if (courseActions === undefined) return
       setRemoteError(null)
       try {
-        const result = await courseActions.startCourse({ topic })
+        const result = await courseActions.startCourse({
+          topic,
+          ...(preferences?.targetLevel === undefined ? {} : { targetLevel: preferences.targetLevel }),
+          ...(preferences?.outlineGoal === undefined ? {} : { outlineGoal: preferences.outlineGoal }),
+          ...(preferences?.startMode === undefined ? {} : { startMode: preferences.startMode }),
+          ...(preferences?.pedagogyMode === undefined ? {} : { pedagogyMode: preferences.pedagogyMode }),
+        })
+        if (!result.ok) setRemoteError(result.error.message)
+      } catch (error: unknown) {
+        setRemoteError(error instanceof Error ? error.message : String(error))
+      }
+    },
+    [courseActions],
+  )
+
+  const handleUpdateOutlineChapters = useCallback(
+    async (chapters: readonly CourseOutlineChapter[], confirm: boolean) => {
+      if (courseActions?.updateOutlineChapters === undefined) return
+      setRemoteError(null)
+      try {
+        const result = await courseActions.updateOutlineChapters(chapters, confirm)
+        if (!result.ok) setRemoteError(result.error.message)
+      } catch (error: unknown) {
+        setRemoteError(error instanceof Error ? error.message : String(error))
+      }
+    },
+    [courseActions],
+  )
+
+  const handleRunLabCode = useCallback(
+    async (request: {
+      readonly moduleId?: string | undefined
+      readonly filePath: string
+      readonly language: string
+      readonly content: string
+    }): Promise<CodeRunOutput> => {
+      if (courseActions?.runLabCode === undefined) {
+        return {
+          stdout: '',
+          stderr: t('code.runnerUnavailable'),
+          exit_code: 1,
+        }
+      }
+      const result = await courseActions.runLabCode({
+        filePath: request.filePath,
+        language: request.language,
+        content: request.content,
+        ...(request.moduleId === undefined ? {} : { moduleId: request.moduleId }),
+      })
+      if (!result.ok) {
+        setRemoteError(result.error.message)
+        return {
+          stdout: '',
+          stderr: result.error.message,
+          exit_code: 1,
+        }
+      }
+      return result.value.runOutput
+    },
+    [courseActions, t],
+  )
+
+  const handleSubmitLabWork = useCallback(
+    async (request: {
+      readonly moduleId?: string | undefined
+      readonly filePath: string
+      readonly language: string
+      readonly content: string
+      readonly runOutput?: CodeRunOutput | undefined
+    }) => {
+      if (courseActions?.submitLabWork === undefined) return
+      setRemoteError(null)
+      try {
+        const result = await courseActions.submitLabWork({
+          filePath: request.filePath,
+          language: request.language,
+          content: request.content,
+          ...(request.moduleId === undefined ? {} : { moduleId: request.moduleId }),
+          ...(request.runOutput === undefined ? {} : { runOutput: request.runOutput }),
+        })
+        if (!result.ok) setRemoteError(result.error.message)
+      } catch (error: unknown) {
+        setRemoteError(error instanceof Error ? error.message : String(error))
+      }
+    },
+    [courseActions],
+  )
+
+  const handleWidgetAction = useCallback(
+    async (event: WidgetActionEvent) => {
+      if (courseActions?.submitWidgetAction === undefined) return
+      setRemoteError(null)
+      try {
+        const result = await courseActions.submitWidgetAction({
+          moduleId: event.moduleId,
+          widgetType: event.widgetType,
+          actionType: event.actionType,
+          summary: event.summary,
+          ...(event.payload === undefined ? {} : { payload: event.payload }),
+          ...(event.snapshotImage === undefined ? {} : { snapshotImage: event.snapshotImage }),
+        })
         if (!result.ok) setRemoteError(result.error.message)
       } catch (error: unknown) {
         setRemoteError(error instanceof Error ? error.message : String(error))
@@ -1776,6 +2898,7 @@ export function CourseStageTab({
     async (
       anchor: QaAnchor,
       detail?: {
+        readonly question?: string | undefined
         readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>
         readonly audioOffsetMs: number
       },
@@ -1789,6 +2912,7 @@ export function CourseStageTab({
         const result = await courseActions.raiseHand(
           {
             anchor: toRemoteQaAnchor(anchor),
+            ...(detail?.question === undefined ? {} : { question: detail.question }),
             ...(detail?.simParamsSnapshot === undefined ? {} : { simParamsSnapshot: detail.simParamsSnapshot }),
             audioOffsetMs: detail?.audioOffsetMs ?? 0,
           },
@@ -1852,6 +2976,80 @@ export function CourseStageTab({
     [courseActions],
   )
 
+  const handleSetPedagogyMode = useCallback(
+    async (mode: PedagogyMode) => {
+      if (courseActions?.setPedagogyMode === undefined) return
+      setRemoteError(null)
+      try {
+        const result = await courseActions.setPedagogyMode(mode)
+        if (!result.ok) setRemoteError(result.error.message)
+      } catch (error: unknown) {
+        setRemoteError(error instanceof Error ? error.message : String(error))
+      }
+    },
+    [courseActions],
+  )
+
+  const handleSteerCourse = useCallback(
+    async (signal: CourseSteeringSignal, note?: string) => {
+      if (courseActions?.steerCourse === undefined) return
+      setRemoteError(null)
+      try {
+        const result = await courseActions.steerCourse(signal, note)
+        if (!result.ok) setRemoteError(result.error.message)
+      } catch (error: unknown) {
+        setRemoteError(error instanceof Error ? error.message : String(error))
+      }
+    },
+    [courseActions],
+  )
+
+  const handleExportCourse = useCallback(
+    async (format: CourseExportFormat): Promise<CourseExportValue> => {
+      if (courseActions?.exportCourse !== undefined) {
+        const result = await courseActions.exportCourse(format)
+        if (result.ok) return result.value
+        setRemoteError(result.error.message)
+      }
+      if (projection !== null && projection !== undefined) {
+        return buildCourseExportArtifact(projection, format)
+      }
+      throw new Error('No active course to export')
+    },
+    [courseActions, projection],
+  )
+
+  const handleTranscribeVoice = useMemo<CourseVoiceTranscriber | undefined>(() => {
+    const fn = courseActions?.transcribeVoice
+    if (fn === undefined) return undefined
+    return async (request, signal) => {
+      const result = await fn(request, signal)
+      if (!result.ok) throw new Error(result.error.message)
+      return result.value
+    }
+  }, [courseActions?.transcribeVoice])
+
+  const handleShareCoStudy = useCallback(async (): Promise<CourseCoStudyShareInfo | null> => {
+    const fn = courseActions?.shareCoStudyClassroom
+    if (fn === undefined) return null
+    setRemoteError(null)
+    try {
+      const res = await fn(projection?.outline?.title ?? projection?.planningTopic ?? undefined)
+      if (!res.ok) {
+        setRemoteError(res.error.message)
+        return null
+      }
+      setCoStudyStatus(prev => ({
+        available: true,
+        activeShares: [res.value, ...(prev?.activeShares.filter(s => s.shareId !== res.value.shareId) ?? [])],
+      }))
+      return res.value
+    } catch (error: unknown) {
+      setRemoteError(error instanceof Error ? error.message : String(error))
+      return null
+    }
+  }, [courseActions?.shareCoStudyClassroom, projection?.outline?.title, projection?.planningTopic])
+
   const liveQaHost = useMemo<LiveQaHost | undefined>(() => {
     if (retainQaSession === undefined) {
       return undefined
@@ -1880,13 +3078,38 @@ export function CourseStageTab({
     setRemoteError(null)
   }, [])
 
+  const handleToggleFloat = useMemo(() => {
+    if (toggleFloat === undefined || tabInfo === undefined) return undefined
+    return () => {
+      toggleFloat(tabInfo.tab.id, tabInfo.panel.id, tabInfo.panel.isFloating)
+    }
+  }, [toggleFloat, tabInfo])
+
+  const navigationRequest = useMemo(() => {
+    if (tabInfo === undefined) return undefined
+    const rawParams = tabInfo.tab.navigation.params
+    if (!isCourseStageTabParams(rawParams)) return undefined
+    return {
+      revision: tabInfo.tab.navigation.revision,
+      params: rawParams,
+    }
+  }, [tabInfo])
+
   return (
     <CourseStageView
       projection={projection}
       theme={activeTheme}
       ttsBackend={liveTtsBackend}
       audioOutput={audioOutput}
+      audioPreferences={audioPreferences}
       hostTtsStatus={hostTtsStatus}
+      hostSttStatus={hostSttStatus}
+      onTranscribeVoice={handleTranscribeVoice}
+      onSetPedagogyMode={courseActions?.setPedagogyMode === undefined ? undefined : handleSetPedagogyMode}
+      onSteerCourse={courseActions?.steerCourse === undefined ? undefined : handleSteerCourse}
+      onExportCourse={handleExportCourse}
+      coStudyStatus={coStudyStatus}
+      onShareCoStudy={courseActions?.shareCoStudyClassroom === undefined ? undefined : handleShareCoStudy}
       onSignInForTts={canOpenSignIn ? openAccountSignIn : undefined}
       onStartCourse={courseActions === undefined ? undefined : handleStartCourse}
       onAbortCourse={courseActions === undefined ? undefined : handleAbortCourse}
@@ -1894,9 +3117,21 @@ export function CourseStageTab({
       onResumeFromQa={courseActions === undefined ? undefined : handleResumeFromQa}
       onSubmitCheckpoint={courseActions === undefined ? undefined : handleSubmitCheckpoint}
       onSkipCheckpoint={courseActions === undefined ? undefined : handleSkipCheckpoint}
+      onUpdateOutlineChapters={courseActions?.updateOutlineChapters === undefined ? undefined : handleUpdateOutlineChapters}
+      onRunLabCode={courseActions?.runLabCode === undefined ? undefined : handleRunLabCode}
+      onSubmitLabWork={courseActions?.submitLabWork === undefined ? undefined : handleSubmitLabWork}
+      onOpenDocument={openDocumentResource}
+      onOpenWeb={openWebInBrowser}
+      onOpenTerminal={openTerminal}
+      onWidgetAction={courseActions?.submitWidgetAction === undefined ? undefined : handleWidgetAction}
       liveQaHost={liveQaHost}
       remoteError={remoteError}
       onDismissRemoteError={handleDismissRemoteError}
+      isFullscreen={tabInfo?.sidebar.fullscreen ?? false}
+      onToggleFullscreen={toggleFullscreen}
+      isFloating={tabInfo?.panel.isFloating ?? false}
+      onToggleFloat={handleToggleFloat}
+      navigationRequest={navigationRequest}
       t={t}
     />
   )

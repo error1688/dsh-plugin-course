@@ -1,0 +1,780 @@
+/**
+ * Cognitive Practice Cards Engine (`practice_cards` Wave 1 widget).
+ * Unified interactive engine supporting 5 cognitive drill formats:
+ * Flashcard, Drag-Sort, Matching, Categorize, and Cloze & Comparison Matrix.
+ * @module @deepseek-ai/dsh-course/client/widgets/PracticeCardsWidget
+ */
+
+import { useCallback, useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
+import clsx from 'clsx'
+import {
+  IconCheckOutlineRegular,
+  IconChecklistOutlineRegular,
+  IconChevronDownOutlineRegular,
+  IconChevronLeftOutlineRegular,
+  IconChevronRightOutlineRegular,
+  IconChevronUpOutlineRegular,
+  IconQuestionOutlineRegular,
+  IconSendOutlineRegular,
+  Tag,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  formatWidgetActionSummary,
+  parsePracticeCardsSpec,
+  type CategorizePracticeCard,
+  type ClozeMatrixPracticeCard,
+  type DragSortPracticeCard,
+  type FlashcardPracticeCard,
+  type MatchingPracticeCard,
+  type PracticeCard,
+} from '../../widget-protocol.ts'
+import type { CourseWidgetComponentProps } from './WidgetRegistry.tsx'
+import css from './PracticeCardsWidget.module.css'
+
+type CardOutcome = 'mastered' | 'review'
+
+function deterministicShuffle<T>(items: readonly T[]): readonly T[] {
+  if (items.length <= 1) return items
+  const copy = [...items]
+  for (let i = 0; i < copy.length - 1; i += 2) {
+    const a = copy[i]
+    const b = copy[i + 1]
+    if (a !== undefined && b !== undefined) {
+      copy[i] = b
+      copy[i + 1] = a
+    }
+  }
+  return copy
+}
+
+function normalizeAnswer(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, ' ')
+}
+
+function FlashcardView({
+  card,
+  forceReveal,
+  onOutcome,
+  t,
+}: {
+  readonly card: FlashcardPracticeCard
+  readonly forceReveal: boolean
+  readonly onOutcome: (outcome: CardOutcome) => void
+  readonly t: CourseWidgetComponentProps['t']
+}): ReactNode {
+  const [flipped, setFlipped] = useState(false)
+  const isFlipped = forceReveal || flipped
+
+  return (
+    <>
+      <button
+        type="button"
+        className={css.flashcardSurface}
+        data-testid="practice-flashcard-surface"
+        onClick={() => { setFlipped(f => !f) }}
+      >
+        <span className={css.flashcardFace}>
+          {isFlipped ? t('widget.practice.back') : t('widget.practice.front')}
+        </span>
+        <span className={css.flashcardMain}>{isFlipped ? card.back : card.front}</span>
+        {card.reading !== undefined && (
+          <span className={css.flashcardReading}>{card.reading}</span>
+        )}
+      </button>
+      <div className={css.ratingRow}>
+        <button type="button" className={css.toolBtn} onClick={() => { setFlipped(f => !f) }}>
+          {t('widget.practice.flipCard')}
+        </button>
+        {isFlipped && (
+          <>
+            <button
+              type="button"
+              className={clsx(css.toolBtn, css.rateAgain)}
+              data-testid="flashcard-rate-again"
+              onClick={() => { onOutcome('review') }}
+            >
+              {t('widget.practice.rateAgain')}
+            </button>
+            <button
+              type="button"
+              className={clsx(css.toolBtn, css.rateGood)}
+              data-testid="flashcard-rate-good"
+              onClick={() => { onOutcome('mastered') }}
+            >
+              {t('widget.practice.rateGood')}
+            </button>
+            <button
+              type="button"
+              className={clsx(css.toolBtn, css.rateEasy)}
+              data-testid="flashcard-rate-easy"
+              onClick={() => { onOutcome('mastered') }}
+            >
+              {t('widget.practice.rateEasy')}
+            </button>
+          </>
+        )}
+      </div>
+    </>
+  )
+}
+
+function DragSortView({
+  card,
+  onOutcome,
+  t,
+}: {
+  readonly card: DragSortPracticeCard
+  readonly onOutcome: (outcome: CardOutcome) => void
+  readonly t: CourseWidgetComponentProps['t']
+}): ReactNode {
+  const [order, setOrder] = useState<readonly string[]>(() => deterministicShuffle(card.items.map(i => i.id)))
+  const [checked, setChecked] = useState(false)
+  const labelById = useMemo(() => new Map(card.items.map(i => [i.id, i.label])), [card.items])
+
+  const move = (idx: number, delta: -1 | 1) => {
+    const nextIdx = idx + delta
+    if (nextIdx < 0 || nextIdx >= order.length) return
+    const copy = [...order]
+    const a = copy[idx]
+    const b = copy[nextIdx]
+    if (a === undefined || b === undefined) return
+    copy[idx] = b
+    copy[nextIdx] = a
+    setOrder(copy)
+    setChecked(false)
+  }
+
+  const correctCount = order.filter((id, idx) => card.correctOrder[idx] === id).length
+
+  const handleCheck = () => {
+    setChecked(true)
+    onOutcome(correctCount === card.correctOrder.length ? 'mastered' : 'review')
+  }
+
+  return (
+    <>
+      <p className={css.promptText}>{card.prompt}</p>
+      <div className={css.listStack}>
+        {order.map((id, idx) => {
+          const ok = checked && card.correctOrder[idx] === id
+          const bad = checked && card.correctOrder[idx] !== id
+          return (
+            <div
+              key={id}
+              data-drag-item={id}
+              className={clsx(css.sortRow, ok && css.stateCorrect, bad && css.stateWrong)}
+            >
+              <span>{`${idx + 1}. ${labelById.get(id) ?? id}`}</span>
+              <span className={css.navGroup}>
+                <button
+                  type="button"
+                  className={css.toolBtn}
+                  aria-label={t('widget.timeline.moveUp')}
+                  disabled={idx === 0}
+                  onClick={() => { move(idx, -1) }}
+                >
+                  <IconChevronUpOutlineRegular size={12} />
+                </button>
+                <button
+                  type="button"
+                  className={css.toolBtn}
+                  aria-label={t('widget.timeline.moveDown')}
+                  disabled={idx === order.length - 1}
+                  onClick={() => { move(idx, 1) }}
+                >
+                  <IconChevronDownOutlineRegular size={12} />
+                </button>
+              </span>
+            </div>
+          )
+        })}
+      </div>
+      <div className={css.actionRow}>
+        <button type="button" className={css.primaryBtn} data-testid="practice-check-btn" onClick={handleCheck}>
+          <IconCheckOutlineRegular size={13} />
+          <span>{t('widget.check')}</span>
+        </button>
+        {checked && (
+          <span>{t('widget.practice.scoreResult', { correct: correctCount, total: card.correctOrder.length })}</span>
+        )}
+      </div>
+      {checked && card.explanation !== undefined && (
+        <div className={css.explanationBox}>{card.explanation}</div>
+      )}
+    </>
+  )
+}
+
+function MatchingView({
+  card,
+  onOutcome,
+  t,
+}: {
+  readonly card: MatchingPracticeCard
+  readonly onOutcome: (outcome: CardOutcome) => void
+  readonly t: CourseWidgetComponentProps['t']
+}): ReactNode {
+  const rightChoices = useMemo(() => deterministicShuffle(card.pairs), [card.pairs])
+  const [selectedLeft, setSelectedLeft] = useState<string | null>(null)
+  const [matches, setMatches] = useState<Readonly<Record<string, string>>>({})
+  const [checked, setChecked] = useState(false)
+
+  const handleRightClick = (rightPairId: string) => {
+    if (selectedLeft === null) return
+    setMatches(prev => ({ ...prev, [selectedLeft]: rightPairId }))
+    setSelectedLeft(null)
+    setChecked(false)
+  }
+
+  const correctCount = card.pairs.filter(pair => matches[pair.id] === pair.id).length
+
+  const handleCheck = () => {
+    setChecked(true)
+    onOutcome(correctCount === card.pairs.length ? 'mastered' : 'review')
+  }
+
+  return (
+    <>
+      <p className={css.promptText}>{card.prompt}</p>
+      <div className={css.hintBox}>{t('widget.practice.selectLeftFirst')}</div>
+      <div className={css.matchGrid}>
+        <div className={css.matchCol}>
+          {card.pairs.map((pair, idx) => {
+            const pairedRight = matches[pair.id]
+            const ok = checked && pairedRight === pair.id
+            const bad = checked && pairedRight !== pair.id
+            return (
+              <button
+                key={pair.id}
+                type="button"
+                data-match-left={pair.id}
+                className={clsx(
+                  css.matchBtn,
+                  selectedLeft === pair.id && css.matchSelected,
+                  pairedRight !== undefined && !checked && css.matchPaired,
+                  ok && css.stateCorrect,
+                  bad && css.stateWrong,
+                )}
+                onClick={() => { setSelectedLeft(prev => prev === pair.id ? null : pair.id) }}
+              >
+                <span>{`${idx + 1}. ${pair.left}`}</span>
+                {pairedRight !== undefined && <Tag tone="info"><IconCheckOutlineRegular size={11} /></Tag>}
+              </button>
+            )
+          })}
+        </div>
+        <div className={css.matchCol}>
+          {rightChoices.map((pair) => {
+            const linkedLeft = Object.entries(matches).find(([, rId]) => rId === pair.id)?.[0]
+            return (
+              <button
+                key={pair.id}
+                type="button"
+                data-match-right={pair.id}
+                className={clsx(css.matchBtn, linkedLeft !== undefined && css.matchPaired)}
+                onClick={() => { handleRightClick(pair.id) }}
+              >
+                <span>{pair.right}</span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+      <div className={css.actionRow}>
+        <button type="button" className={css.primaryBtn} data-testid="practice-check-btn" onClick={handleCheck}>
+          <IconCheckOutlineRegular size={13} />
+          <span>{t('widget.check')}</span>
+        </button>
+        {checked && (
+          <span>{t('widget.practice.scoreResult', { correct: correctCount, total: card.pairs.length })}</span>
+        )}
+      </div>
+      {checked && card.explanation !== undefined && (
+        <div className={css.explanationBox}>{card.explanation}</div>
+      )}
+    </>
+  )
+}
+
+function CategorizeView({
+  card,
+  onOutcome,
+  t,
+}: {
+  readonly card: CategorizePracticeCard
+  readonly onOutcome: (outcome: CardOutcome) => void
+  readonly t: CourseWidgetComponentProps['t']
+}): ReactNode {
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null)
+  const [assignments, setAssignments] = useState<Readonly<Record<string, string>>>({})
+  const [checked, setChecked] = useState(false)
+
+  const unassigned = card.items.filter(item => assignments[item.id] === undefined)
+  const correctCount = card.items.filter(item => assignments[item.id] === item.bucketId).length
+
+  const assignToBucket = (bucketId: string) => {
+    if (selectedItemId === null) return
+    setAssignments(prev => ({ ...prev, [selectedItemId]: bucketId }))
+    setSelectedItemId(null)
+    setChecked(false)
+  }
+
+  const handleCheck = () => {
+    setChecked(true)
+    onOutcome(correctCount === card.items.length ? 'mastered' : 'review')
+  }
+
+  return (
+    <>
+      <p className={css.promptText}>{card.prompt}</p>
+      {unassigned.length > 0 && (
+        <div className={css.hintBox}>
+          <div>{t('widget.practice.unassigned')}</div>
+          <div className={css.chipPool}>
+            {unassigned.map(item => (
+              <button
+                key={item.id}
+                type="button"
+                data-cat-item={item.id}
+                className={clsx(css.itemChip, selectedItemId === item.id && css.matchSelected)}
+                onClick={() => { setSelectedItemId(prev => prev === item.id ? null : item.id) }}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className={css.bucketGrid}>
+        {card.buckets.map((bucket) => {
+          const placed = card.items.filter(item => assignments[item.id] === bucket.id)
+          return (
+            <div key={bucket.id} className={css.bucketCard} data-cat-bucket={bucket.id}>
+              <div className={css.bucketTitle}>{bucket.label}</div>
+              <div className={css.chipPool}>
+                {placed.map((item) => {
+                  const ok = checked && item.bucketId === bucket.id
+                  const bad = checked && item.bucketId !== bucket.id
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={clsx(css.itemChip, ok && css.stateCorrect, bad && css.stateWrong)}
+                      onClick={() => {
+                        setAssignments(prev => Object.fromEntries(
+                          Object.entries(prev).filter(([key]) => key !== item.id),
+                        ))
+                        setChecked(false)
+                      }}
+                    >
+                      {item.label}
+                    </button>
+                  )
+                })}
+              </div>
+              {selectedItemId !== null && (
+                <button
+                  type="button"
+                  className={css.toolBtn}
+                  data-cat-place={bucket.id}
+                  onClick={() => { assignToBucket(bucket.id) }}
+                >
+                  {t('widget.practice.assignToBucket', { bucket: bucket.label })}
+                </button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      <div className={css.actionRow}>
+        <button type="button" className={css.primaryBtn} data-testid="practice-check-btn" onClick={handleCheck}>
+          <IconCheckOutlineRegular size={13} />
+          <span>{t('widget.check')}</span>
+        </button>
+        {checked && (
+          <span>{t('widget.practice.scoreResult', { correct: correctCount, total: card.items.length })}</span>
+        )}
+      </div>
+      {checked && card.explanation !== undefined && (
+        <div className={css.explanationBox}>{card.explanation}</div>
+      )}
+    </>
+  )
+}
+
+function ClozeMatrixView({
+  card,
+  onOutcome,
+  t,
+}: {
+  readonly card: ClozeMatrixPracticeCard
+  readonly onOutcome: (outcome: CardOutcome) => void
+  readonly t: CourseWidgetComponentProps['t']
+}): ReactNode {
+  const [blankValues, setBlankValues] = useState<Readonly<Record<string, string>>>({})
+  const [matrixValues, setMatrixValues] = useState<Readonly<Record<string, string>>>({})
+  const [checked, setChecked] = useState(false)
+
+  const blankById = useMemo(
+    () => new Map((card.blanks ?? []).map(b => [b.id, b])),
+    [card.blanks],
+  )
+
+  const templateSegments = useMemo(() => {
+    if (card.template === undefined) return []
+    return card.template.split(/(\{\{[^{}]+\}\})/g)
+  }, [card.template])
+
+  const isBlankCorrect = (blankId: string): boolean => {
+    const spec = blankById.get(blankId)
+    if (spec === undefined) return false
+    const input = normalizeAnswer(blankValues[blankId] ?? '')
+    const accepted = [spec.answer, ...(spec.accepted ?? [])].map(normalizeAnswer)
+    return accepted.includes(input)
+  }
+
+  const isMatrixCellCorrect = (rowId: string, colIdx: number, expected: string): boolean => {
+    const key = `${rowId}:${colIdx}`
+    return normalizeAnswer(matrixValues[key] ?? '') === normalizeAnswer(expected)
+  }
+
+  const handleCheck = () => {
+    let total = 0
+    let correct = 0
+    for (const blank of card.blanks ?? []) {
+      total += 1
+      if (isBlankCorrect(blank.id)) correct += 1
+    }
+    for (const row of card.rows ?? []) {
+      for (const colIdx of row.blankCols ?? []) {
+        const expected = row.cells[colIdx]
+        if (expected === undefined) continue
+        total += 1
+        if (isMatrixCellCorrect(row.id, colIdx, expected)) correct += 1
+      }
+    }
+    setChecked(true)
+    onOutcome(total > 0 && correct === total ? 'mastered' : 'review')
+  }
+
+  return (
+    <>
+      <p className={css.promptText}>{card.prompt}</p>
+      {card.template !== undefined && (
+        <div className={css.clozeSentence}>
+          {templateSegments.map((segment, idx) => {
+            const match = /^\{\{([^{}]+)\}\}$/.exec(segment)
+            if (match === null) return <span key={idx}>{segment}</span>
+            const blankId = (match[1] ?? '').trim()
+            const blankSpec = blankById.get(blankId)
+            const ok = checked && isBlankCorrect(blankId)
+            const bad = checked && !isBlankCorrect(blankId)
+            return (
+              <input
+                key={`${blankId}-${idx}`}
+                type="text"
+                data-cloze-blank={blankId}
+                className={clsx(css.clozeInput, ok && css.stateCorrect, bad && css.stateWrong)}
+                placeholder={blankSpec?.placeholder ?? blankId}
+                value={blankValues[blankId] ?? ''}
+                onChange={(e) => {
+                  setBlankValues(prev => ({ ...prev, [blankId]: e.target.value }))
+                  setChecked(false)
+                }}
+              />
+            )
+          })}
+        </div>
+      )}
+
+      {card.rows !== undefined && card.rows.length > 0 && (
+        <table className={css.matrixTable}>
+          {card.columns !== undefined && card.columns.length > 0 && (
+            <thead>
+              <tr>
+                <th />
+                {card.columns.map((col, idx) => <th key={idx}>{col}</th>)}
+              </tr>
+            </thead>
+          )}
+          <tbody>
+            {card.rows.map((row) => {
+              const blankCols = new Set(row.blankCols ?? [])
+              return (
+                <tr key={row.id}>
+                  <th>{row.label}</th>
+                  {row.cells.map((cell, colIdx) => {
+                    if (!blankCols.has(colIdx)) return <td key={colIdx}>{cell}</td>
+                    const key = `${row.id}:${colIdx}`
+                    const ok = checked && isMatrixCellCorrect(row.id, colIdx, cell)
+                    const bad = checked && !isMatrixCellCorrect(row.id, colIdx, cell)
+                    return (
+                      <td key={colIdx}>
+                        <input
+                          type="text"
+                          data-matrix-cell={key}
+                          className={clsx(css.clozeInput, ok && css.stateCorrect, bad && css.stateWrong)}
+                          value={matrixValues[key] ?? ''}
+                          onChange={(e) => {
+                            setMatrixValues(prev => ({ ...prev, [key]: e.target.value }))
+                            setChecked(false)
+                          }}
+                        />
+                      </td>
+                    )
+                  })}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      )}
+
+      <div className={css.actionRow}>
+        <button type="button" className={css.primaryBtn} data-testid="practice-check-btn" onClick={handleCheck}>
+          <IconCheckOutlineRegular size={13} />
+          <span>{t('widget.check')}</span>
+        </button>
+      </div>
+      {checked && card.explanation !== undefined && (
+        <div className={css.explanationBox}>{card.explanation}</div>
+      )}
+    </>
+  )
+}
+
+function kindLabel(kind: PracticeCard['kind'], t: CourseWidgetComponentProps['t']): string {
+  switch (kind) {
+    case 'flashcard': return t('widget.practice.kindFlashcard')
+    case 'drag_sort': return t('widget.practice.kindDragSort')
+    case 'matching': return t('widget.practice.kindMatching')
+    case 'categorize': return t('widget.practice.kindCategorize')
+    case 'cloze_matrix': return t('widget.practice.kindClozeMatrix')
+  }
+}
+
+/**
+ * Cognitive Practice Cards Engine widget.
+ * @param props - standard micro-widget component inputs.
+ * @returns practice cards deck surface.
+ */
+export default function PracticeCardsWidget({
+  module,
+  onAskAnchor,
+  onWidgetAction,
+  t,
+}: CourseWidgetComponentProps): ReactNode {
+  const spec = useMemo(() => parsePracticeCardsSpec(module.spec), [module.spec])
+  const [selectedCardId, setSelectedCardId] = useState<string | null>(null)
+  const [outcomes, setOutcomes] = useState<Readonly<Record<string, CardOutcome>>>({})
+  const [showHint, setShowHint] = useState(false)
+  const [submittedNotice, setSubmittedNotice] = useState(false)
+
+  const currentIdx = useMemo(() => {
+    const targetId = selectedCardId ?? spec.activeCardId
+    if (targetId !== undefined) {
+      const idx = spec.cards.findIndex(c => c.id === targetId)
+      if (idx >= 0) return idx
+    }
+    return 0
+  }, [spec.cards, spec.activeCardId, selectedCardId])
+
+  const activeCard = spec.cards[currentIdx] ?? null
+  const masteredCount = useMemo(
+    () => spec.cards.filter(card => outcomes[card.id] === 'mastered').length,
+    [spec.cards, outcomes],
+  )
+
+  const handleCardOutcome = useCallback(
+    (cardId: string, outcome: CardOutcome) => {
+      setOutcomes(prev => ({ ...prev, [cardId]: outcome }))
+      setSubmittedNotice(false)
+    },
+    [],
+  )
+
+  const handleActiveOutcome = useCallback(
+    (outcome: CardOutcome) => {
+      if (activeCard !== null) handleCardOutcome(activeCard.id, outcome)
+    },
+    [activeCard, handleCardOutcome],
+  )
+
+  const handleSubmitDeck = useCallback(() => {
+    if (onWidgetAction === undefined) return
+    const masteredIds = spec.cards.filter(c => outcomes[c.id] === 'mastered').map(c => c.id)
+    const reviewIds = spec.cards.filter(c => outcomes[c.id] === 'review').map(c => c.id)
+    setSubmittedNotice(true)
+    void onWidgetAction({
+      moduleId: module.moduleId,
+      widgetType: module.widgetType,
+      actionType: 'practice_submit_result',
+      summary: formatWidgetActionSummary({
+        kind: 'practice_summary',
+        mastered: masteredIds.length,
+        total: spec.cards.length,
+        review: reviewIds.length,
+      }),
+      payload: {
+        masteredCount: masteredIds.length,
+        totalCards: spec.cards.length,
+        masteredIds,
+        reviewIds,
+      },
+    })
+  }, [onWidgetAction, spec.cards, outcomes, module.moduleId, module.widgetType])
+
+  const handleAsk = useCallback(() => {
+    const excerpt = activeCard === null
+      ? module.title
+      : activeCard.kind === 'flashcard'
+        ? activeCard.front
+        : activeCard.prompt
+    onAskAnchor(
+      {
+        pane: 'math',
+        moduleId: module.moduleId,
+        moduleKind: 'widget',
+        ...(activeCard === null ? {} : { refId: activeCard.id }),
+        excerpt,
+      },
+      `${module.title}${activeCard === null ? '' : ` · #${currentIdx + 1}`}`,
+    )
+  }, [activeCard, module.moduleId, module.title, currentIdx, onAskAnchor])
+
+  const goToIndex = (index: number) => {
+    const target = spec.cards[index]
+    if (target === undefined) return
+    setSelectedCardId(target.id)
+    setShowHint(false)
+  }
+
+  return (
+    <section
+      className={css.root}
+      aria-label={module.title}
+      data-testid="course-widget-practice"
+      data-widget-type="practice_cards"
+    >
+      <header className={css.header}>
+        <div className={css.titleGroup}>
+          <IconChecklistOutlineRegular size={14} />
+          <h3 className={css.title}>{spec.deckTitle ?? module.title}</h3>
+        </div>
+        <button type="button" className={css.toolBtn} onClick={handleAsk}>
+          <IconQuestionOutlineRegular size={13} />
+          <span>{t('widget.ask')}</span>
+        </button>
+      </header>
+
+      <div className={css.metaBar}>
+        <span>
+          {t('widget.practice.cardProgress', {
+            current: spec.cards.length === 0 ? 0 : currentIdx + 1,
+            total: spec.cards.length,
+          })}
+        </span>
+        <div className={css.dotStrip}>
+          {spec.cards.map((card, idx) => {
+            const outcome = outcomes[card.id]
+            return (
+              <button
+                key={card.id}
+                type="button"
+                data-practice-dot={card.id}
+                className={clsx(
+                  css.dotBtn,
+                  idx === currentIdx && css.dotBtnActive,
+                  idx !== currentIdx && outcome === 'mastered' && css.dotBtnMastered,
+                  idx !== currentIdx && outcome === 'review' && css.dotBtnReview,
+                )}
+                onClick={() => { goToIndex(idx) }}
+              >
+                {idx + 1}
+              </button>
+            )
+          })}
+        </div>
+        <span>
+          {t('widget.practice.mastered', { count: masteredCount, total: spec.cards.length })}
+        </span>
+      </div>
+
+      <div className={css.body}>
+        {activeCard !== null && (
+          <div className={css.cardPanel} key={activeCard.id} data-practice-kind={activeCard.kind}>
+            <div className={css.cardHead}>
+              <Tag tone="info">{kindLabel(activeCard.kind, t)}</Tag>
+              {activeCard.hint !== undefined && (
+                <button type="button" className={css.toolBtn} onClick={() => { setShowHint(h => !h) }}>
+                  {showHint ? t('widget.hideHint') : t('widget.hint')}
+                </button>
+              )}
+            </div>
+            {showHint && activeCard.hint !== undefined && (
+              <div className={css.hintBox}>{activeCard.hint}</div>
+            )}
+
+            {activeCard.kind === 'flashcard' && (
+              <FlashcardView
+                card={activeCard}
+                forceReveal={spec.revealCardId === activeCard.id}
+                onOutcome={handleActiveOutcome}
+                t={t}
+              />
+            )}
+            {activeCard.kind === 'drag_sort' && (
+              <DragSortView card={activeCard} onOutcome={handleActiveOutcome} t={t} />
+            )}
+            {activeCard.kind === 'matching' && (
+              <MatchingView card={activeCard} onOutcome={handleActiveOutcome} t={t} />
+            )}
+            {activeCard.kind === 'categorize' && (
+              <CategorizeView card={activeCard} onOutcome={handleActiveOutcome} t={t} />
+            )}
+            {activeCard.kind === 'cloze_matrix' && (
+              <ClozeMatrixView card={activeCard} onOutcome={handleActiveOutcome} t={t} />
+            )}
+          </div>
+        )}
+      </div>
+
+      <footer className={css.footer}>
+        <div className={css.navGroup}>
+          <button
+            type="button"
+            className={css.toolBtn}
+            disabled={currentIdx <= 0}
+            aria-label={t('widget.practice.prevCard')}
+            onClick={() => { goToIndex(currentIdx - 1) }}
+          >
+            <IconChevronLeftOutlineRegular size={13} />
+          </button>
+          <button
+            type="button"
+            className={css.toolBtn}
+            disabled={currentIdx >= spec.cards.length - 1}
+            aria-label={t('widget.practice.nextCard')}
+            onClick={() => { goToIndex(currentIdx + 1) }}
+          >
+            <IconChevronRightOutlineRegular size={13} />
+          </button>
+        </div>
+        <div className={css.navGroup}>
+          {submittedNotice && <Tag tone="success">{t('widget.submitted')}</Tag>}
+          <button
+            type="button"
+            className={css.primaryBtn}
+            data-testid="practice-submit-deck"
+            disabled={onWidgetAction === undefined}
+            onClick={handleSubmitDeck}
+          >
+            <IconSendOutlineRegular size={12} />
+            <span>{t('widget.practice.submitDeck')}</span>
+          </button>
+        </div>
+      </footer>
+    </section>
+  )
+}

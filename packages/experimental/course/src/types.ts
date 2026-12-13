@@ -7,9 +7,12 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionProjectionSummaryExcluded } from '@deepseek-ai/dsh-session-projection/types'
 import type { SynthesisFailureCode } from '@deepseek-ai/dsh-text-to-speech/types'
 import type {} from '@deepseek-ai/dsh-typert-protocol'
+import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import type { FsrsCard, FsrsRating } from './fsrs.ts'
+import type { WidgetActionType, WidgetSnapshotImage } from './widget-protocol.ts'
 
 /** Explicit lifecycle phases of a course session. */
-export type CoursePhase = 'IDLE' | 'PLANNING' | 'TEACHING' | 'PAUSED_QA' | 'CHECKPOINT'
+export type CoursePhase = 'IDLE' | 'PLANNING' | 'TEACHING' | 'PAUSED_QA' | 'CHECKPOINT' | 'COMPLETED'
 
 /** Sub-panes of the three-in-one course blackboard stage. */
 export type CoursePane = 'math' | 'code' | 'sim'
@@ -24,13 +27,69 @@ export interface CourseConfig {
   readonly maxSimBundleBytes: number
   /** Maximum character count for one spoken script beat. */
   readonly maxSpokenScriptChars: number
+  /** Optional filesystem directory containing user-authored Markdown pedagogy skills. */
+  readonly customSkillsDir?: string | undefined
 }
+
+/** Artifact category verified or prepared before teaching begins. */
+export type VerifiedArtifactKind =
+  | 'math'
+  | 'code'
+  | 'sim'
+  | 'canvas'
+  | 'lab'
+  | 'studio'
+  | 'source'
+  | 'widget'
+  | 'general'
 
 /** One verified artifact produced during the PLANNING phase. */
 export interface VerifiedArtifact {
-  readonly kind: 'math' | 'code' | 'sim'
+  readonly kind: VerifiedArtifactKind
   readonly label: string
   readonly summary?: string | undefined
+}
+
+/** Launch mode for a course: full planning or instant beat-1 teaching. */
+export type CourseStartMode = 'planned' | 'instant'
+
+/** Supported interactive pedagogy modes switchable before or during a lesson. */
+export type PedagogyMode =
+  | 'lecture'
+  | 'socratic'
+  | 'workshop'
+  | 'feynman'
+  | 'roleplay'
+  | 'podcast'
+  | 'deep_read'
+  | 'drill'
+
+/** Dual-voice speaker role routing spoken beats to primary (`stella`) or secondary (`tide`) TTS voices. */
+export type BeatSpeaker = 'host' | 'cohost' | 'character_a' | 'character_b'
+
+/** Lightweight ambient learner steering cues adjusting pacing or teaching style mid-lesson. */
+export type CourseSteeringSignal = 'slower' | 'faster' | 'analogy' | 'hands_on'
+
+/** Recorded ambient steering event applied during a course session. */
+export interface CourseSteeringEntry {
+  readonly signal: CourseSteeringSignal
+  readonly atBeatIndex: number
+  readonly note?: string | undefined
+}
+
+/** Exportable take-away artifact formats generated from a course projection. */
+export type CourseExportFormat = 'markdown' | 'anki_csv' | 'offline_html'
+
+/** Switchable multi-view projections over the same course session event stream. */
+export type CourseStageViewMode = 'theater' | 'notes' | 'mindmap' | 'audio' | 'flashcards'
+
+/** Editable syllabus chapter reviewed collaboratively during PLANNING. */
+export interface CourseOutlineChapter {
+  readonly chapterId: string
+  readonly title: string
+  readonly summary?: string | undefined
+  readonly estimatedBeats?: number | undefined
+  readonly included: boolean
 }
 
 /** Committed outline that transitions a course from PLANNING to TEACHING. */
@@ -41,6 +100,7 @@ export interface CourseOutline {
   readonly targetLevel?: string | undefined
   readonly beatsCount: number
   readonly verifiedArtifacts: readonly VerifiedArtifact[]
+  readonly chapters?: readonly CourseOutlineChapter[] | undefined
 }
 
 /** One KaTeX derivation step on the Math Board. */
@@ -75,6 +135,9 @@ export interface CodeRunOutput {
   readonly exit_code: number
 }
 
+/** Interactive editing and visualization mode of a Lab / Code Stage buffer. */
+export type LabMode = 'observe' | 'editable' | 'fill-blank' | 'diff'
+
 /** State of one logical file buffer on the Code Stage. */
 export interface CodeFileState {
   readonly filePath: string
@@ -84,6 +147,11 @@ export interface CodeFileState {
   readonly highlightLines: readonly number[]
   readonly lastAnnotations: readonly { readonly line: number; readonly text: string }[]
   readonly runOutput: CodeRunOutput | null
+  readonly mode?: LabMode | undefined
+  readonly previousContent?: string | undefined
+  readonly starterContent?: string | undefined
+  readonly runnable?: boolean | undefined
+  readonly localPath?: string | undefined
 }
 
 /** Complete state of the Code Stage pane. */
@@ -121,19 +189,88 @@ export interface SimControlSelect {
   readonly default_value: string
 }
 
-/** One bidirectional parameter control declared by `stage_mount_sim`. */
-export type SimControl = SimControlSlider | SimControlToggle | SimControlSelect
+/** Action button control that increments its numeric trigger count on each click. */
+export interface SimControlButton {
+  readonly kind: 'button'
+  readonly name: string
+  readonly label: string
+  readonly default_value: number
+}
+
+/** Named parameter bundle option for a {@link SimControlPreset}. */
+export interface SimPresetOption {
+  readonly id: string
+  readonly label: string
+  readonly values: Readonly<Record<string, SimParamValue>>
+}
+
+/** Preset selector applying a named bundle of parameter values in one click. */
+export interface SimControlPreset {
+  readonly kind: 'preset'
+  readonly name: string
+  readonly label: string
+  readonly presets: readonly SimPresetOption[]
+  readonly default_value: string
+}
+
+/** Interactive 2D coordinate pad encoded canonically as `"x,y"`. */
+export interface SimControlXyPad {
+  readonly kind: 'xy_pad'
+  readonly name: string
+  readonly label: string
+  readonly min_x: number
+  readonly max_x: number
+  readonly min_y: number
+  readonly max_y: number
+  readonly default_value: string
+}
+
+/** Single-line text parameter control. */
+export interface SimControlText {
+  readonly kind: 'text'
+  readonly name: string
+  readonly label: string
+  readonly placeholder?: string | undefined
+  readonly max_length?: number | undefined
+  readonly default_value: string
+}
+
+/** Hex color swatch control (`#rrggbb`). */
+export interface SimControlColor {
+  readonly kind: 'color'
+  readonly name: string
+  readonly label: string
+  readonly default_value: string
+}
+
+/** One bidirectional parameter control declared by `stage_mount_sim` or a `studio` stage module. */
+export type SimControl =
+  | SimControlSlider
+  | SimControlToggle
+  | SimControlSelect
+  | SimControlButton
+  | SimControlPreset
+  | SimControlXyPad
+  | SimControlText
+  | SimControlColor
 
 /** Primitive value accepted for a simulation parameter. */
 export type SimParamValue = number | boolean | string
 
-/** Drawing surface kind of an interactive simulation. */
-export type SimRenderer = 'canvas' | 'svg'
+/** Drawing surface kind of an interactive simulation or Creative Studio scene. */
+export type SimRenderer = 'canvas' | 'svg' | 'html' | 'webgl' | 'audio'
 
-/** Aspect ratio hint of an interactive simulation canvas. */
-export type SimAspectRatio = '16:9' | '4:3' | '1:1'
+/** Aspect ratio hint of an interactive simulation or Creative Studio viewport. */
+export type SimAspectRatio = '16:9' | '4:3' | '1:1' | 'auto' | 'full'
 
-/** Complete state of the Interactive Sim pane. */
+/** Safe `data:image/...` or `blob:` reference image injected into Creative Studio. */
+export interface SimReferenceImage {
+  readonly id: string
+  readonly label: string
+  readonly dataUrl: string
+}
+
+/** Complete state of the Interactive Sim / Creative Studio pane. */
 export interface SimStageState {
   readonly simId: string
   readonly beatId: string
@@ -144,7 +281,122 @@ export interface SimStageState {
   readonly params: Readonly<Record<string, SimParamValue>>
   readonly autoPlay: boolean
   readonly aspectRatio: SimAspectRatio
+  readonly scrollable?: boolean | undefined
+  readonly referenceImages?: readonly SimReferenceImage[] | undefined
   readonly mountRevision: number
+}
+
+/** Dynamic layout arrangements for the universal course stage. */
+export type StageLayout = 'focus' | 'split-horizontal' | 'split-vertical' | 'gallery'
+
+/** Polymorphic module categories mountable on the universal course stage. */
+export type StageModuleKind = 'canvas' | 'lab' | 'widget' | 'studio' | 'source'
+
+/** Interactive term or phrase annotation attached to an {@link AnnotatedBlock}. */
+export interface AnnotatedTerm {
+  readonly term: string
+  readonly reading?: string | undefined
+  readonly tag?: string | undefined
+  readonly note: string
+}
+
+/** Structural block variants supported by {@link CanvasStageModule}. */
+export type CanvasBlockKind = 'heading' | 'prose' | 'comparison' | 'callout' | 'quote' | 'media'
+
+/** One structured study, translation, commentary, or media block on an Annotated Canvas. */
+export interface AnnotatedBlock {
+  readonly blockId: string
+  readonly kind: CanvasBlockKind
+  readonly title?: string | undefined
+  readonly content: string
+  readonly parallelContent?: string | undefined
+  readonly parallelLabel?: string | undefined
+  readonly badge?: string | undefined
+  readonly imageUrl?: string | undefined
+  readonly imageAlt?: string | undefined
+  readonly annotations?: readonly AnnotatedTerm[] | undefined
+}
+
+/** General-purpose Markdown + KaTeX + close-reading annotated board module. */
+export interface CanvasStageModule {
+  readonly kind: 'canvas'
+  readonly moduleId: string
+  readonly beatId: string
+  readonly title: string
+  readonly subtitle?: string | undefined
+  readonly markdown?: string | undefined
+  readonly blocks: readonly AnnotatedBlock[]
+  readonly highlightedBlockId: string | null
+  readonly revision: number
+}
+
+/** Multi-language editable/diff/runnable hands-on coding lab module. */
+export interface LabStageModule {
+  readonly kind: 'lab'
+  readonly moduleId: string
+  readonly beatId: string
+  readonly title: string
+  readonly activeFilePath: string | null
+  readonly files: Readonly<Record<string, CodeFileState>>
+  readonly mode: LabMode
+  readonly runnable: boolean
+  readonly revision: number
+}
+
+/** Open Creative Studio sandboxed HTML/Canvas/SVG/WebGL/Audio module. */
+export interface StudioStageModule {
+  readonly kind: 'studio'
+  readonly moduleId: string
+  readonly beatId: string
+  readonly title: string
+  readonly sim: SimStageState
+  readonly revision: number
+}
+
+/** Source material category rendered alongside teaching modules. */
+export type SourceKind = 'document' | 'image' | 'web'
+
+/** Grounded source material module (PDF/Office document, homework photo, or web reference). */
+export interface SourceStageModule {
+  readonly kind: 'source'
+  readonly moduleId: string
+  readonly beatId: string
+  readonly title: string
+  readonly sourceKind: SourceKind
+  readonly uri: string
+  readonly previewImageUrl?: string | undefined
+  readonly page?: number | undefined
+  readonly totalPages?: number | undefined
+  readonly excerpt?: string | undefined
+  readonly caption?: string | undefined
+  readonly revision: number
+}
+
+/** Declarative micro-widget host module (extensible for Phase C suites). */
+export interface WidgetStageModule {
+  readonly kind: 'widget'
+  readonly moduleId: string
+  readonly beatId: string
+  readonly title: string
+  readonly widgetType: string
+  readonly spec: Readonly<Record<string, JsonValue>>
+  readonly revision: number
+}
+
+/** Discriminated union of all universal stage modules. */
+export type StageModule =
+  | CanvasStageModule
+  | LabStageModule
+  | StudioStageModule
+  | SourceStageModule
+  | WidgetStageModule
+
+/** Complete dynamic scene composed by `stage_present`, `stage_patch`, and `stage_layout`. */
+export interface StageSceneState {
+  readonly layout: StageLayout
+  readonly activeModuleIds: readonly string[]
+  readonly moduleOrder: readonly string[]
+  readonly modules: Readonly<Record<string, StageModule>>
 }
 
 /** Visual focus target synchronized with a spoken beat. */
@@ -153,6 +405,8 @@ export interface BeatSyncTarget {
   readonly mathStepId?: string | undefined
   readonly codeLines?: readonly number[] | undefined
   readonly simId?: string | undefined
+  readonly moduleId?: string | undefined
+  readonly blockId?: string | undefined
 }
 
 /** One spoken beat appended to the audio track queue. */
@@ -164,6 +418,8 @@ export interface BeatEntry {
   readonly speechRate: number
   readonly pauseAfterMs: number
   readonly prefetchHint?: string | undefined
+  /** Optional speaker persona routing dual-voice synthesis (`host`/`character_a` vs `cohost`/`character_b`). */
+  readonly speaker?: BeatSpeaker | undefined
 }
 
 /**
@@ -187,6 +443,11 @@ export interface CourseBeatFrame {
   readonly simMountRevision: number | null
   readonly simParams: Readonly<Record<string, SimParamValue>>
   readonly syncTarget?: BeatSyncTarget | undefined
+  readonly stageLayout?: StageLayout | undefined
+  readonly activeModuleIds?: readonly string[] | undefined
+  readonly moduleRevisions?: Readonly<Record<string, number>> | undefined
+  readonly highlightedBlocks?: Readonly<Record<string, string | null>> | undefined
+  readonly speaker?: BeatSpeaker | undefined
 }
 
 /** Checkpoint question kinds supported by `checkpoint_prompt`. */
@@ -214,6 +475,8 @@ export interface ActiveCheckpoint {
   readonly options?: readonly CheckpointOption[] | undefined
   readonly anchor?: CheckpointAnchor | undefined
   readonly allowSkip: boolean
+  /** Up to three progressive hints (level 1 direction -> level 2 key step -> level 3 partial demo). */
+  readonly hints?: readonly string[] | undefined
 }
 
 /** Settled checkpoint record retained in session state. */
@@ -232,11 +495,13 @@ export interface QaAnchor {
   readonly refId?: string | undefined
   readonly excerpt?: string | undefined
   readonly lines?: readonly number[] | undefined
+  readonly moduleId?: string | undefined
+  readonly moduleKind?: StageModuleKind | undefined
 }
 
 /** Immutable snapshot captured upon entering PAUSED_QA so teaching resumes seamlessly. */
 export interface ResumeCursor {
-  readonly returnState: 'TEACHING' | 'CHECKPOINT'
+  readonly returnState: 'TEACHING' | 'CHECKPOINT' | 'COMPLETED'
   readonly beatId: string | null
   readonly activePane: CoursePane
   readonly mathStepId: string | null
@@ -267,11 +532,23 @@ export interface CourseState {
   readonly planningGoal: string | null
   readonly planningTargetLevel: string | null
   readonly planningBeatsCount?: number | null | undefined
+  /** Artifacts verified incrementally during `PLANNING` before `COMMIT_OUTLINE`. */
+  readonly planningArtifacts?: readonly VerifiedArtifact[] | undefined
+  /** Collaborative syllabus chapters editable by the learner during `PLANNING`. */
+  readonly planningChapters?: readonly CourseOutlineChapter[] | undefined
+  /** Whether the lesson started via instant fast-launch or structured planning. */
+  readonly startMode?: CourseStartMode | undefined
+  /** Active pedagogy mode governing tutor style and turn rhythm. */
+  readonly pedagogyMode?: PedagogyMode | undefined
+  /** Recent ambient learner steering cues (`slower`, `faster`, `analogy`, `hands_on`). */
+  readonly steeringHistory?: readonly CourseSteeringEntry[] | undefined
   readonly outline: CourseOutline | null
   readonly activePane: CoursePane
   readonly math: MathBoardState
   readonly code: CodeStageState
   readonly sim: SimStageState | null
+  /** Optional dynamic multi-module stage composed by `stage_present`/`stage_patch`/`stage_layout`. */
+  readonly stage?: StageSceneState | undefined
   readonly beats: readonly BeatEntry[]
   readonly beatFrames: readonly CourseBeatFrame[]
   readonly activeCheckpoint: ActiveCheckpoint | null
@@ -305,6 +582,11 @@ export interface CodeApplyPatchPayload {
   readonly hunks?: readonly CodeHunk[]
   readonly highlightLines?: readonly number[]
   readonly runOutput?: CodeRunOutput
+  readonly labMode?: LabMode
+  readonly previousContent?: string
+  readonly starterContent?: string
+  readonly runnable?: boolean
+  readonly localPath?: string
 }
 
 /** Payload for `stage_mount_sim` stage mutation. */
@@ -317,6 +599,97 @@ export interface StageMountSimPayload {
   readonly controls: readonly SimControl[]
   readonly autoPlay?: boolean
   readonly aspectRatio?: SimAspectRatio
+  readonly scrollable?: boolean
+  readonly referenceImages?: readonly SimReferenceImage[]
+}
+
+/** Payload for `stage_present` polymorphic stage mounting. */
+export interface StagePresentPayload {
+  readonly beatId: string
+  readonly moduleId: string
+  readonly kind: StageModuleKind
+  readonly title: string
+  readonly layout?: StageLayout
+  readonly keepExisting?: boolean
+  /** Canvas module fields. */
+  readonly subtitle?: string
+  readonly markdown?: string
+  readonly blocks?: readonly AnnotatedBlock[]
+  readonly highlightedBlockId?: string | null
+  /** Lab module fields. */
+  readonly filePath?: string
+  readonly language?: string
+  readonly content?: string
+  readonly previousContent?: string
+  readonly starterContent?: string
+  readonly labMode?: LabMode
+  readonly highlightLines?: readonly number[]
+  readonly runOutput?: CodeRunOutput
+  readonly runnable?: boolean
+  readonly localPath?: string
+  /** Studio module fields. */
+  readonly renderer?: SimRenderer
+  readonly htmlBundle?: string
+  readonly controls?: readonly SimControl[]
+  readonly autoPlay?: boolean
+  readonly aspectRatio?: SimAspectRatio
+  readonly scrollable?: boolean
+  readonly referenceImages?: readonly SimReferenceImage[]
+  /** Source module fields. */
+  readonly sourceKind?: SourceKind
+  readonly uri?: string
+  readonly previewImageUrl?: string
+  readonly page?: number
+  readonly totalPages?: number
+  readonly excerpt?: string
+  readonly caption?: string
+  /** Widget module fields. */
+  readonly widgetType?: string
+  readonly spec?: Readonly<Record<string, JsonValue>>
+}
+
+/** Payload for `stage_patch` surgical incremental updates on an existing module. */
+export interface StagePatchPayload {
+  readonly beatId: string
+  readonly moduleId: string
+  readonly title?: string
+  /** Canvas patch fields. */
+  readonly markdown?: string
+  readonly appendBlocks?: readonly AnnotatedBlock[]
+  readonly replaceBlocks?: readonly AnnotatedBlock[]
+  readonly updateBlock?: AnnotatedBlock
+  readonly highlightedBlockId?: string | null
+  /** Lab patch fields. */
+  readonly filePath?: string
+  readonly language?: string
+  readonly patchMode?: 'replace' | 'hunks'
+  readonly baseRevision?: number
+  readonly fullContent?: string
+  readonly hunks?: readonly CodeHunk[]
+  readonly highlightLines?: readonly number[]
+  readonly runOutput?: CodeRunOutput
+  readonly labMode?: LabMode
+  readonly previousContent?: string
+  readonly starterContent?: string
+  readonly runnable?: boolean
+  readonly localPath?: string
+  /** Studio hot-update patch fields (preserves running iframe state). */
+  readonly params?: Readonly<Record<string, SimParamValue>>
+  readonly referenceImages?: readonly SimReferenceImage[]
+  /** Source patch fields. */
+  readonly page?: number
+  readonly totalPages?: number
+  readonly excerpt?: string
+  readonly caption?: string
+  readonly previewImageUrl?: string
+  /** Widget spec shallow merge patch. */
+  readonly specPatch?: Readonly<Record<string, JsonValue>>
+}
+
+/** Payload for `stage_layout` arrangement changes across mounted modules. */
+export interface StageLayoutPayload {
+  readonly layout: StageLayout
+  readonly activeModuleIds?: readonly string[]
 }
 
 /** Discriminated union of visual stage mutations inside TEACHING. */
@@ -324,6 +697,9 @@ export type StageMutationEvent =
   | { readonly type: 'STAGE_MUTATION'; readonly tool: 'math_append_step'; readonly payload: MathAppendStepPayload }
   | { readonly type: 'STAGE_MUTATION'; readonly tool: 'code_apply_patch'; readonly payload: CodeApplyPatchPayload }
   | { readonly type: 'STAGE_MUTATION'; readonly tool: 'stage_mount_sim'; readonly payload: StageMountSimPayload }
+  | { readonly type: 'STAGE_MUTATION'; readonly tool: 'stage_present'; readonly payload: StagePresentPayload }
+  | { readonly type: 'STAGE_MUTATION'; readonly tool: 'stage_patch'; readonly payload: StagePatchPayload }
+  | { readonly type: 'STAGE_MUTATION'; readonly tool: 'stage_layout'; readonly payload: StageLayoutPayload }
 
 /** All explicit events accepted by the CourseService state machine. */
 export type CourseEvent =
@@ -333,6 +709,30 @@ export type CourseEvent =
     readonly outlineGoal?: string
     readonly targetLevel?: string
     readonly plannedBeatsCount?: number
+    readonly chapters?: readonly CourseOutlineChapter[]
+    readonly pedagogyMode?: PedagogyMode
+  }
+  | {
+    readonly type: 'START_INSTANT_TEACHING'
+    readonly topic: string
+    readonly courseId?: string
+    readonly title?: string
+    readonly outlineGoal?: string
+    readonly targetLevel?: string
+    readonly plannedBeatsCount?: number
+    readonly pedagogyMode?: PedagogyMode
+  }
+  | {
+    readonly type: 'PROPOSE_OUTLINE_CHAPTERS'
+    readonly chapters: readonly CourseOutlineChapter[]
+  }
+  | {
+    readonly type: 'UPDATE_OUTLINE_CHAPTERS'
+    readonly chapters: readonly CourseOutlineChapter[]
+  }
+  | {
+    readonly type: 'REPORT_PLANNING_PROGRESS'
+    readonly artifact: VerifiedArtifact
   }
   | {
     readonly type: 'COMMIT_OUTLINE'
@@ -340,6 +740,8 @@ export type CourseEvent =
     readonly title: string
     readonly beatsCount: number
     readonly verifiedArtifacts?: readonly VerifiedArtifact[]
+    readonly chapters?: readonly CourseOutlineChapter[]
+    readonly pedagogyMode?: PedagogyMode
   }
   | StageMutationEvent
   | {
@@ -350,6 +752,7 @@ export type CourseEvent =
     readonly speechRate?: number
     readonly pauseAfterMs?: number
     readonly prefetchHint?: string
+    readonly speaker?: BeatSpeaker
   }
   | {
     readonly type: 'ENTER_CHECKPOINT'
@@ -361,6 +764,7 @@ export type CourseEvent =
     readonly options?: readonly CheckpointOption[]
     readonly anchor?: CheckpointAnchor
     readonly allowSkip?: boolean
+    readonly hints?: readonly string[]
   }
   | {
     readonly type: 'SUBMIT_CHECKPOINT'
@@ -395,6 +799,22 @@ export type CourseEvent =
     readonly summaryNote?: string
   }
   | {
+    readonly type: 'WIDGET_USER_ACTION'
+    readonly moduleId: string
+    readonly actionType: WidgetActionType
+    readonly summary: string
+    readonly specPatch?: Readonly<Record<string, JsonValue>>
+  }
+  | {
+    readonly type: 'SET_PEDAGOGY_MODE'
+    readonly mode: PedagogyMode
+  }
+  | {
+    readonly type: 'STEER_COURSE'
+    readonly signal: CourseSteeringSignal
+    readonly note?: string
+  }
+  | {
     readonly type: 'COMPLETE_COURSE'
     readonly summary?: string
   }
@@ -423,13 +843,45 @@ export type CompactSimStageState = Omit<SimStageState, 'htmlBundle'> & {
   readonly htmlBundle: string | null
 }
 
+/** Compact persisted canvas module where `markdown: null` inherits the unchanged prior revision markdown. */
+export type CompactCanvasStageModule = Omit<CanvasStageModule, 'markdown'> & {
+  readonly markdown?: string | null | undefined
+}
+
+/** Compact persisted lab module deduplicating unchanged file contents. */
+export type CompactLabStageModule = Omit<LabStageModule, 'files'> & {
+  readonly files: Readonly<Record<string, CompactCodeFileState>>
+}
+
+/** Compact persisted studio module deduplicating unchanged HTML bundle text. */
+export type CompactStudioStageModule = Omit<StudioStageModule, 'sim'> & {
+  readonly sim: CompactSimStageState
+}
+
+/** Compact persisted stage module union for v2 session records. */
+export type CompactStageModule =
+  | CompactCanvasStageModule
+  | CompactLabStageModule
+  | CompactStudioStageModule
+  | SourceStageModule
+  | WidgetStageModule
+
+/** Compact persisted dynamic stage scene for v2 session records. */
+export interface CompactStageSceneState {
+  readonly layout: StageLayout
+  readonly activeModuleIds: readonly string[]
+  readonly moduleOrder: readonly string[]
+  readonly modules: Readonly<Record<string, CompactStageModule>>
+}
+
 /** Compact persisted course state snapshot deduplicating unchanged heavy payloads across transitions. */
-export type CompactCourseState = Omit<CourseState, 'code' | 'sim'> & {
+export type CompactCourseState = Omit<CourseState, 'code' | 'sim' | 'stage'> & {
   readonly code: {
     readonly activeFilePath: string | null
     readonly files: Readonly<Record<string, CompactCodeFileState>>
   }
   readonly sim: CompactSimStageState | null
+  readonly stage?: CompactStageSceneState | undefined
 }
 
 /** Durable experimental plugin record committed to the Session log (v1 full snapshot or v2 payload-deduplicated). */
@@ -465,6 +917,8 @@ export interface CourseRemoteQaAnchor {
   readonly refId?: string
   readonly excerpt?: string
   readonly lines?: readonly number[]
+  readonly moduleId?: string
+  readonly moduleKind?: StageModuleKind
 }
 
 /** Wire request for `course.startCourse`. */
@@ -473,6 +927,256 @@ export interface CourseStartRequest {
   readonly topic: string
   readonly outlineGoal?: string
   readonly targetLevel?: string
+  readonly startMode?: CourseStartMode
+  readonly pedagogyMode?: PedagogyMode
+}
+
+/** Wire request for `course.setPedagogyMode`. */
+export interface CourseSetPedagogyModeRequest {
+  readonly sessionId: SessionId
+  readonly mode: PedagogyMode
+}
+
+/** Wire request for `course.steerCourse`. */
+export interface CourseSteerRequest {
+  readonly sessionId: SessionId
+  readonly signal: CourseSteeringSignal
+  readonly note?: string
+}
+
+/** Wire request for `course.exportCourse`. */
+export interface CourseExportRequest {
+  readonly sessionId: SessionId
+  readonly format: CourseExportFormat
+}
+
+/** Wire response for `course.exportCourse`. */
+export interface CourseExportValue {
+  readonly filename: string
+  readonly mimeType: string
+  readonly content: string
+}
+
+/** Wire status snapshot reporting Host `ctx.speechToText` availability to the Course Client. */
+export interface CourseSttStatus {
+  readonly available: boolean
+  readonly languages: readonly string[]
+  readonly providerName?: string
+}
+
+/** Wire request for `course.transcribeVoice` forwarding recorded WAV audio to Host `ctx.speechToText`. */
+export interface CourseTranscribeVoiceRequest {
+  /** Base64-encoded 16-bit mono WAV bytes. */
+  readonly audioBase64: string
+  /** Optional language hint (`auto`, `zh`, `en`, `ja`, `ko`, `yue`, etc.). */
+  readonly language?: string
+}
+
+/** Wire response for `course.transcribeVoice`. */
+export interface CourseTranscribeVoiceValue {
+  readonly text: string
+  readonly audioSeconds: number
+  readonly inferenceSeconds: number
+}
+
+/** Wire request for `course.synthesizeSample` previewing one TTS voice in plugin settings. */
+export interface CourseSynthesizeSampleRequest {
+  readonly voice: string
+  readonly text?: string
+}
+
+/** Persistent learner profile & personal analogy library stored in `course-brain`. */
+export interface LearnerProfile {
+  readonly displayName: string
+  readonly background: string
+  readonly preferredLanguage: string
+  readonly defaultPedagogyMode: PedagogyMode
+  readonly analogies: readonly string[]
+  readonly updatedAt: string
+}
+
+/** One concept node in the learner's cross-session Knowledge Star Map. */
+export interface MasteryNode {
+  readonly conceptId: string
+  readonly label: string
+  readonly domain: string
+  /** Estimated mastery score in `[0, 1]`. */
+  readonly score: number
+  readonly attempts: number
+  readonly lastReviewedAt: string
+  readonly notes?: string | undefined
+  readonly sourceSessionId?: string | undefined
+}
+
+/** Directed conceptual relation in the learner's cross-session Knowledge Star Map. */
+export interface MasteryEdge {
+  readonly edgeId: string
+  readonly fromConceptId: string
+  readonly toConceptId: string
+  readonly relation: 'prerequisite' | 'related' | 'part_of'
+}
+
+/** Indexed course session entry displayed in the left-sidebar Learning Hub Library. */
+export interface CourseLibraryEntry {
+  readonly sessionId: string
+  readonly courseId: string
+  readonly title: string
+  readonly topic: string
+  readonly phase: CoursePhase
+  readonly pedagogyMode?: PedagogyMode | undefined
+  readonly beatsCompleted: number
+  readonly totalBeats: number
+  readonly summary?: string | undefined
+  readonly errorNotes: readonly string[]
+  readonly updatedAt: string
+}
+
+/** Complete JSON-safe snapshot of the Personal Learning Brain (`course-brain`). */
+export interface CourseBrainSnapshot {
+  readonly profile: LearnerProfile
+  readonly masteryNodes: readonly MasteryNode[]
+  readonly masteryEdges: readonly MasteryEdge[]
+  readonly courses: readonly CourseLibraryEntry[]
+  readonly cards: readonly FsrsCard[]
+  readonly dueCount: number
+}
+
+/** Wire request updating learner profile fields and personal analogy preferences. */
+export interface CourseUpdateProfileRequest {
+  readonly displayName?: string
+  readonly background?: string
+  readonly preferredLanguage?: string
+  readonly defaultPedagogyMode?: PedagogyMode
+  readonly analogies?: readonly string[]
+}
+
+/** Wire request upserting one concept node into the Knowledge Star Map. */
+export interface CourseUpsertMasteryRequest {
+  readonly conceptId?: string
+  readonly label: string
+  readonly domain?: string
+  readonly score: number
+  readonly notes?: string
+  readonly sourceSessionId?: string
+  readonly prerequisiteIds?: readonly string[]
+}
+
+/** Wire request recording one FSRS flashcard review rating (`1=Again..4=Easy`). */
+export interface CourseReviewCardRequest {
+  readonly cardId: string
+  readonly rating: FsrsRating
+}
+
+/** Wire response after applying an FSRS review rating. */
+export interface CourseReviewCardValue {
+  readonly card: FsrsCard
+  readonly intervalDays: number
+  readonly retrievability: number
+  readonly dueCount: number
+}
+
+/** Wire request scheduling a spaced-repetition micro-review reminder via Host `ctx.schedule`. */
+export interface CourseScheduleReviewRequest {
+  /** Optional custom reminder title. */
+  readonly title?: string
+  /** Optional explicit RFC 3339 UTC timestamp for a one-shot review; omits to use next due card or +24h. */
+  readonly scheduledAt?: string
+  /** Optional daily local time (`HH:mm`, e.g. `"20:00"`) for a recurring daily review habit. */
+  readonly dailyTime?: string
+  /** IANA timezone (e.g. `"Asia/Shanghai"` or `"UTC"`) paired with `dailyTime`. */
+  readonly timeZone?: string
+  /** Optional source course SessionId whose context & error notes should be attached. */
+  readonly sourceSessionId?: SessionId
+}
+
+/** Wire response from `course.scheduleReview`. */
+export interface CourseScheduleReviewValue {
+  readonly scheduled: boolean
+  readonly scheduleId?: string
+  readonly scheduledAt?: string
+  readonly title: string
+  readonly dueCardCount: number
+  readonly reason?: 'schedule-unavailable'
+}
+
+/** One active LiveShare classroom share linked to a course Session. */
+export interface CourseCoStudyShareInfo {
+  readonly shareId: string
+  readonly link: string
+  readonly sessionId: string
+  readonly allowsFork: boolean
+  readonly sessionMode: 'view' | 'write'
+  readonly online: boolean
+}
+
+/** Host LiveShare availability and active classroom shares for one course Session. */
+export interface CourseCoStudyStatus {
+  readonly available: boolean
+  readonly activeShares: readonly CourseCoStudyShareInfo[]
+}
+
+/** Wire request requesting active Co-Study LiveShare status for a Session. */
+export interface CourseGetCoStudyStatusRequest {
+  readonly sessionId: SessionId
+}
+
+/** Wire request publishing a live classroom share via optional `ctx.liveshareShares`. */
+export interface CourseShareCoStudyRequest {
+  readonly sessionId: SessionId
+  readonly title?: string
+  readonly ttlMinutes?: number
+}
+
+/** Wire request for `course.updateOutlineChapters`. */
+export interface CourseUpdateOutlineChaptersRequest {
+  readonly sessionId: SessionId
+  readonly chapters: readonly CourseOutlineChapter[]
+  readonly confirm?: boolean
+}
+
+/** Wire request for `course.runLabCode` executing a hands-on lab buffer in Host `ctx.shell`. */
+export interface CourseRunLabRequest {
+  readonly sessionId: SessionId
+  readonly filePath: string
+  readonly language: string
+  readonly content: string
+  readonly moduleId?: string
+}
+
+/** Wire response for `course.runLabCode`. */
+export interface CourseRunLabValue {
+  readonly runOutput: CodeRunOutput
+  readonly runner: 'host-shell' | 'unavailable'
+}
+
+/** Wire request for `course.submitLabWork` sending edited learner code and run output back to the tutor. */
+export interface CourseSubmitLabRequest {
+  readonly sessionId: SessionId
+  readonly filePath: string
+  readonly language: string
+  readonly content: string
+  readonly moduleId?: string
+  readonly runOutput?: CodeRunOutput
+  readonly note?: string
+}
+
+/** Wire request for `course.submitWidgetAction` sending learner micro-widget actions and optional visual snapshots to Host. */
+export interface CourseSubmitWidgetActionRequest {
+  readonly sessionId: SessionId
+  readonly moduleId: string
+  readonly widgetType: string
+  readonly actionType: WidgetActionType
+  readonly summary: string
+  readonly payload?: Readonly<Record<string, JsonValue>>
+  readonly snapshotImage?: WidgetSnapshotImage
+}
+
+/** Wire response for `course.submitWidgetAction`. */
+export interface CourseSubmitWidgetActionValue {
+  readonly previousPhase: CoursePhase
+  readonly nextPhase: CoursePhase
+  readonly eventType: CourseEvent['type']
+  readonly imageAttached: boolean
 }
 
 /** Wire request for `course.abortCourse`. */
@@ -579,7 +1283,17 @@ declare module '@deepseek-ai/dsh-llm' {
     /** Course lifecycle follow-up or injected context message. */
     course: {
       readonly kind: 'course'
-      readonly reason: 'course-start' | 'checkpoint-answer' | 'checkpoint-skip' | 'qa-question' | 'qa-resume'
+      readonly reason:
+        | 'course-start'
+        | 'checkpoint-answer'
+        | 'checkpoint-skip'
+        | 'qa-question'
+        | 'qa-resume'
+        | 'lab-submission'
+        | 'widget-action'
+        | 'outline-confirmed'
+        | 'pedagogy-mode'
+        | 'steering'
     }
   }
 }

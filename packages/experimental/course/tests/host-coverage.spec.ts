@@ -6,6 +6,7 @@ import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { AgentFactory, AgentHandle } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { CommandRuntime } from '@deepseek-ai/dsh-commands'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import { SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
@@ -32,6 +33,7 @@ import CourseService, {
   buildMockQaAnswerChunks,
   checkPureSpokenScript,
   collectSpokenScriptAdvisories,
+  COURSE_COMMAND_DEFINITION_ID,
   COURSE_STATE_RECORD,
   CourseError,
   createCourseProjection,
@@ -156,11 +158,14 @@ describe('Host pure-logic coverage (validators, tts-types, sim-protocol, project
     // Includes CJK Extension A (\u3400), Latin chars, and spaces
     expect(estimateSpokenDurationMs('\u3400 hello   世界', 1)).toBeGreaterThanOrEqual(800)
 
-    // Ordinary CJK+letter phrases must not trigger false-positive variable advisories
+    // Natural multilingual, music, chemistry, and domain-letter narration must not trigger false-positive advisories
     expect(collectSpokenScriptAdvisories('请选择选项 A，并用 C 语言观察第 N 项变化。')).toEqual([])
     expect(collectSpokenScriptAdvisories('欢迎在 B 站观看演示，查看图 A 对比。')).toEqual([])
-    // Genuine bare math variables inside CJK narration are still flagged
-    expect(collectSpokenScriptAdvisories('这里改变 k 和 omega 看振幅变化。').length).toBe(1)
+    expect(collectSpokenScriptAdvisories('钢琴上按住 C、E、G 三个音，水分子包含 H 和 O，英语不定冠词区分 a 与 an。')).toEqual([])
+    // Raw URLs, Markdown links, and raw ASCII formula operators are flagged for better TTS clarity
+    expect(collectSpokenScriptAdvisories('请访问 https://example.com 查看示例。')).toHaveLength(1)
+    expect(collectSpokenScriptAdvisories('参考 [文档](https://example.com) 的说明。')).toHaveLength(2)
+    expect(collectSpokenScriptAdvisories('当 x^2 <= 4 时观察序列 a_n 的收敛。')).toHaveLength(1)
 
     // window.DshSim bundles pass protocol validation without redundant raw MessageChannel boilerplate
     expect(validateSimHtmlBundleProtocol('<canvas></canvas><script>window.DshSim.onInit(()=>{})</script>')).toEqual({ ok: true })
@@ -450,10 +455,12 @@ describe('Host state-machine, prompts, qa-context, and qa-fork edge coverage', (
     }).state
     expect(qaWithText.activeQa?.answerText).toBe('Brief answer')
 
-    // COMPLETE_COURSE without summary -> lastSummary: null
+    // COMPLETE_COURSE without summary -> COMPLETED with lastSummary: null and stage preserved
     const completed = transitionCourseState(fromEmptyHunk, { type: 'COMPLETE_COURSE' }).state
-    expect(completed.phase).toBe('IDLE')
+    expect(completed.phase).toBe('COMPLETED')
     expect(completed.lastSummary).toBeNull()
+    expect(completed.outline).not.toBeNull()
+    expect(renderCoursePhasePrompt(completed)).toBe('')
   })
 
   it('covers prompts parsing, rendering, and registration fallbacks', async () => {
@@ -552,7 +559,7 @@ describe('Host state-machine, prompts, qa-context, and qa-fork edge coverage', (
       },
       { pane: 'code', excerpt: 'def f(): pass' },
     )
-    expect(codeExcerptCtx.title).toContain('unknown-file · 整段代码')
+    expect(codeExcerptCtx.title).toContain('unknown-file · entire file')
     expect(codeExcerptCtx.summary).toContain('def f(): pass')
     expect(buildMockQaAnswerChunks(codeExcerptCtx, '   ').join('')).toContain('欧拉-克罗默')
 
@@ -595,7 +602,7 @@ describe('Host state-machine, prompts, qa-context, and qa-fork edge coverage', (
       },
       { pane: 'sim' },
     )
-    expect(simEmptyParamsCtx.promptBlock).toContain('默认参数')
+    expect(simEmptyParamsCtx.promptBlock).toContain('default parameters')
   })
 
   it('covers qa-fork error paths and boundary clamping', async () => {
@@ -968,6 +975,10 @@ describe('Host tts-host, index, remote, and tools coverage', () => {
     // Exercise optional parameter branches during execution
     const rStart = await callTool('course_start_planning', { topic: 'Minimal Topic' })
     expect(rStart.isError).toBe(false)
+    ctx.course.reportPlanningProgress(session, { kind: 'math', label: 'formula-precheck' })
+    expect(ctx.course.getState(session).planningArtifacts).toEqual([
+      { kind: 'math', label: 'formula-precheck' },
+    ])
 
     const rCommit = await callTool('course_commit_outline', {
       course_id: 'explicit-course-id',
@@ -1109,5 +1120,90 @@ describe('Host tts-host, index, remote, and tools coverage', () => {
     expect(folded?.sim?.htmlBundle).toBe(bigHtml)
     expect(folded?.code.files['demo.py']?.content).toBe('x = 1\nprint(x)')
     expect(folded?.unspokenVisualCount).toBe(1)
+  })
+
+  it('registers Host /course [topic] command with attachment support and phase guards', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+
+    await ctx.plugin(MemoryTestSessionDataService)
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(AgentRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    await ctx.plugin(CommandRuntime)
+    await ctx.plugin(CourseService)
+
+    const data = await ctx.sessionData.create(SessionId('course-cmd-test'), {})
+    const session = (ctx.sessions as SessionStore).prepare(data, { mode: 'create' })
+    ctx.sessions.enter(session)
+    ctx.sessions.announce(session)
+    const stub = makeStubAgent(ctx, session, 'idle')
+
+    const courseCmd = ctx.commands.find(stub.agent, 'course')
+    expect(courseCmd).toBeDefined()
+    expect(courseCmd!.definitionId).toBe(COURSE_COMMAND_DEFINITION_ID)
+    expect(courseCmd!.name).toBe('course')
+    expect(courseCmd!.input).toEqual({ hint: '[topic]', attachments: true })
+
+    // 1. Bare `/course` without topic or attachments leaves state IDLE
+    const bare = await courseCmd!.handler({
+      agent: stub.agent,
+      rawInput: '   ',
+      attachments: [],
+      signal: new AbortController().signal,
+    })
+    expect(bare.kind).toBe('success')
+    expect(ctx.course.getState(session).phase).toBe('IDLE')
+    expect(stub.followup).not.toHaveBeenCalled()
+
+    // 2. `/course Fourier transforms` enters PLANNING and enqueues a course-start followup
+    const started = await courseCmd!.handler({
+      agent: stub.agent,
+      rawInput: ' Fourier transforms ',
+      attachments: [],
+      signal: new AbortController().signal,
+    })
+    expect(started.kind).toBe('success')
+    expect(started.text).toContain('Fourier transforms')
+    expect(ctx.course.getState(session).phase).toBe('PLANNING')
+    expect(ctx.course.getState(session).planningTopic).toBe('Fourier transforms')
+    expect(stub.followup).toHaveBeenCalledTimes(1)
+
+    // 3. Re-invoking `/course` with a topic while already PLANNING fails cleanly
+    const rejected = await courseCmd!.handler({
+      agent: stub.agent,
+      rawInput: 'Another topic',
+      attachments: [],
+      signal: new AbortController().signal,
+    })
+    expect(rejected.kind).toBe('error')
+    expect(rejected.text).toContain('PLANNING')
+
+    // 4. After completing a lesson to COMPLETED, `/course` with attachments launches a new lesson cleanly
+    ctx.course.commitOutline(session, { courseId: 'c-cmd', title: 'Fourier', beatsCount: 1 })
+    ctx.course.completeCourse(session, 'Done.')
+    expect(ctx.course.getState(session).phase).toBe('COMPLETED')
+
+    const attachmentBlock = {
+      type: 'image' as const,
+      data: 'AA==',
+      mimeType: 'image/png',
+    }
+    const withAttachment = await courseCmd!.handler({
+      agent: stub.agent,
+      rawInput: '',
+      attachments: [attachmentBlock as never],
+      signal: new AbortController().signal,
+    })
+    expect(withAttachment.kind).toBe('success')
+    expect(ctx.course.getState(session).phase).toBe('PLANNING')
+    expect(ctx.course.getState(session).planningTopic).toBe('Attached study material')
+    expect(ctx.course.getState(session).planningGoal).toContain('1 attached study item')
+    expect(stub.followup).toHaveBeenCalledTimes(2)
+    const secondFollowup = stub.followup.mock.calls[1]?.[0] as { content: readonly unknown[] }
+    expect(secondFollowup.content[0]).toEqual(attachmentBlock)
   })
 })

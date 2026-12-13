@@ -16,6 +16,9 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { MessageId } from '@deepseek-ai/dsh-llm'
 import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
 import { en, type NS } from '../src/client/locales.ts'
+import { installJsdomResizeObserverFallback } from './dom-test-helpers.ts'
+
+installJsdomResizeObserverFallback()
 import {
   extractQaSummaryCandidate,
   hasQaTurnEnded,

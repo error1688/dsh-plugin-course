@@ -1,16 +1,22 @@
 /**
  * Client-side lifecycle wiring for `@deepseek-ai/dsh-course`:
  * mounts the generated `course` Typert Remote, registers locale dictionaries,
- * the `/course` slash command, the `course-stage` right-Sidebar tab type/body/title,
- * the embedded Q&A Conversation child slot, refreshes projections on already-retained
- * Sessions after hot-enable, and auto-opens the `course-stage` tab the first time the
- * active Session enters `PLANNING` or `TEACHING`.
+ * decorates the Host `/course [topic]` command and listens to `command/executed`,
+ * registers the `course-stage` right-Sidebar tab type/body/title, embedded Q&A
+ * Conversation child slot, `tool.call.toolview` cards, `conversation.input.dock`,
+ * `conversation.chat.selection-actions`, optional `ctx.shortcuts` binding,
+ * refreshes projections on already-retained Sessions after hot-enable, and
+ * auto-opens the `course-stage` tab the first time the active Session enters
+ * `PLANNING` or `TEACHING`.
  * @module @deepseek-ai/dsh-course/client/mount
  */
 import type { Context } from '@deepseek-ai/cordis';
+import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client';
 import { type ObservableSnapshot } from '@deepseek-ai/dsh-client-store';
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol';
-import type { CoursePhase, CourseTtsStatus } from '../types.ts';
+import type { CourseBrainSnapshot, CoursePhase, CourseSttStatus, CourseTtsStatus } from '../types.ts';
+/** Global keyboard shortcut identifier opening the interactive course stage. */
+export declare const COURSE_OPEN_STAGE_SHORTCUT_ID: ShortcutCommandId;
 /** Client services required by `@deepseek-ai/dsh-course`; the UI also waits for `remote.course`. */
 export declare const inject: string[];
 /**
@@ -38,6 +44,26 @@ export declare function observeCourseAutoOpen(ctx: Context): () => void;
  */
 export declare function observeCourseTtsStatus(ctx: Context): {
     readonly state: ObservableSnapshot<CourseTtsStatus>;
+    readonly dispose: () => void;
+};
+/**
+ * Mirror Host `course.followSttStatus` into a shared observable snapshot store.
+ * Falls back cleanly to `{ available: false, languages: [] }` if the stream ends or is absent.
+ * @param ctx - Client Cordis context owning `remote.course`.
+ * @returns observable STT status store and disposer cancelling the stream.
+ */
+export declare function observeCourseSttStatus(ctx: Context): {
+    readonly state: ObservableSnapshot<CourseSttStatus>;
+    readonly dispose: () => void;
+};
+/**
+ * Mirror Host `course.followBrain` into a shared observable store powering the
+ * left-sidebar due-review badge and Learning Hub main panel.
+ * @param ctx - Client Cordis context owning `remote.course`.
+ * @returns observable brain store and disposer cancelling the stream.
+ */
+export declare function observeCourseBrain(ctx: Context): {
+    readonly state: ObservableSnapshot<CourseBrainSnapshot>;
     readonly dispose: () => void;
 };
 /**

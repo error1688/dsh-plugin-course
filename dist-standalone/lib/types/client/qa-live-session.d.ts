@@ -6,12 +6,14 @@
 import type { ReactNode } from 'react';
 import type { ISessions, SessionEventLikeEntry, SessionReference } from '@deepseek-ai/dsh-api-session-controller/client';
 import type { UiConversation } from '@deepseek-ai/dsh-client-ui-conversation/client';
+import type { PaneId, TabId } from '@deepseek-ai/dsh-client-ui-sidebar-right/client';
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store';
 import type { SessionProviderComponent } from '@deepseek-ai/dsh-client-ui-slots/client';
 import type { AssistantMessage } from '@deepseek-ai/dsh-llm/types';
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import type { RemoteResult, RemoteStreamHandle } from '@deepseek-ai/dsh-typert-protocol';
-import type { CourseBeatAudioFrame, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseStartRequest, CourseSynthesizeBeatRequest, CourseTtsStatus } from '../types.ts';
+import type { CourseBeatAudioFrame, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseExportFormat, CourseExportValue, CourseOutlineChapter, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseRunLabRequest, CourseRunLabValue, CourseStartRequest, CourseSteeringSignal, CourseSttStatus, CourseSubmitLabRequest, CourseSubmitWidgetActionRequest, CourseSubmitWidgetActionValue, CourseSynthesizeBeatRequest, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTtsStatus, PedagogyMode } from '../types.ts';
+import type { CourseAudioPreferencesStore } from './audio/audio-preferences.ts';
 import type { CourseAudioOutput } from './audio/pcm-stream-player.ts';
 /** Child slot name rendered inside `<SessionProvider>` to mount the native Conversation UI. */
 export declare const COURSE_QA_CONVERSATION_SLOT = "course.qa.conversation";
@@ -40,7 +42,17 @@ export interface CourseStageRemoteActions {
     readonly resumeFromQa: (qaSessionId: SessionId, summaryNote?: string) => Promise<RemoteResult<CourseRemoteTransitionValue>>;
     readonly submitCheckpoint: (checkpointId: string, answer: string, elapsedMs: number) => Promise<RemoteResult<CourseRemoteTransitionValue>>;
     readonly skipCheckpoint: (checkpointId: string, reason?: string) => Promise<RemoteResult<CourseRemoteTransitionValue>>;
+    readonly updateOutlineChapters?: (chapters: readonly CourseOutlineChapter[], confirm?: boolean) => Promise<RemoteResult<CourseRemoteTransitionValue>>;
+    readonly runLabCode?: (request: Omit<CourseRunLabRequest, 'sessionId'>, signal?: AbortSignal) => Promise<RemoteResult<CourseRunLabValue>>;
+    readonly submitLabWork?: (request: Omit<CourseSubmitLabRequest, 'sessionId'>) => Promise<RemoteResult<CourseRemoteTransitionValue>>;
+    readonly submitWidgetAction?: (request: Omit<CourseSubmitWidgetActionRequest, 'sessionId'>) => Promise<RemoteResult<CourseSubmitWidgetActionValue>>;
     readonly synthesizeBeat?: (request: Omit<CourseSynthesizeBeatRequest, 'sessionId'>, signal?: AbortSignal) => RemoteStreamHandle<CourseBeatAudioFrame, never>;
+    readonly setPedagogyMode?: (mode: PedagogyMode) => Promise<RemoteResult<CourseRemoteTransitionValue>>;
+    readonly steerCourse?: (signal: CourseSteeringSignal, note?: string) => Promise<RemoteResult<CourseRemoteTransitionValue>>;
+    readonly exportCourse?: (format: CourseExportFormat) => Promise<RemoteResult<CourseExportValue>>;
+    readonly transcribeVoice?: (request: CourseTranscribeVoiceRequest, signal?: AbortSignal) => Promise<RemoteResult<CourseTranscribeVoiceValue>>;
+    readonly getCoStudyStatus?: () => Promise<RemoteResult<CourseCoStudyStatus>>;
+    readonly shareCoStudyClassroom?: (title?: string) => Promise<RemoteResult<CourseCoStudyShareInfo>>;
 }
 /** Live embedded-session host wiring supplied by `CourseStageTab` to {@link QaOverlay}. */
 export interface LiveQaHost {
@@ -58,10 +70,26 @@ export interface CourseStageTabInjected {
     readonly audioOutput?: CourseAudioOutput | undefined;
     /** Observable Host TTS availability & voice status mirrored from `course.followTtsStatus`. */
     readonly ttsStatus?: ObservableSnapshot<CourseTtsStatus> | undefined;
+    /** Observable Host STT availability mirrored from `course.followSttStatus`. */
+    readonly sttStatus?: ObservableSnapshot<CourseSttStatus> | undefined;
+    /** Shared user audio preferences (voice mode, WSOLA speed, silent mode). */
+    readonly audioPreferences?: CourseAudioPreferencesStore | undefined;
     /** Whether the account sign-in dialog service (`ctx.accountSignIn`) is currently available. */
     readonly accountSignInAvailable?: ObservableSnapshot<boolean> | undefined;
     /** Open the account sign-in / settings dialog synchronously from a user click. */
     readonly openAccountSignIn?: (() => void) | undefined;
+    /** Toggle fullscreen presentation of the right Sidebar for the active course stage. */
+    readonly toggleFullscreen?: (() => void) | undefined;
+    /** Toggle between a floating panel and docked right-Sidebar placement for this stage tab. */
+    readonly toggleFloat?: ((tabId: TabId, paneId: PaneId, isFloating: boolean) => void) | undefined;
+    /** Report live visibility of this Session's course stage tab so `CourseInputDock` hides while open. */
+    readonly onStageVisibilityChange?: ((visible: boolean) => void) | undefined;
+    /** Open a workspace document/file inside the right-Sidebar Document Preview tab. */
+    readonly openDocumentResource?: ((uri: string, page?: number) => void) | undefined;
+    /** Open a web reference inside the right-Sidebar Browser tab (or external browser fallback). */
+    readonly openWebInBrowser?: ((url: string) => void) | undefined;
+    /** Open a right-Sidebar Terminal tab beside the Lab module. */
+    readonly openTerminal?: (() => void) | undefined;
 }
 /**
  * Extract plain text blocks from a durable {@link AssistantMessage}.

@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, ReactNode } from 'react'
+import type { ChangeEvent, CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button,
@@ -18,19 +18,28 @@ import {
   IconPlayOutlineRegular,
   IconQuestionOutlineRegular,
   IconRefreshOutlineRegular,
+  IconUploadOutlineRegular,
   StateDot,
   Switch,
   Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
+  parseXyPadValue,
   SIM_HANDSHAKE_TIMEOUT_MS,
   SIM_PROTOCOL,
   SIM_SANDBOX_FLAGS,
   validateIncomingSimMessage,
 } from '../../sim-protocol.ts'
 import type { IncomingSimMessage, OutgoingSimMessage, SimThemePayload } from '../../sim-protocol.ts'
-import type { SimAspectRatio, SimControl, SimParamValue, SimStageState } from '../../types.ts'
+import type {
+  SimAspectRatio,
+  SimControl,
+  SimParamValue,
+  SimPresetOption,
+  SimReferenceImage,
+  SimStageState,
+} from '../../types.ts'
 import {
   computeSimMountKey,
   createSimControlMessage,
@@ -57,6 +66,11 @@ export interface SimStageProps extends PropsLocale<typeof NS> {
   readonly onParamsChange: (patch: Readonly<Record<string, SimParamValue>>) => void
   readonly onAskSim: (sim: SimStageState, readouts: Readonly<Record<string, number | string>>) => void
   readonly onReadoutsChange?: ((readouts: Readonly<Record<string, number | string>>) => void) | undefined
+  /** Optional multi-scene Creative Studio gallery list allowing scene switching without destroying state. */
+  readonly scenes?: readonly SimStageState[] | undefined
+  readonly onSelectScene?: ((simId: string) => void) | undefined
+  /** Allow uploading a local reference image into `HOST_INIT.referenceImages` via a safe `blob:` URL. */
+  readonly allowReferenceUpload?: boolean | undefined
 }
 
 type SimConnectionStatus = 'connecting' | 'running' | 'timeout' | 'error'
@@ -79,6 +93,8 @@ const HOST_THEME_TOKEN_KEYS = [
 function aspectClass(ratio: SimAspectRatio): string {
   if (ratio === '4:3') return css.aspect4x3 ?? ''
   if (ratio === '1:1') return css.aspect1x1 ?? ''
+  if (ratio === 'auto') return css.aspectAuto ?? ''
+  if (ratio === 'full') return css.aspectFull ?? ''
   return css.aspect16x9 ?? ''
 }
 
@@ -138,6 +154,326 @@ function SimToggleControl({
   )
 }
 
+function SimSliderControl({
+  control,
+  value,
+  onControlChange,
+}: {
+  readonly control: Extract<SimControl, { readonly kind: 'slider' }>
+  readonly value: number
+  readonly onControlChange: (control: SimControl, value: SimParamValue) => void
+}): ReactNode {
+  const span = control.max - control.min
+  const rawPct = span > 0 ? ((value - control.min) / span) * 100 : 0
+  const pct = Math.max(0, Math.min(100, rawPct))
+  const sliderStyle = { '--sim-slider-progress': `${pct}%` } as CSSProperties
+  const handleChange = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onControlChange(control, Number(event.target.value))
+    },
+    [control, onControlChange],
+  )
+  return (
+    <label className={css.controlItem}>
+      <span className={css.controlLabelRow}>
+        <span className={css.controlLabel}>{control.label}</span>
+        <span className={css.controlValue}>
+          {value}
+          {control.unit ? ` ${control.unit}` : ''}
+        </span>
+      </span>
+      <input
+        type="range"
+        className={css.slider}
+        style={sliderStyle}
+        min={control.min}
+        max={control.max}
+        step={control.step}
+        value={value}
+        onChange={handleChange}
+      />
+    </label>
+  )
+}
+
+function SimSelectControl({
+  control,
+  value,
+  onControlChange,
+}: {
+  readonly control: Extract<SimControl, { readonly kind: 'select' }>
+  readonly value: string
+  readonly onControlChange: (control: SimControl, value: SimParamValue) => void
+}): ReactNode {
+  const handleChange = useCallback(
+    (event: ChangeEvent<HTMLSelectElement>) => {
+      onControlChange(control, event.target.value)
+    },
+    [control, onControlChange],
+  )
+  return (
+    <label className={css.controlItem}>
+      <span className={css.controlLabel}>{control.label}</span>
+      <select className={css.selectInput} value={value} onChange={handleChange}>
+        {control.options.map(option => (
+          <option key={option} value={option}>{option}</option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+function SimButtonControl({
+  control,
+  count,
+  onControlChange,
+}: {
+  readonly control: Extract<SimControl, { readonly kind: 'button' }>
+  readonly count: number
+  readonly onControlChange: (control: SimControl, value: SimParamValue) => void
+}): ReactNode {
+  const handleClick = useCallback(() => {
+    onControlChange(control, count + 1)
+  }, [control, count, onControlChange])
+  return (
+    <div className={css.controlItem}>
+      <button
+        type="button"
+        className={css.actionControlBtn}
+        data-sim-control={control.name}
+        onClick={handleClick}
+      >
+        {control.label}
+      </button>
+    </div>
+  )
+}
+
+function SimPresetOptionButton({
+  preset,
+  active,
+  onPick,
+}: {
+  readonly preset: SimPresetOption
+  readonly active: boolean
+  readonly onPick: (preset: SimPresetOption) => void
+}): ReactNode {
+  const handleClick = useCallback(() => {
+    onPick(preset)
+  }, [preset, onPick])
+  return (
+    <button
+      type="button"
+      className={clsx(css.presetBtn, active && css.presetBtnActive)}
+      aria-pressed={active}
+      data-sim-preset={preset.id}
+      onClick={handleClick}
+    >
+      {preset.label}
+    </button>
+  )
+}
+
+function SimPresetControl({
+  control,
+  activeId,
+  onApplyPreset,
+}: {
+  readonly control: Extract<SimControl, { readonly kind: 'preset' }>
+  readonly activeId: string
+  readonly onApplyPreset: (control: Extract<SimControl, { readonly kind: 'preset' }>, preset: SimPresetOption) => void
+}): ReactNode {
+  const handlePick = useCallback(
+    (preset: SimPresetOption) => {
+      onApplyPreset(control, preset)
+    },
+    [control, onApplyPreset],
+  )
+  return (
+    <div className={css.controlItem}>
+      <span className={css.controlLabel}>{control.label}</span>
+      <div className={css.presetRow} role="group" aria-label={control.label}>
+        {control.presets.map(preset => (
+          <SimPresetOptionButton
+            key={preset.id}
+            preset={preset}
+            active={activeId === preset.id}
+            onPick={handlePick}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function SimXyPadControl({
+  control,
+  value,
+  onControlChange,
+}: {
+  readonly control: Extract<SimControl, { readonly kind: 'xy_pad' }>
+  readonly value: string
+  readonly onControlChange: (control: SimControl, value: SimParamValue) => void
+}): ReactNode {
+  const coords = parseXyPadValue(value) ?? parseXyPadValue(control.default_value) ?? { x: control.min_x, y: control.min_y }
+  const spanX = control.max_x - control.min_x
+  const spanY = control.max_y - control.min_y
+  const pctX = spanX > 0 ? Math.max(0, Math.min(100, ((coords.x - control.min_x) / spanX) * 100)) : 50
+  const pctY = spanY > 0 ? Math.max(0, Math.min(100, (1 - (coords.y - control.min_y) / spanY) * 100)) : 50
+
+  const commitCoords = useCallback(
+    (nx: number, ny: number) => {
+      const clampedX = Math.max(control.min_x, Math.min(control.max_x, Math.round(nx * 100) / 100))
+      const clampedY = Math.max(control.min_y, Math.min(control.max_y, Math.round(ny * 100) / 100))
+      onControlChange(control, `${clampedX},${clampedY}`)
+    },
+    [control, onControlChange],
+  )
+
+  const handlePointer = useCallback(
+    (event: PointerEvent<HTMLDivElement>) => {
+      if (event.type === 'pointermove' && event.buttons === 0) return
+      const rect = event.currentTarget.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) return
+      const ratioX = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width))
+      const ratioY = Math.max(0, Math.min(1, 1 - (event.clientY - rect.top) / rect.height))
+      commitCoords(control.min_x + ratioX * spanX, control.min_y + ratioY * spanY)
+    },
+    [control.min_x, control.min_y, spanX, spanY, commitCoords],
+  )
+
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      const stepX = spanX / 20
+      const stepY = spanY / 20
+      if (event.key === 'ArrowRight') {
+        event.preventDefault()
+        commitCoords(coords.x + stepX, coords.y)
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault()
+        commitCoords(coords.x - stepX, coords.y)
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault()
+        commitCoords(coords.x, coords.y + stepY)
+      } else if (event.key === 'ArrowDown') {
+        event.preventDefault()
+        commitCoords(coords.x, coords.y - stepY)
+      }
+    },
+    [coords.x, coords.y, spanX, spanY, commitCoords],
+  )
+
+  return (
+    <div className={css.controlItem}>
+      <span className={css.controlLabelRow}>
+        <span className={css.controlLabel}>{control.label}</span>
+        <span className={css.controlValue}>{`${coords.x}, ${coords.y}`}</span>
+      </span>
+      <div
+        role="slider"
+        tabIndex={0}
+        aria-label={control.label}
+        aria-valuetext={`${coords.x}, ${coords.y}`}
+        className={css.xyPad}
+        data-sim-control={control.name}
+        onPointerDown={handlePointer}
+        onPointerMove={handlePointer}
+        onKeyDown={handleKeyDown}
+      >
+        <span className={css.xyCrosshair} style={{ left: `${pctX}%`, top: `${pctY}%` }} />
+      </div>
+    </div>
+  )
+}
+
+function SimTextControl({
+  control,
+  value,
+  onControlChange,
+}: {
+  readonly control: Extract<SimControl, { readonly kind: 'text' }>
+  readonly value: string
+  readonly onControlChange: (control: SimControl, value: SimParamValue) => void
+}): ReactNode {
+  const handleChange = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onControlChange(control, event.target.value)
+    },
+    [control, onControlChange],
+  )
+  return (
+    <label className={css.controlItem}>
+      <span className={css.controlLabel}>{control.label}</span>
+      <input
+        type="text"
+        className={css.textInput}
+        value={value}
+        placeholder={control.placeholder}
+        maxLength={control.max_length}
+        data-sim-control={control.name}
+        onChange={handleChange}
+      />
+    </label>
+  )
+}
+
+function SimColorControl({
+  control,
+  value,
+  onControlChange,
+}: {
+  readonly control: Extract<SimControl, { readonly kind: 'color' }>
+  readonly value: string
+  readonly onControlChange: (control: SimControl, value: SimParamValue) => void
+}): ReactNode {
+  const handleChange = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onControlChange(control, event.target.value.toLowerCase())
+    },
+    [control, onControlChange],
+  )
+  return (
+    <label className={css.controlItem}>
+      <span className={css.controlLabel}>{control.label}</span>
+      <div className={css.colorRow}>
+        <input
+          type="color"
+          className={css.colorInput}
+          value={value}
+          data-sim-control={control.name}
+          onChange={handleChange}
+        />
+        <span className={css.controlValue}>{value}</span>
+      </div>
+    </label>
+  )
+}
+
+function SimScenePill({
+  scene,
+  active,
+  onSelect,
+}: {
+  readonly scene: SimStageState
+  readonly active: boolean
+  readonly onSelect: (simId: string) => void
+}): ReactNode {
+  const handleClick = useCallback(() => {
+    onSelect(scene.simId)
+  }, [scene.simId, onSelect])
+  return (
+    <button
+      type="button"
+      className={clsx(css.scenePill, active && css.scenePillActive)}
+      aria-pressed={active}
+      data-scene-id={scene.simId}
+      onClick={handleClick}
+    >
+      {scene.title}
+    </button>
+  )
+}
+
 /**
  * Render the sandboxed Interactive Sim iframe with runtime light/dark theme sync,
  * compact icon toolbar, custom sliders, `Switch` toggles, and a tabular telemetry grid.
@@ -151,21 +487,41 @@ export function SimStage({
   onParamsChange,
   onAskSim,
   onReadoutsChange,
+  scenes,
+  onSelectScene,
+  allowReferenceUpload = false,
   t,
 }: SimStageProps): ReactNode {
   const rootRef = useRef<HTMLElement | null>(null)
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const portRef = useRef<MessagePort | null>(null)
   const outSeqRef = useRef(0)
   const inSeqRef = useRef(-1)
   const errorTimestampsRef = useRef<number[]>([])
   const syncedParamsRef = useRef<Readonly<Record<string, SimParamValue>>>({})
+  const uploadedBlobUrlsRef = useRef<string[]>([])
 
   const [reloadCount, setReloadCount] = useState(0)
   const [status, setStatus] = useState<SimConnectionStatus>('connecting')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [isPaused, setIsPaused] = useState(false)
   const [readouts, setReadouts] = useState<Readonly<Record<string, number | string>>>({})
+  const [uploadedRefs, setUploadedRefs] = useState<readonly SimReferenceImage[]>([])
+
+  const mergedReferenceImages = useMemo<readonly SimReferenceImage[]>(() => {
+    const base = sim?.referenceImages ?? []
+    return uploadedRefs.length === 0 ? base : [...base, ...uploadedRefs]
+  }, [sim?.referenceImages, uploadedRefs])
+  const referenceImagesRef = useRef(mergedReferenceImages)
+  referenceImagesRef.current = mergedReferenceImages
+
+  useEffect(() => () => {
+    for (const blobUrl of uploadedBlobUrlsRef.current) {
+      URL.revokeObjectURL(blobUrl)
+    }
+    uploadedBlobUrlsRef.current = []
+  }, [])
 
   const simRef = useRef<SimStageState | null>(sim)
   simRef.current = sim
@@ -316,6 +672,7 @@ export function SimStage({
       outSeqRef.current += 1
       const initialParams = { ...paramsRef.current }
       syncedParamsRef.current = initialParams
+      const refImages = referenceImagesRef.current
       const initEnvelope: OutgoingSimMessage = {
         protocol: SIM_PROTOCOL,
         simId: activeSimId,
@@ -326,6 +683,7 @@ export function SimStage({
         theme: readHostThemeSnapshot(themeRef.current, rootRef.current),
         locale: document.documentElement.lang || globalThis.navigator.language || 'en-US',
         autoPlay,
+        ...(refImages.length === 0 ? {} : { referenceImages: refImages }),
       }
       iframeWindow.postMessage(initEnvelope, '*', [channel.port2])
     }
@@ -374,6 +732,37 @@ export function SimStage({
     },
     [mountDescriptor, onParamsChange, postOverPort],
   )
+
+  const handleApplyPreset = useCallback(
+    (control: Extract<SimControl, { readonly kind: 'preset' }>, preset: SimPresetOption) => {
+      if (mountDescriptor === null) return
+      const patch: Record<string, SimParamValue> = {
+        ...preset.values,
+        [control.name]: preset.id,
+      }
+      syncedParamsRef.current = { ...syncedParamsRef.current, ...patch }
+      onParamsChange(patch)
+      postOverPort(seq => createSimParamSetMessage(mountDescriptor, seq, patch, 'user-slider'))
+    },
+    [mountDescriptor, onParamsChange, postOverPort],
+  )
+
+  const handleUploadReferenceImage = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (file === undefined || !file.type.startsWith('image/')) return
+    const blobUrl = URL.createObjectURL(file)
+    uploadedBlobUrlsRef.current.push(blobUrl)
+    setUploadedRefs(prev => [
+      ...prev,
+      { id: `upload-${prev.length + 1}`, label: file.name, dataUrl: blobUrl },
+    ])
+    setReloadCount(count => count + 1)
+  }, [])
+
+  const handleOpenUploadPicker = useCallback(() => {
+    fileInputRef.current?.click()
+  }, [])
 
   const sendControlAction = useCallback(
     (action: 'play' | 'pause' | 'reset' | 'step') => {
@@ -460,6 +849,29 @@ export function SimStage({
               </button>
             </Tooltip>
 
+            {allowReferenceUpload && (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  className={css.hiddenFileInput}
+                  onChange={handleUploadReferenceImage}
+                />
+                <Tooltip label={t('sim.uploadReference')} side="bottom" portal>
+                  <button
+                    type="button"
+                    className={css.iconBtn}
+                    aria-label={t('sim.uploadReference')}
+                    data-testid="sim-upload-reference"
+                    onClick={handleOpenUploadPicker}
+                  >
+                    <IconUploadOutlineRegular size={14} />
+                  </button>
+                </Tooltip>
+              </>
+            )}
+
             <button
               type="button"
               className={css.askButton}
@@ -479,6 +891,19 @@ export function SimStage({
         </div>
       ) : (
         <div className={css.body}>
+          {scenes !== undefined && scenes.length > 1 && onSelectScene !== undefined && (
+            <div className={css.sceneStrip} role="group" aria-label={t('sim.sceneGallery')}>
+              {scenes.map(scene => (
+                <SimScenePill
+                  key={scene.simId}
+                  scene={scene}
+                  active={scene.simId === sim.simId}
+                  onSelect={onSelectScene}
+                />
+              ))}
+            </div>
+          )}
+
           <div className={clsx(css.frameWrap, aspectClass(sim.aspectRatio))}>
             <iframe
               key={mountKey}
@@ -536,60 +961,96 @@ export function SimStage({
             <div className={css.controlsGrid} aria-label={t('sim.controlsTitle')}>
               {sim.controls.map((control) => {
                 const currentVal = params[control.name] ?? control.default_value
-                if (control.kind === 'slider') {
-                  const numVal = typeof currentVal === 'number' ? currentVal : control.default_value
-                  const span = control.max - control.min
-                  const rawPct = span > 0 ? ((numVal - control.min) / span) * 100 : 0
-                  const pct = Math.max(0, Math.min(100, rawPct))
-                  const sliderStyle = { '--sim-slider-progress': `${pct}%` } as CSSProperties
-                  return (
-                    <label key={control.name} className={css.controlItem}>
-                      <span className={css.controlLabelRow}>
-                        <span className={css.controlLabel}>{control.label}</span>
-                        <span className={css.controlValue}>
-                          {numVal}
-                          {control.unit ? ` ${control.unit}` : ''}
-                        </span>
-                      </span>
-                      <input
-                        type="range"
-                        className={css.slider}
-                        style={sliderStyle}
-                        min={control.min}
-                        max={control.max}
-                        step={control.step}
+                switch (control.kind) {
+                  case 'slider': {
+                    const numVal = typeof currentVal === 'number' ? currentVal : control.default_value
+                    return (
+                      <SimSliderControl
+                        key={control.name}
+                        control={control}
                         value={numVal}
-                        onChange={(event) => { handleControlChange(control, Number(event.target.value)) }}
+                        onControlChange={handleControlChange}
                       />
-                    </label>
-                  )
+                    )
+                  }
+                  case 'toggle': {
+                    const boolVal = typeof currentVal === 'boolean' ? currentVal : control.default_value
+                    return (
+                      <SimToggleControl
+                        key={control.name}
+                        control={control}
+                        checked={boolVal}
+                        onControlChange={handleControlChange}
+                      />
+                    )
+                  }
+                  case 'select': {
+                    const strVal = typeof currentVal === 'string' ? currentVal : control.default_value
+                    return (
+                      <SimSelectControl
+                        key={control.name}
+                        control={control}
+                        value={strVal}
+                        onControlChange={handleControlChange}
+                      />
+                    )
+                  }
+                  case 'button': {
+                    const countVal = typeof currentVal === 'number' ? currentVal : control.default_value
+                    return (
+                      <SimButtonControl
+                        key={control.name}
+                        control={control}
+                        count={countVal}
+                        onControlChange={handleControlChange}
+                      />
+                    )
+                  }
+                  case 'preset': {
+                    const presetVal = typeof currentVal === 'string' ? currentVal : control.default_value
+                    return (
+                      <SimPresetControl
+                        key={control.name}
+                        control={control}
+                        activeId={presetVal}
+                        onApplyPreset={handleApplyPreset}
+                      />
+                    )
+                  }
+                  case 'xy_pad': {
+                    const xyVal = typeof currentVal === 'string' ? currentVal : control.default_value
+                    return (
+                      <SimXyPadControl
+                        key={control.name}
+                        control={control}
+                        value={xyVal}
+                        onControlChange={handleControlChange}
+                      />
+                    )
+                  }
+                  case 'text': {
+                    const textVal = typeof currentVal === 'string' ? currentVal : control.default_value
+                    return (
+                      <SimTextControl
+                        key={control.name}
+                        control={control}
+                        value={textVal}
+                        onControlChange={handleControlChange}
+                      />
+                    )
+                  }
+                  case 'color': {
+                    const colorVal = typeof currentVal === 'string' ? currentVal : control.default_value
+                    return (
+                      <SimColorControl
+                        key={control.name}
+                        control={control}
+                        value={colorVal}
+                        onControlChange={handleControlChange}
+                      />
+                    )
+                  }
                 }
-                if (control.kind === 'toggle') {
-                  const boolVal = typeof currentVal === 'boolean' ? currentVal : control.default_value
-                  return (
-                    <SimToggleControl
-                      key={control.name}
-                      control={control}
-                      checked={boolVal}
-                      onControlChange={handleControlChange}
-                    />
-                  )
-                }
-                const strVal = typeof currentVal === 'string' ? currentVal : control.default_value
-                return (
-                  <label key={control.name} className={css.controlItem}>
-                    <span className={css.controlLabel}>{control.label}</span>
-                    <select
-                      className={css.selectInput}
-                      value={strVal}
-                      onChange={(event) => { handleControlChange(control, event.target.value) }}
-                    >
-                      {control.options.map(option => (
-                        <option key={option} value={option}>{option}</option>
-                      ))}
-                    </select>
-                  </label>
-                )
               })}
             </div>
           )}

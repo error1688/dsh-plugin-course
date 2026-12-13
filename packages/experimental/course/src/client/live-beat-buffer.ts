@@ -16,6 +16,7 @@ import type {
   CourseState,
   MathStep,
   SimStageState,
+  StageModule,
 } from '../types.ts'
 import type { TtsQueue, TtsQueueBeat } from './audio/tts-queue.ts'
 
@@ -61,11 +62,12 @@ export interface LiveBeatBufferOptions {
   readonly skipHistoricalOnAttach?: boolean | undefined
 }
 
-/** Snapshot cache of historical math steps, code-file revisions, and sim mounts observed on the client. */
+/** Snapshot cache of historical math steps, code-file revisions, sim mounts, and stage modules observed on the client. */
 export interface LiveVisualSnapshotCache {
   readonly mathSteps?: ReadonlyMap<string, MathStep> | undefined
   readonly codeFiles: ReadonlyMap<string, CodeFileState>
   readonly sims: ReadonlyMap<string, SimStageState>
+  readonly stageModules?: ReadonlyMap<string, StageModule> | undefined
 }
 
 /** Result of reconciling a new Host `CourseState` against {@link LiveBeatBufferState}. */
@@ -117,6 +119,11 @@ export function codeSnapshotKey(filePath: string, revision: number): string {
 /** Build a stable cache key for a mounted simulation revision. */
 export function simSnapshotKey(simId: string, mountRevision: number): string {
   return `${simId}@m${mountRevision}`
+}
+
+/** Build a stable cache key for a dynamic stage module revision. */
+export function stageModuleSnapshotKey(moduleId: string, revision: number): string {
+  return `${moduleId}@r${revision}`
 }
 
 function courseKeyOf(projection: CourseState): string | null {
@@ -223,7 +230,7 @@ export function reconcileLiveBeatBuffer(
 
   // Fresh course or diverged frame sequence (stage was already attached live, or skipHistoricalOnAttach=false).
   if (!sameCourse) {
-    if (projection.phase === 'IDLE') {
+    if (projection.phase === 'IDLE' || projection.phase === 'COMPLETED') {
       return {
         state: {
           courseKey: nextCourseKey,
@@ -297,8 +304,8 @@ export function reconcileLiveBeatBuffer(
     }
   }
 
-  // Course completed to IDLE while already caught up at the tail.
-  if (projection.phase === 'IDLE' && !hasNewBeats && prev.atTailIdle) {
+  // Course completed to IDLE/COMPLETED while already caught up at the tail.
+  if ((projection.phase === 'IDLE' || projection.phase === 'COMPLETED') && !hasNewBeats && prev.atTailIdle) {
     return {
       state: { ...prev, attached: true, committedBeatSeq: nextCommittedBeatSeq, frames: nextFrames },
       action: { kind: 'none' },
@@ -404,6 +411,42 @@ export function jumpLiveBeatBufferToLatest(state: LiveBeatBufferState): LiveBeat
 }
 
 /**
+ * Pure transition scrubbing the Live beat buffer to an explicit committed frame index.
+ * When playback is active (or `options.play` is `true`), resumes playback from that beat;
+ * when paused or already settled at tail idle, keeps the stage paused in review mode at
+ * `index` so learners can inspect earlier boards without unexpected audio or auto-snap.
+ * @param state - current immutable buffer state.
+ * @param index - zero-based target frame index (clamped to `[0, frames.length - 1]`).
+ * @param options - optional playback override (`play: true` starts speaking immediately).
+ * @returns updated immutable buffer state.
+ */
+export function seekLiveBeatBufferTo(
+  state: LiveBeatBufferState,
+  index: number,
+  options?: { readonly play?: boolean | undefined },
+): LiveBeatBufferState {
+  if (state.frames.length === 0) return state
+  const clamped = Math.max(0, Math.min(state.frames.length - 1, Math.trunc(index)))
+  const shouldPlay = options?.play ?? (!state.paused && !state.atTailIdle)
+  if (shouldPlay) {
+    return {
+      ...state,
+      displayIndex: clamped,
+      paused: false,
+      pauseReason: null,
+      atTailIdle: false,
+    }
+  }
+  return {
+    ...state,
+    displayIndex: clamped,
+    paused: true,
+    pauseReason: 'manual',
+    atTailIdle: false,
+  }
+}
+
+/**
  * Slice a Host `CourseState` projection back to a buffered {@link CourseBeatFrame}
  * when visual playback is still behind the latest beat (`displayIndex < frames.length - 1`).
  * - When `frame === null` (legacy projection without `beatFrames`) or `isLatest === true`,
@@ -481,6 +524,36 @@ export function sliceProjectionToBeatFrame(
   const slicedPhase =
     projection.phase === 'CHECKPOINT' && !checkpointVisible ? 'TEACHING' : projection.phase
 
+  // 6. Dynamic universal stage modules: restore layout, visible ids, revisions, and highlighted blocks.
+  let slicedStage = projection.stage
+  if (frame.moduleRevisions !== undefined && projection.stage !== undefined) {
+    const restoredModules: Record<string, StageModule> = {}
+    const restoredOrder: string[] = []
+    for (const [modId, revision] of Object.entries(frame.moduleRevisions)) {
+      const cachedMod = cache?.stageModules?.get(stageModuleSnapshotKey(modId, revision))
+      const baseMod = cachedMod ?? projection.stage.modules[modId]
+      if (baseMod === undefined) continue
+      let nextMod: StageModule = baseMod
+      if (baseMod.kind === 'canvas' && frame.highlightedBlocks !== undefined && modId in frame.highlightedBlocks) {
+        nextMod = {
+          ...baseMod,
+          highlightedBlockId: frame.highlightedBlocks[modId] ?? null,
+        }
+      }
+      restoredModules[modId] = nextMod
+      restoredOrder.push(modId)
+    }
+    const activeIds = (frame.activeModuleIds ?? restoredOrder).filter(id => restoredModules[id] !== undefined)
+    slicedStage = {
+      layout: frame.stageLayout ?? projection.stage.layout,
+      activeModuleIds: activeIds.length > 0 ? activeIds : restoredOrder.slice(0, 1),
+      moduleOrder: restoredOrder,
+      modules: restoredModules,
+    }
+  } else if (projection.stage !== undefined && frame.moduleRevisions === undefined) {
+    slicedStage = undefined
+  }
+
   return {
     ...projection,
     phase: slicedPhase,
@@ -494,6 +567,7 @@ export function sliceProjectionToBeatFrame(
       files: slicedFiles,
     },
     sim: slicedSim,
+    ...(slicedStage === undefined ? {} : { stage: slicedStage }),
     beats: slicedBeats,
     activeCheckpoint: slicedCheckpoint,
   }
@@ -509,6 +583,7 @@ export class LiveBeatBufferController {
   private readonly mathCache = new Map<string, MathStep>()
   private readonly codeCache = new Map<string, CodeFileState>()
   private readonly simCache = new Map<string, SimStageState>()
+  private readonly stageModuleCache = new Map<string, StageModule>()
   private readonly listeners = new Set<() => void>()
 
   private state: LiveBeatBufferState = createLiveBeatBufferState()
@@ -552,6 +627,7 @@ export class LiveBeatBufferController {
           mathSteps: this.mathCache,
           codeFiles: this.codeCache,
           sims: this.simCache,
+          stageModules: this.stageModuleCache,
         })
       this.snapshotCache = {
         state: this.state,
@@ -585,6 +661,7 @@ export class LiveBeatBufferController {
       this.mathCache.clear()
       this.codeCache.clear()
       this.simCache.clear()
+      this.stageModuleCache.clear()
     }
     if (nextRaw !== null) {
       for (const step of nextRaw.math.steps) {
@@ -595,6 +672,11 @@ export class LiveBeatBufferController {
       }
       if (nextRaw.sim !== null) {
         this.simCache.set(simSnapshotKey(nextRaw.sim.simId, nextRaw.sim.mountRevision), nextRaw.sim)
+      }
+      if (nextRaw.stage !== undefined) {
+        for (const mod of Object.values(nextRaw.stage.modules)) {
+          this.stageModuleCache.set(stageModuleSnapshotKey(mod.moduleId, mod.revision), mod)
+        }
       }
     }
     this.state = nextState
@@ -711,6 +793,44 @@ export class LiveBeatBufferController {
       this.ttsQueue.jumpTo(next.displayIndex)
     }
     this.emit()
+  }
+
+  /**
+   * Scrub directly to any delivered beat frame (`0 .. frames.length - 1`) for live review.
+   * Ignored while paused for Q&A so the active Q&A anchor stays stable.
+   * @param index - zero-based beat frame index.
+   * @param options - optional `{ play: true }` to start audio from the target beat immediately.
+   */
+  seekToBeat(index: number, options?: { readonly play?: boolean | undefined }): void {
+    if (
+      this.disposed
+      || this.state.frames.length === 0
+      || this.state.pauseReason === 'qa'
+      || this.state.pauseReason === 'qa-pending'
+    ) {
+      return
+    }
+    const next = seekLiveBeatBufferTo(this.state, index, options)
+    this.state = next
+    if (next.paused) {
+      this.ttsQueue.pause({ abortPrefetch: true })
+    } else {
+      this.ttsQueue.syncBeats(beatFramesToTtsBeats(next.frames))
+      this.ttsQueue.jumpTo(next.displayIndex)
+    }
+    this.emit()
+  }
+
+  /** Step one beat backward in the delivered live beat history. */
+  stepPrevious(): void {
+    if (this.state.displayIndex <= 0) return
+    this.seekToBeat(this.state.displayIndex - 1)
+  }
+
+  /** Step one beat forward in the delivered live beat history. */
+  stepNext(): void {
+    if (this.state.displayIndex < 0 || this.state.displayIndex >= this.state.frames.length - 1) return
+    this.seekToBeat(this.state.displayIndex + 1)
   }
 
   /**

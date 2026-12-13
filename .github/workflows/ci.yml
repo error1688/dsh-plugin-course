@@ -60,8 +60,8 @@ jobs:
         run: |
           cp -r plugin/packages/experimental/course plugin/packages/experimental/course-bundle dsh/packages/experimental/
           mkdir -p dsh/apps/web/tests/fixtures
-          cp plugin/apps/web/tests/course.e2e.ts dsh/apps/web/tests/
-          cp -r plugin/apps/web/tests/fixtures/course dsh/apps/web/tests/fixtures/
+          cp plugin/apps/web/tests/course*.e2e.ts dsh/apps/web/tests/
+          cp -r plugin/apps/web/tests/fixtures/course plugin/apps/web/tests/fixtures/course-phaseB plugin/apps/web/tests/fixtures/course-phaseCDE dsh/apps/web/tests/fixtures/
           PATCH_FILE="$GITHUB_WORKSPACE/plugin/repo-patches/deepseek-harness-${DSH_REF}.patch"
           git -C dsh apply --check "$PATCH_FILE"
           git -C dsh apply "$PATCH_FILE"
@@ -100,6 +100,10 @@ jobs:
           packages/experimental/course-bundle
           apps/web/tests/course.e2e.ts
           apps/web/tests/fixtures/course
+          apps/web/tests/course-phaseB.e2e.ts
+          apps/web/tests/fixtures/course-phaseB
+          apps/web/tests/course-phaseCDE.e2e.ts
+          apps/web/tests/fixtures/course-phaseCDE
 
       - name: Run course unit and integration tests
         working-directory: dsh

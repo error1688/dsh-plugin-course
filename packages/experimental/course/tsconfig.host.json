@@ -19,6 +19,9 @@
       "path": "../../../vendor/schemastery"
     },
     {
+      "path": "../../attachment/attachment"
+    },
+    {
       "path": "../../core/agent"
     },
     {
@@ -37,13 +40,40 @@
       "path": "../../core/tools"
     },
     {
+      "path": "../../interaction/commands"
+    },
+    {
+      "path": "../../interaction/user-questions"
+    },
+    {
       "path": "../../llm/llm"
+    },
+    {
+      "path": "../../sandbox/sandbox-policy"
+    },
+    {
+      "path": "../../schedule/schedule"
     },
     {
       "path": "../../session/session-projection"
     },
     {
+      "path": "../../session/working-directory"
+    },
+    {
+      "path": "../../shell/shell"
+    },
+    {
       "path": "../../skill/skill"
+    },
+    {
+      "path": "../../storage/storage-domain"
+    },
+    {
+      "path": "../liveshare/tsconfig.host.json"
+    },
+    {
+      "path": "../speech-to-text"
     },
     {
       "path": "../text-to-speech"
@@ -53,6 +83,9 @@
     },
     {
       "path": "../../util/brand"
+    },
+    {
+      "path": "../../util/values"
     }
   ]
 }

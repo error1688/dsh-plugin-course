@@ -12,13 +12,23 @@ import { en, type NS } from '../src/client/locales.ts'
 import { SIM_PROTOCOL, SIM_HANDSHAKE_TIMEOUT_MS } from '../src/sim-protocol.ts'
 import { createInitialCourseState, transitionCourseState } from '../src/state-machine.ts'
 import { CodeStage } from '../src/client/stage/CodeStage.tsx'
+import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { CourseQaConversation, CourseStageTabTitle } from '../src/client/stage/CourseSlotViews.tsx'
 import { CourseStageTab, CourseStageView } from '../src/client/stage/CourseStage.tsx'
+import {
+  COURSE_CLIENT_TOOL_NAMES,
+  CourseInputDock,
+  CourseSelectionAction,
+  CourseToolCard,
+} from '../src/client/stage/CourseWorkspaceViews.tsx'
 import { MathBoard } from '../src/client/stage/MathBoard.tsx'
 import { QaOverlay } from '../src/client/stage/QaOverlay.tsx'
 import { SimStage } from '../src/client/stage/SimStage.tsx'
 import type { CourseStageRemoteActions } from '../src/client/qa-live-session.ts'
 import type { CodeFileState, CourseState, CourseTtsStatus, MathStep, SimStageState } from '../src/types.ts'
+import { installJsdomResizeObserverFallback } from './dom-test-helpers.ts'
+
+installJsdomResizeObserverFallback()
 
 afterEach(() => {
   cleanup()
@@ -570,8 +580,10 @@ describe('Client stage React component coverage', () => {
     fireEvent.click(mockView.getByRole('button', { name: en['stage.captionExpand'] }))
     fireEvent.click(mockView.getByRole('button', { name: en['stage.captionCollapse'] }))
 
-    // Open mock QA via dock Raise hand button, then close; also test Exit demo in More menu
+    // Open mock QA via dock Raise hand button -> intent popover -> analogy chip -> QaOverlay
     fireEvent.click(mockView.getByRole('button', { name: en['stage.raiseHand'] }))
+    expect(mockView.getByTestId('course-raise-hand-popover')).toBeTruthy()
+    fireEvent.click(mockView.getByTestId('course-qa-intent-analogy'))
     expect(mockView.getByTestId('course-qa-overlay')).toBeTruthy()
     fireEvent.click(mockView.getByRole('button', { name: en['qa.backToClass'] }))
     fireEvent.click(mockView.getByTestId('course-more-menu-button'))
@@ -905,10 +917,17 @@ describe('Client stage React component coverage', () => {
     fireEvent.click(tabView.getByTestId('course-replay-beat'))
     fireEvent.click(tabView.getByRole('tab', { name: en['stage.layoutTabs'] }))
     fireEvent.click(tabView.getByRole('tab', { name: new RegExp(en['stage.paneCode']) }))
-    // Exercise dock Raise hand while Code pane is active
+    // Exercise dock Raise hand while Code pane is active (via raise-hand custom input)
+    fireEvent.click(tabView.getByRole('button', { name: en['stage.raiseHand'] }))
+    expect(tabView.getByTestId('course-raise-hand-popover')).toBeTruthy()
+    fireEvent.change(tabView.getByTestId('course-raise-hand-input'), { target: { value: 'Explain this line?' } })
     await act(async () => {
-      fireEvent.click(tabView.getByRole('button', { name: en['stage.raiseHand'] }))
+      fireEvent.click(tabView.getByTestId('course-raise-hand-submit'))
     })
+    expect(raiseHandMock).toHaveBeenCalledWith(
+      expect.objectContaining({ question: 'Explain this line?' }),
+      expect.any(AbortSignal),
+    )
     expect(tabView.getByTestId('course-remote-error').textContent).toContain('fork err')
     const dismissBtns = tabView.getAllByRole('button', { name: en['stage.qaDismiss'] })
     for (const btn of dismissBtns) fireEvent.click(btn)
@@ -918,9 +937,10 @@ describe('Client stage React component coverage', () => {
     const simRange = tabView.container.querySelector('input[type="range"]')
     if (simRange !== null) fireEvent.change(simRange, { target: { value: '7' } })
 
-    // Raise hand on Math step (throws -> remote error shown)
+    // Raise hand on Math step (intent chip -> throws -> remote error shown)
+    fireEvent.click(tabView.getByText(en['math.askStep']))
     await act(async () => {
-      fireEvent.click(tabView.getByText(en['math.askStep']))
+      fireEvent.click(tabView.getByTestId('course-qa-intent-explain'))
     })
     expect(tabView.getByTestId('course-remote-error').textContent).toContain('raise threw')
 
@@ -959,15 +979,18 @@ describe('Client stage React component coverage', () => {
     })
     expect(tabView.getByTestId('course-remote-error').textContent).toContain('skip threw')
 
-    // PLANNING card with cancel + IDLE completed banner + Start new lesson -> Idle Hero + CourseStageTab without optional props
+    // PLANNING card with cancel + COMPLETED review banner + Start new lesson -> Idle Hero + optional props
     currentProj = sPlan
     tabView.rerender(createElement(CourseStageTab, makeTabProps() as never))
     expect(tabView.getByTestId('course-planning-card').textContent).toContain('Tab Topic')
     fireEvent.click(tabView.getByTestId('course-abort-button'))
     currentProj = sDone
     tabView.rerender(createElement(CourseStageTab, makeTabProps() as never))
-    expect(tabView.container.textContent).toContain('Finished well.')
-    fireEvent.click(tabView.getByRole('button', { name: en['stage.newCourse'] }))
+    expect(tabView.getByTestId('course-completed-banner').textContent).toContain('Finished well.')
+    expect(tabView.getByTestId('course-stage-root').getAttribute('data-course-phase')).toBe('COMPLETED')
+    // Board content stays visible in COMPLETED review mode
+    expect(tabView.container.textContent).toContain('a.py')
+    fireEvent.click(tabView.getByTestId('course-new-lesson-button'))
     expect(tabView.getByTestId('course-stage-root').getAttribute('data-stage-source')).toBe('idle')
 
     tabView.rerender(createElement(CourseStageTab, {
@@ -1002,10 +1025,18 @@ describe('Client stage React component coverage', () => {
       t,
     }))
 
-    // Pause toggle visible before raise-hand
+    // Pause toggle visible before raise-hand; opening popover and cancelling via Escape resumes
     expect(view.getByTestId('course-live-pause-toggle')).toBeTruthy()
+    fireEvent.click(view.getByText(en['math.askStep']))
+    const popover = view.getByTestId('course-raise-hand-popover')
+    fireEvent.keyDown(popover, { key: 'Escape' })
+    expect(view.queryByTestId('course-raise-hand-popover')).toBeNull()
+    expect(view.getByTestId('course-live-pause-toggle')).toBeTruthy()
+
+    // Submitting raise-hand popover when onRaiseHand returns false recovers cleanly
+    fireEvent.click(view.getByText(en['math.askStep']))
     await act(async () => {
-      fireEvent.click(view.getByText(en['math.askStep']))
+      fireEvent.click(view.getByTestId('course-qa-intent-practice'))
       await Promise.resolve()
     })
     // Failed raiseHand clears qa-pending -> pause toggle stays available!
@@ -1118,5 +1149,432 @@ describe('Client stage React component coverage', () => {
         && (msg as { params?: { k?: number } }).params?.k === 12)).toBe(true)
     })
     simView.unmount()
+  })
+
+  it('renders live planning checklist progress, Markdown/KaTeX checkpoints, Completed review fallback, and Mock transcript drawer', () => {
+    // 1. Planning card highlights first pending step as ongoing, then flips to done as planningArtifacts arrive
+    let planState = transitionCourseState(createInitialCourseState(), {
+      type: 'START_PLANNING',
+      topic: 'Harmonic Oscillators',
+      outlineGoal: 'Understand period independence',
+      targetLevel: 'undergraduate',
+      plannedBeatsCount: 4,
+    }).state
+    const planView = render(createElement(CourseStageView, {
+      projection: planState,
+      voiceEnabled: false,
+      t,
+    }))
+    const mathItemBefore = planView.container.querySelector('[data-planning-step="math"]')
+    const codeItemBefore = planView.container.querySelector('[data-planning-step="code"]')
+    expect(mathItemBefore?.getAttribute('data-step-state')).toBe('ongoing')
+    expect(codeItemBefore?.getAttribute('data-step-state')).toBe('idle')
+    expect(planView.container.textContent).toContain('~4 beats')
+
+    planState = transitionCourseState(planState, {
+      type: 'REPORT_PLANNING_PROGRESS',
+      artifact: { kind: 'math', label: 'Period derivation', summary: 'verified symbolically' },
+    }).state
+    planView.rerender(createElement(CourseStageView, {
+      projection: planState,
+      voiceEnabled: false,
+      t,
+    }))
+    expect(planView.container.querySelector('[data-planning-step="math"]')?.getAttribute('data-step-state')).toBe('done')
+    expect(planView.container.querySelector('[data-planning-step="code"]')?.getAttribute('data-step-state')).toBe('ongoing')
+    expect(planView.container.textContent).toContain('Period derivation · verified symbolically')
+    planView.unmount()
+
+    // 2. Checkpoint renders Markdown bold/code and KaTeX in both question and single_choice options
+    let cpState = transitionCourseState(planState, {
+      type: 'COMMIT_OUTLINE',
+      courseId: 'c-md',
+      title: 'Markdown Checkpoint',
+      beatsCount: 2,
+    }).state
+    cpState = transitionCourseState(cpState, {
+      type: 'SPEAK_BEAT',
+      beatId: 'b1',
+      spokenScript: 'Let us check the period formula.',
+    }).state
+    cpState = transitionCourseState(cpState, {
+      type: 'ENTER_CHECKPOINT',
+      checkpointId: 'cp-md',
+      beatId: 'b1',
+      kind: 'single_choice',
+      question: 'What happens to **period** $T = 2\\pi\\sqrt{L/g}$ when `L` quadruples?',
+      options: [
+        { id: 'A', label: 'Doubles to $2T$' },
+        { id: 'B', label: 'Stays **unchanged**' },
+      ],
+      allowSkip: true,
+    }).state
+
+    const cpView = render(createElement(CourseStageView, {
+      projection: cpState,
+      voiceEnabled: false,
+      onSubmitCheckpoint: vi.fn(),
+      t,
+    }))
+    const questionEl = cpView.getByTestId('course-checkpoint-question')
+    expect(questionEl.querySelector('strong')?.textContent).toBe('period')
+    expect(questionEl.querySelector('code')?.textContent).toBe('L')
+    expect(questionEl.querySelector('.katex')).not.toBeNull()
+    expect(questionEl.textContent).not.toContain('**')
+    const radios = cpView.getAllByRole('radio')
+    expect(radios[0]?.querySelector('.katex')).not.toBeNull()
+    expect(radios[1]?.querySelector('strong')?.textContent).toBe('unchanged')
+    cpView.unmount()
+
+    // 3. Completed course without summary shows review hint and stays interactive, plus legacy projection transcript fallback
+    const completedNoSummary = transitionCourseState(
+      transitionCourseState(cpState, { type: 'SKIP_CHECKPOINT', checkpointId: 'cp-md' }).state,
+      { type: 'COMPLETE_COURSE' },
+    ).state
+    const legacyNoFrames: CourseState = { ...completedNoSummary, beatFrames: [] }
+    const compView = render(createElement(CourseStageView, {
+      projection: legacyNoFrames,
+      voiceEnabled: false,
+      onStartCourse: vi.fn(),
+      t,
+    }))
+    expect(compView.getByTestId('course-completed-banner').textContent).toContain(en['stage.completedReviewHint'])
+    fireEvent.click(compView.getByTestId('course-transcript-toggle'))
+    expect(compView.getByTestId('course-transcript-drawer').textContent).toContain('Let us check the period formula.')
+    fireEvent.click(compView.getByTestId('course-transcript-close'))
+    expect(compView.queryByTestId('course-transcript-drawer')).toBeNull()
+    compView.unmount()
+
+    // 4. Mock demo transcript drawer selects a beat cleanly
+    const mockView = render(createElement(CourseStageView, {
+      projection: null,
+      initialSourcePreference: 'mock',
+      voiceEnabled: false,
+      t,
+    }))
+    fireEvent.click(mockView.getByTestId('course-transcript-toggle'))
+    const mockItems = mockView.getByTestId('course-transcript-drawer').querySelectorAll('button[data-beat-index]')
+    expect(mockItems.length).toBeGreaterThan(1)
+    fireEvent.click(mockItems[1]!)
+    expect(mockItems[1]?.getAttribute('data-active')).toBe('true')
+    mockView.unmount()
+  })
+
+  it('covers Phase A-2 idle preferences, stage keyboard shortcuts, fullscreen/float navigation, and workspace slot views', async () => {
+    // 1. Idle Hero preferences pills forward targetLevel & outlineGoal and toggle cleanly
+    const onStartWithPrefs = vi.fn()
+    const idlePrefView = render(createElement(CourseStageView, {
+      projection: null,
+      voiceEnabled: false,
+      onStartCourse: onStartWithPrefs,
+      t,
+    }))
+    fireEvent.click(idlePrefView.getByTestId('course-pref-level-beginner'))
+    fireEvent.click(idlePrefView.getByTestId('course-pref-style-socratic'))
+    fireEvent.click(idlePrefView.getByTestId('course-pref-pace-quick'))
+    // Toggle level off and back on to exercise deselect branch
+    fireEvent.click(idlePrefView.getByTestId('course-pref-level-beginner'))
+    fireEvent.click(idlePrefView.getByTestId('course-pref-level-intermediate'))
+    const topicInput = idlePrefView.getByPlaceholderText(en['stage.quickStartPlaceholder']) as HTMLInputElement
+    fireEvent.change(topicInput, { target: { value: 'Piano chords' } })
+    await act(async () => {
+      fireEvent.click(idlePrefView.getByText(en['stage.quickStartButton']))
+      await Promise.resolve()
+    })
+    expect(onStartWithPrefs).toHaveBeenCalledWith('Piano chords', {
+      targetLevel: en['stage.prefLevelIntermediate'],
+      outlineGoal: `Style: ${en['stage.prefStyleSocratic']} · Pace: ${en['stage.prefPaceQuick']}`,
+      startMode: 'instant',
+      pedagogyMode: 'socratic',
+    })
+    idlePrefView.unmount()
+
+    // 2. Stage-local keyboard shortcuts (Mock + Live) + Fullscreen/Float header controls + empty submit fallback
+    const onToggleFullscreen = vi.fn()
+    const onToggleFloat = vi.fn()
+    const onVoiceChange = vi.fn()
+    const kbView = render(createElement(CourseStageView, {
+      projection: null,
+      initialSourcePreference: 'mock',
+      initialVoiceEnabled: false,
+      onVoiceEnabledChange: onVoiceChange,
+      isFullscreen: false,
+      onToggleFullscreen,
+      isFloating: false,
+      onToggleFloat,
+      t,
+    }))
+    const stageRoot = kbView.getByTestId('course-stage-root')
+    // Fullscreen & float buttons
+    fireEvent.click(kbView.getByTestId('course-float-toggle'))
+    expect(onToggleFloat).toHaveBeenCalledTimes(1)
+    fireEvent.click(kbView.getByTestId('course-fullscreen-toggle'))
+    expect(onToggleFullscreen).toHaveBeenCalledTimes(1)
+
+    // Keyboard shortcuts: Space, ArrowRight, ArrowLeft, t, m, f, h
+    fireEvent.keyDown(stageRoot, { key: ' ', code: 'Space' })
+    fireEvent.keyDown(stageRoot, { key: 'ArrowRight' })
+    fireEvent.keyDown(stageRoot, { key: 'ArrowLeft' })
+    fireEvent.keyDown(stageRoot, { key: 't' })
+    expect(kbView.getByTestId('course-transcript-drawer')).toBeTruthy()
+    // Modifier key ignored
+    fireEvent.keyDown(stageRoot, { key: 't', ctrlKey: true })
+    expect(kbView.getByTestId('course-transcript-drawer')).toBeTruthy()
+    // Editable input inside transcript drawer ignores stage shortcuts
+    fireEvent.keyDown(kbView.getByTestId('course-transcript-search'), { key: 'f' })
+    expect(onToggleFullscreen).toHaveBeenCalledTimes(1)
+    fireEvent.keyDown(stageRoot, { key: 't' })
+    expect(kbView.queryByTestId('course-transcript-drawer')).toBeNull()
+    fireEvent.keyDown(stageRoot, { key: 'm' })
+    expect(onVoiceChange).toHaveBeenCalledWith(true)
+    fireEvent.keyDown(stageRoot, { key: 'f' })
+    expect(onToggleFullscreen).toHaveBeenCalledTimes(2)
+    fireEvent.keyDown(stageRoot, { key: 'h' })
+    expect(kbView.getByTestId('course-raise-hand-popover')).toBeTruthy()
+    // Empty submit uses default simpler-explanation prompt
+    fireEvent.click(kbView.getByTestId('course-raise-hand-submit'))
+    expect(kbView.getByTestId('course-qa-overlay')).toBeTruthy()
+    kbView.unmount()
+
+    // 3. CourseStageTab useTabInfo() navigation: beatId+pane jump, pendingSelectionExcerpt (live & idle), visibility reporting
+    let liveTwoBeats = createInitialCourseState()
+    liveTwoBeats = transitionCourseState(liveTwoBeats, { type: 'START_PLANNING', topic: 'Music Harmony' }).state
+    liveTwoBeats = transitionCourseState(liveTwoBeats, { type: 'COMMIT_OUTLINE', courseId: 'c-nav', title: 'Music Harmony', beatsCount: 2 }).state
+    liveTwoBeats = transitionCourseState(liveTwoBeats, {
+      type: 'STAGE_MUTATION',
+      tool: 'math_append_step',
+      payload: { beatId: 'b1', stepId: 's1', latex: 'C - E - G', label: 'Major triad' },
+    }).state
+    liveTwoBeats = transitionCourseState(liveTwoBeats, { type: 'SPEAK_BEAT', beatId: 'b1', spokenScript: 'Beat one script.' }).state
+    liveTwoBeats = transitionCourseState(liveTwoBeats, {
+      type: 'STAGE_MUTATION',
+      tool: 'code_apply_patch',
+      payload: { beatId: 'b2', filePath: 'chord.py', language: 'python', mode: 'replace', fullContent: 'notes = ["C", "E", "G"]' },
+    }).state
+    liveTwoBeats = transitionCourseState(liveTwoBeats, { type: 'SPEAK_BEAT', beatId: 'b2', spokenScript: 'Beat two script.' }).state
+
+    const onVisibility = vi.fn()
+    const onTabToggleFloat = vi.fn()
+    const onTabToggleFs = vi.fn()
+    let tabVisible = true
+    let navRev = 1
+    let navParams: unknown = { beatId: 'b1', pane: 'math' }
+    let projForTab: CourseState | null = liveTwoBeats
+    const makeNavTabProps = () => ({
+      useProjection: () => projForTab,
+      useTabInfo: () => ({
+        sidebar: { expanded: true, fullscreen: true },
+        panel: { id: 'pane-1', isFloating: true },
+        tab: {
+          id: 'tab-1',
+          visible: tabVisible,
+          navigation: { address: 'dsh-resource://course-stage', params: navParams, revision: navRev },
+        },
+      }),
+      SessionProvider: ({ children }: { children?: unknown }) => createElement('div', null, children as never),
+      renderSlot: () => null,
+      courseActions: {
+        startCourse: vi.fn(async () => ({ ok: true as const, value: { previousPhase: 'IDLE', nextPhase: 'PLANNING', eventType: 'START_PLANNING' } })),
+        abortCourse: vi.fn(async () => ({ ok: true as const, value: { previousPhase: 'TEACHING', nextPhase: 'IDLE', eventType: 'ABORT_COURSE' } })),
+        raiseHand: vi.fn(async () => ({ ok: true as const, value: { qaSessionId: SessionId('qa-nav'), phase: 'PAUSED_QA', serializedContext: 'ctx' } })),
+        resumeFromQa: vi.fn(async () => ({ ok: true as const, value: { previousPhase: 'PAUSED_QA', nextPhase: 'TEACHING', eventType: 'RESUME_FROM_QA' } })),
+        submitCheckpoint: vi.fn(async () => ({ ok: true as const, value: { previousPhase: 'CHECKPOINT', nextPhase: 'TEACHING', eventType: 'SUBMIT_CHECKPOINT' } })),
+        skipCheckpoint: vi.fn(async () => ({ ok: true as const, value: { previousPhase: 'CHECKPOINT', nextPhase: 'TEACHING', eventType: 'SKIP_CHECKPOINT' } })),
+      },
+      toggleFullscreen: onTabToggleFs,
+      toggleFloat: onTabToggleFloat,
+      onStageVisibilityChange: onVisibility,
+      t,
+    })
+
+    const navTabView = render(createElement(CourseStageTab, makeNavTabProps() as never))
+    expect(onVisibility).toHaveBeenCalledWith(true)
+    fireEvent.click(navTabView.getByTestId('course-float-toggle'))
+    expect(onTabToggleFloat).toHaveBeenCalledWith('tab-1', 'pane-1', true)
+    // Live keyboard shortcuts: ArrowRight / ArrowLeft / Space
+    const liveRoot = navTabView.getByTestId('course-stage-root')
+    fireEvent.keyDown(liveRoot, { key: 'ArrowRight' })
+    fireEvent.keyDown(liveRoot, { key: 'ArrowLeft' })
+    fireEvent.keyDown(liveRoot, { key: ' ', code: 'Space' })
+
+    // Highlighted chat excerpt during Live lesson opens raise-hand popover
+    navRev = 2
+    navParams = { pendingSelectionExcerpt: 'Why is the third major?' }
+    navTabView.rerender(createElement(CourseStageTab, makeNavTabProps() as never))
+    expect(navTabView.getByTestId('course-raise-hand-popover').textContent).toContain('Why is the third major?')
+    fireEvent.click(navTabView.getByTestId('course-raise-hand-cancel'))
+
+    // Highlighted chat excerpt during Idle pre-fills Idle Hero topic composer
+    projForTab = null
+    navRev = 3
+    navParams = { pendingSelectionExcerpt: 'Counterpoint basics' }
+    navTabView.rerender(createElement(CourseStageTab, makeNavTabProps() as never))
+    const prefilled = navTabView.getByPlaceholderText(en['stage.quickStartPlaceholder']) as HTMLInputElement
+    expect(prefilled.value).toBe('Counterpoint basics')
+
+    // Invalid navigation params ignored safely
+    navRev = 4
+    navParams = { pane: 'invalid-pane' }
+    navTabView.rerender(createElement(CourseStageTab, makeNavTabProps() as never))
+    tabVisible = false
+    navTabView.rerender(createElement(CourseStageTab, makeNavTabProps() as never))
+    expect(onVisibility).toHaveBeenLastCalledWith(false)
+    navTabView.unmount()
+
+    // 4. CourseToolCard across all 8 course tools + error + inspect + unknown fallback
+    const openStageSpy = vi.fn()
+    const inspectSpy = vi.fn()
+    const toolSamples: readonly [string, Record<string, unknown>, { beatId?: string; pane?: string }][] = [
+      ['speak_beat', { beat_id: 'b1', spoken_script: 'Welcome to class.', sync_target: { pane: 'math' } }, { beatId: 'b1', pane: 'math' }],
+      ['math_append_step', { beat_id: 'b1', step_id: 's1', label: 'Triad', latex: 'C-E-G' }, { beatId: 'b1', pane: 'math' }],
+      ['code_apply_patch', { beat_id: 'b2', file_path: 'chord.py' }, { beatId: 'b2', pane: 'code' }],
+      ['stage_mount_sim', { beat_id: 'b2', sim_id: 'sim-1', title: 'Piano Keys' }, { beatId: 'b2', pane: 'sim' }],
+      ['checkpoint_prompt', { beat_id: 'b2', question: 'Which note is the fifth?', anchor: { pane: 'sim' } }, { beatId: 'b2', pane: 'sim' }],
+      ['course_start_planning', { topic: 'Harmony' }, {}],
+      ['course_commit_outline', { title: 'Harmony 101' }, {}],
+      ['course_complete', { summary: 'Wrapped up triads.' }, {}],
+      ['learner_memory', { action: 'upsert_concept', label: 'Triads' }, {}],
+      ['unknown_course_tool', {}, {}],
+    ]
+    expect(COURSE_CLIENT_TOOL_NAMES).toHaveLength(12)
+    for (const [toolName, rawArgs, expectedParams] of toolSamples) {
+      openStageSpy.mockClear()
+      let expanded = true
+      const cardView = render(createElement(CourseToolCard, {
+        toolName,
+        callId: `call-${toolName}`,
+        phase: 'result',
+        block: {
+          kind: 'tool-result',
+          seq: 1,
+          time: 100,
+          callId: `call-${toolName}`,
+          name: toolName,
+          args: PartialArguments.fromObject(rawArgs),
+          call: null,
+          callTime: null,
+          content: [{ type: 'text', text: toolName === 'course_complete' ? 'Failure detail' : 'Committed ok' }],
+          isError: toolName === 'course_complete',
+        },
+        useDisclosure: () => ({ expanded, setExpanded: (v: boolean) => { expanded = v }, toggle: () => { expanded = !expanded } }),
+        openFile: vi.fn(),
+        loadImage: vi.fn(),
+        inspect: toolName === 'speak_beat' ? inspectSpy : undefined,
+        openStage: openStageSpy,
+        t,
+      } as never))
+      fireEvent.click(cardView.getByTestId('course-toolview-open-stage'))
+      expect(openStageSpy).toHaveBeenCalledWith(expectedParams)
+      if (toolName === 'speak_beat') {
+        fireEvent.click(cardView.getByText(en['toolview.inspectCall']))
+        expect(inspectSpy).toHaveBeenCalledOnce()
+      }
+      cardView.unmount()
+    }
+    // Pending phase (`preparing`) renders cleanly without result body
+    const pendingCard = render(createElement(CourseToolCard, {
+      toolName: 'speak_beat',
+      callId: 'call-pending',
+      phase: 'preparing',
+      block: { phase: 'preparing', callId: 'call-pending', name: 'speak_beat', turn: 1, step: 1, time: 100, subCalls: [], args: PartialArguments.EMPTY },
+      useDisclosure: () => ({ expanded: false, setExpanded: vi.fn(), toggle: vi.fn() }),
+      openFile: vi.fn(),
+      loadImage: vi.fn(),
+      openStage: openStageSpy,
+      t,
+    } as never))
+    expect(pendingCard.container.textContent).toContain(en['toolview.speakBeat'])
+    pendingCard.unmount()
+
+    // 5. CourseInputDock: hidden when IDLE or stage visible; shown when active & hidden
+    const dockSessionId = SessionId('dock-sess')
+    const dockOpenSpy = vi.fn()
+    let dockVisibleSet: ReadonlySet<SessionId> = new Set()
+    let dockProj: CourseState | null = createInitialCourseState()
+    const makeDockProps = () => ({
+      sessionId: dockSessionId,
+      useProjection: () => dockProj,
+      useStageVisible: (sel: (s: ReadonlySet<SessionId>) => boolean) => sel(dockVisibleSet),
+      openStage: dockOpenSpy,
+      t,
+    })
+    const dockView = render(createElement(CourseInputDock, makeDockProps() as never))
+    expect(dockView.queryByTestId('course-input-dock')).toBeNull()
+
+    dockProj = liveTwoBeats
+    dockView.rerender(createElement(CourseInputDock, makeDockProps() as never))
+    expect(dockView.getByTestId('course-input-dock').textContent).toContain('Music Harmony')
+    expect(dockView.getByTestId('course-input-dock').textContent).toContain('Beat 2 / 2')
+    fireEvent.click(dockView.getByTestId('course-input-dock-open'))
+    expect(dockOpenSpy).toHaveBeenCalledOnce()
+
+    // Also cover PLANNING & CHECKPOINT & PAUSED_QA & COMPLETED dock badges
+    dockProj = transitionCourseState(createInitialCourseState(), { type: 'START_PLANNING', topic: 'Plan Topic' }).state
+    dockView.rerender(createElement(CourseInputDock, makeDockProps() as never))
+    expect(dockView.getByTestId('course-input-dock').textContent).toContain(en['stage.phasePlanning'])
+
+    dockProj = transitionCourseState(liveTwoBeats, {
+      type: 'ENTER_CHECKPOINT',
+      checkpointId: 'cp-dock',
+      beatId: 'b2',
+      kind: 'short_answer',
+      question: 'Check?',
+    }).state
+    dockView.rerender(createElement(CourseInputDock, makeDockProps() as never))
+    expect(dockView.getByTestId('course-input-dock').textContent).toContain(en['stage.phaseCheckpoint'])
+
+    // Hidden automatically while course stage tab is visible
+    dockVisibleSet = new Set([dockSessionId])
+    dockView.rerender(createElement(CourseInputDock, makeDockProps() as never))
+    expect(dockView.queryByTestId('course-input-dock')).toBeNull()
+    dockView.unmount()
+
+    // 6. CourseSelectionAction: hidden in side/subagent, sends trimmed selection in main session
+    const teachSelectionSpy = vi.fn()
+    const clearSelectionSpy = vi.fn()
+    const dismissSpy = vi.fn()
+    const mainId = SessionId('main-sel')
+    const sideId = SessionId('side-sel')
+    const sessionList = {
+      byId: {
+        [mainId]: { origin: 'user' },
+        [sideId]: { origin: 'side' },
+      },
+    }
+    const sideSelView = render(createElement(CourseSelectionAction, {
+      sessionId: sideId,
+      readText: () => 'ignored',
+      clearSelection: clearSelectionSpy,
+      dismiss: dismissSpy,
+      useSessions: (sel: (l: typeof sessionList) => boolean) => sel(sessionList),
+      teachSelectionOnStage: teachSelectionSpy,
+      t,
+    } as never))
+    expect(sideSelView.queryByTestId('course-selection-action')).toBeNull()
+    sideSelView.unmount()
+
+    let selectedText: string | null = '  Harmonic series  '
+    const mainSelView = render(createElement(CourseSelectionAction, {
+      sessionId: mainId,
+      readText: () => selectedText,
+      clearSelection: clearSelectionSpy,
+      dismiss: dismissSpy,
+      useSessions: (sel: (l: typeof sessionList) => boolean) => sel(sessionList),
+      teachSelectionOnStage: teachSelectionSpy,
+      t,
+    } as never))
+    const selBtn = mainSelView.getByTestId('course-selection-action')
+    fireEvent.pointerDown(selBtn)
+    fireEvent.click(selBtn)
+    expect(teachSelectionSpy).toHaveBeenCalledWith(mainId, 'Harmonic series')
+    expect(clearSelectionSpy).toHaveBeenCalledOnce()
+    expect(dismissSpy).toHaveBeenCalledOnce()
+
+    // Empty/null selection dismisses cleanly without opening stage
+    selectedText = '   '
+    fireEvent.click(selBtn)
+    expect(teachSelectionSpy).toHaveBeenCalledTimes(1)
+    expect(dismissSpy).toHaveBeenCalledTimes(2)
+    mainSelView.unmount()
   })
 })

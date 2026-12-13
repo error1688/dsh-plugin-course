@@ -135,13 +135,13 @@ export function checkPureSpokenScript(
 }
 
 /**
- * Clamp a relative speech rate multiplier into the valid `[0.7, 1.5]` range.
+ * Clamp a relative speech rate multiplier into the valid `[0.7, 1.75]` range.
  * @param rate - requested relative speech rate, or `undefined`.
  * @returns bounded finite rate defaulting to `1`.
  */
 export function clampSpeechRate(rate: number | undefined): number {
   if (rate === undefined || !Number.isFinite(rate)) return 1
-  return Math.max(0.7, Math.min(1.5, rate))
+  return Math.max(0.7, Math.min(1.75, rate))
 }
 
 /**

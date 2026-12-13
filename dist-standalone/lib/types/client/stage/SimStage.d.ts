@@ -24,6 +24,11 @@ export interface SimStageProps extends PropsLocale<typeof NS> {
     readonly onParamsChange: (patch: Readonly<Record<string, SimParamValue>>) => void;
     readonly onAskSim: (sim: SimStageState, readouts: Readonly<Record<string, number | string>>) => void;
     readonly onReadoutsChange?: ((readouts: Readonly<Record<string, number | string>>) => void) | undefined;
+    /** Optional multi-scene Creative Studio gallery list allowing scene switching without destroying state. */
+    readonly scenes?: readonly SimStageState[] | undefined;
+    readonly onSelectScene?: ((simId: string) => void) | undefined;
+    /** Allow uploading a local reference image into `HOST_INIT.referenceImages` via a safe `blob:` URL. */
+    readonly allowReferenceUpload?: boolean | undefined;
 }
 /**
  * Render the sandboxed Interactive Sim iframe with runtime light/dark theme sync,
@@ -31,4 +36,4 @@ export interface SimStageProps extends PropsLocale<typeof NS> {
  * @param props - simulation specification, current parameter values, active theme, and callbacks.
  * @returns Interactive Sim panel element.
  */
-export declare function SimStage({ sim, params, theme, onParamsChange, onAskSim, onReadoutsChange, t, }: SimStageProps): ReactNode;
+export declare function SimStage({ sim, params, theme, onParamsChange, onAskSim, onReadoutsChange, scenes, onSelectScene, allowReferenceUpload, t, }: SimStageProps): ReactNode;

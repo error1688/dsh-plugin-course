@@ -9,28 +9,61 @@ import { SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
+import { isJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import type {
   CodeFileState,
   CompactCodeFileState,
   CompactCourseState,
   CompactSimStageState,
+  CompactStageModule,
+  CompactStageSceneState,
   CourseRecordPayload,
   CourseState,
   SimStageState,
+  StageModule,
+  StageSceneState,
 } from './types.ts'
 
 /** Plugin record type written to the Session log after every committed transition. */
 export const COURSE_STATE_RECORD = 'plugin:course/state' as const
 
 const sessionIdSchema = z.string().min(1).transform(value => SessionId(value))
-const coursePhaseSchema = z.enum(['IDLE', 'PLANNING', 'TEACHING', 'PAUSED_QA', 'CHECKPOINT'])
+const coursePhaseSchema = z.enum(['IDLE', 'PLANNING', 'TEACHING', 'PAUSED_QA', 'CHECKPOINT', 'COMPLETED'])
 const coursePaneSchema = z.enum(['math', 'code', 'sim'])
+const verifiedArtifactKindSchema = z.enum([
+  'math', 'code', 'sim', 'canvas', 'lab', 'studio', 'source', 'widget', 'general',
+])
+const courseStartModeSchema = z.enum(['planned', 'instant'])
+const pedagogyModeSchema = z.enum([
+  'lecture', 'socratic', 'workshop', 'feynman', 'roleplay', 'podcast', 'deep_read', 'drill',
+])
+const beatSpeakerSchema = z.enum(['host', 'cohost', 'character_a', 'character_b'])
+const courseSteeringSignalSchema = z.enum(['slower', 'faster', 'analogy', 'hands_on'])
+const courseSteeringEntrySchema = z.object({
+  signal: courseSteeringSignalSchema,
+  atBeatIndex: z.number().int().nonnegative(),
+  note: z.string().optional(),
+}).strict()
+const labModeSchema = z.enum(['observe', 'editable', 'fill-blank', 'diff'])
+const simRendererSchema = z.enum(['canvas', 'svg', 'html', 'webgl', 'audio'])
+const simAspectRatioSchema = z.enum(['16:9', '4:3', '1:1', 'auto', 'full'])
+const stageLayoutSchema = z.enum(['focus', 'split-horizontal', 'split-vertical', 'gallery'])
+const stageModuleKindSchema = z.enum(['canvas', 'lab', 'widget', 'studio', 'source'])
+const sourceKindSchema = z.enum(['document', 'image', 'web'])
 const simParamValueSchema = z.union([z.number(), z.boolean(), z.string()])
 
 const verifiedArtifactSchema = z.object({
-  kind: coursePaneSchema,
+  kind: verifiedArtifactKindSchema,
   label: z.string(),
   summary: z.string().optional(),
+}).strict()
+
+const courseOutlineChapterSchema = z.object({
+  chapterId: z.string(),
+  title: z.string(),
+  summary: z.string().optional(),
+  estimatedBeats: z.number().int().positive().optional(),
+  included: z.boolean(),
 }).strict()
 
 const courseOutlineSchema = z.object({
@@ -40,6 +73,7 @@ const courseOutlineSchema = z.object({
   targetLevel: z.string().optional(),
   beatsCount: z.number().int().positive(),
   verifiedArtifacts: z.array(verifiedArtifactSchema),
+  chapters: z.array(courseOutlineChapterSchema).optional(),
 }).strict()
 
 const mathStepSchema = z.object({
@@ -71,11 +105,22 @@ const codeFileStateSchema = z.object({
   highlightLines: z.array(z.number().int().positive()),
   lastAnnotations: z.array(z.object({ line: z.number().int().positive(), text: z.string() }).strict()),
   runOutput: codeRunOutputSchema.nullable(),
+  mode: labModeSchema.optional(),
+  previousContent: z.string().optional(),
+  starterContent: z.string().optional(),
+  runnable: z.boolean().optional(),
+  localPath: z.string().optional(),
 }).strict()
 
 const codeStageStateSchema = z.object({
   activeFilePath: z.string().nullable(),
   files: z.record(z.string(), codeFileStateSchema),
+}).strict()
+
+const simPresetOptionSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  values: z.record(z.string(), simParamValueSchema),
 }).strict()
 
 const simControlSchema = z.discriminatedUnion('kind', [
@@ -102,19 +147,162 @@ const simControlSchema = z.discriminatedUnion('kind', [
     options: z.array(z.string()),
     default_value: z.string(),
   }).strict(),
+  z.object({
+    kind: z.literal('button'),
+    name: z.string(),
+    label: z.string(),
+    default_value: z.number().int().nonnegative(),
+  }).strict(),
+  z.object({
+    kind: z.literal('preset'),
+    name: z.string(),
+    label: z.string(),
+    presets: z.array(simPresetOptionSchema),
+    default_value: z.string(),
+  }).strict(),
+  z.object({
+    kind: z.literal('xy_pad'),
+    name: z.string(),
+    label: z.string(),
+    min_x: z.number(),
+    max_x: z.number(),
+    min_y: z.number(),
+    max_y: z.number(),
+    default_value: z.string(),
+  }).strict(),
+  z.object({
+    kind: z.literal('text'),
+    name: z.string(),
+    label: z.string(),
+    placeholder: z.string().optional(),
+    max_length: z.number().int().positive().optional(),
+    default_value: z.string(),
+  }).strict(),
+  z.object({
+    kind: z.literal('color'),
+    name: z.string(),
+    label: z.string(),
+    default_value: z.string(),
+  }).strict(),
 ])
+
+const simReferenceImageSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  dataUrl: z.string(),
+}).strict()
 
 const simStageStateSchema = z.object({
   simId: z.string(),
   beatId: z.string(),
   title: z.string(),
-  renderer: z.enum(['canvas', 'svg']),
+  renderer: simRendererSchema,
   htmlBundle: z.string(),
   controls: z.array(simControlSchema),
   params: z.record(z.string(), simParamValueSchema),
   autoPlay: z.boolean(),
-  aspectRatio: z.enum(['16:9', '4:3', '1:1']),
+  aspectRatio: simAspectRatioSchema,
+  scrollable: z.boolean().optional(),
+  referenceImages: z.array(simReferenceImageSchema).optional(),
   mountRevision: z.number().int().positive(),
+}).strict()
+
+const annotatedTermSchema = z.object({
+  term: z.string(),
+  reading: z.string().optional(),
+  tag: z.string().optional(),
+  note: z.string(),
+}).strict()
+
+const annotatedBlockSchema = z.object({
+  blockId: z.string(),
+  kind: z.enum(['heading', 'prose', 'comparison', 'callout', 'quote', 'media']),
+  title: z.string().optional(),
+  content: z.string(),
+  parallelContent: z.string().optional(),
+  parallelLabel: z.string().optional(),
+  badge: z.string().optional(),
+  imageUrl: z.string().optional(),
+  imageAlt: z.string().optional(),
+  annotations: z.array(annotatedTermSchema).optional(),
+}).strict()
+
+const canvasStageModuleSchema = z.object({
+  kind: z.literal('canvas'),
+  moduleId: z.string(),
+  beatId: z.string(),
+  title: z.string(),
+  subtitle: z.string().optional(),
+  markdown: z.string().optional(),
+  blocks: z.array(annotatedBlockSchema),
+  highlightedBlockId: z.string().nullable(),
+  revision: z.number().int().positive(),
+}).strict()
+
+const labStageModuleSchema = z.object({
+  kind: z.literal('lab'),
+  moduleId: z.string(),
+  beatId: z.string(),
+  title: z.string(),
+  activeFilePath: z.string().nullable(),
+  files: z.record(z.string(), codeFileStateSchema),
+  mode: labModeSchema,
+  runnable: z.boolean(),
+  revision: z.number().int().positive(),
+}).strict()
+
+const studioStageModuleSchema = z.object({
+  kind: z.literal('studio'),
+  moduleId: z.string(),
+  beatId: z.string(),
+  title: z.string(),
+  sim: simStageStateSchema,
+  revision: z.number().int().positive(),
+}).strict()
+
+const sourceStageModuleSchema = z.object({
+  kind: z.literal('source'),
+  moduleId: z.string(),
+  beatId: z.string(),
+  title: z.string(),
+  sourceKind: sourceKindSchema,
+  uri: z.string(),
+  previewImageUrl: z.string().optional(),
+  page: z.number().int().positive().optional(),
+  totalPages: z.number().int().positive().optional(),
+  excerpt: z.string().optional(),
+  caption: z.string().optional(),
+  revision: z.number().int().positive(),
+}).strict()
+
+const jsonValueSchema: z.ZodType<JsonValue> = z.custom<JsonValue>(
+  value => isJsonValue(value),
+  { message: 'value must be lossless JSON' },
+)
+
+const widgetStageModuleSchema = z.object({
+  kind: z.literal('widget'),
+  moduleId: z.string(),
+  beatId: z.string(),
+  title: z.string(),
+  widgetType: z.string(),
+  spec: z.record(z.string(), jsonValueSchema),
+  revision: z.number().int().positive(),
+}).strict()
+
+const stageModuleSchema = z.discriminatedUnion('kind', [
+  canvasStageModuleSchema,
+  labStageModuleSchema,
+  studioStageModuleSchema,
+  sourceStageModuleSchema,
+  widgetStageModuleSchema,
+])
+
+const stageSceneStateSchema = z.object({
+  layout: stageLayoutSchema,
+  activeModuleIds: z.array(z.string()),
+  moduleOrder: z.array(z.string()),
+  modules: z.record(z.string(), stageModuleSchema),
 }).strict()
 
 const beatSyncTargetSchema = z.object({
@@ -122,6 +310,8 @@ const beatSyncTargetSchema = z.object({
   mathStepId: z.string().optional(),
   codeLines: z.array(z.number().int().positive()).optional(),
   simId: z.string().optional(),
+  moduleId: z.string().optional(),
+  blockId: z.string().optional(),
 }).strict()
 
 const beatEntrySchema = z.object({
@@ -132,6 +322,7 @@ const beatEntrySchema = z.object({
   speechRate: z.number(),
   pauseAfterMs: z.number().int().nonnegative(),
   prefetchHint: z.string().optional(),
+  speaker: beatSpeakerSchema.optional(),
 }).strict()
 
 const courseBeatFrameSchema = z.object({
@@ -150,6 +341,11 @@ const courseBeatFrameSchema = z.object({
   simMountRevision: z.number().int().positive().nullable(),
   simParams: z.record(z.string(), simParamValueSchema),
   syncTarget: beatSyncTargetSchema.optional(),
+  stageLayout: stageLayoutSchema.optional(),
+  activeModuleIds: z.array(z.string()).optional(),
+  moduleRevisions: z.record(z.string(), z.number().int().positive()).optional(),
+  highlightedBlocks: z.record(z.string(), z.string().nullable()).optional(),
+  speaker: beatSpeakerSchema.optional(),
 }).strict()
 
 const checkpointOptionSchema = z.object({
@@ -171,6 +367,7 @@ const activeCheckpointSchema = z.object({
   options: z.array(checkpointOptionSchema).optional(),
   anchor: checkpointAnchorSchema.optional(),
   allowSkip: z.boolean(),
+  hints: z.array(z.string()).max(3).optional(),
 }).strict()
 
 const settledCheckpointSchema = z.object({
@@ -187,10 +384,12 @@ const qaAnchorSchema = z.object({
   refId: z.string().optional(),
   excerpt: z.string().optional(),
   lines: z.array(z.number().int().positive()).optional(),
+  moduleId: z.string().optional(),
+  moduleKind: stageModuleKindSchema.optional(),
 }).strict()
 
 const resumeCursorSchema = z.object({
-  returnState: z.enum(['TEACHING', 'CHECKPOINT']),
+  returnState: z.enum(['TEACHING', 'CHECKPOINT', 'COMPLETED']),
   beatId: z.string().nullable(),
   activePane: coursePaneSchema,
   mathStepId: z.string().nullable(),
@@ -218,6 +417,11 @@ const courseStateBaseFields = {
   planningGoal: z.string().nullable(),
   planningTargetLevel: z.string().nullable(),
   planningBeatsCount: z.number().int().positive().nullable().optional(),
+  planningArtifacts: z.array(verifiedArtifactSchema).optional(),
+  planningChapters: z.array(courseOutlineChapterSchema).optional(),
+  startMode: courseStartModeSchema.optional(),
+  pedagogyMode: pedagogyModeSchema.optional(),
+  steeringHistory: z.array(courseSteeringEntrySchema).optional(),
   outline: courseOutlineSchema.nullable(),
   activePane: coursePaneSchema,
   math: mathBoardStateSchema,
@@ -235,10 +439,15 @@ export const courseStateSchema: z.ZodType<CourseState> = z.object({
   ...courseStateBaseFields,
   code: codeStageStateSchema,
   sim: simStageStateSchema.nullable(),
+  stage: stageSceneStateSchema.optional(),
 }).strict()
 
 const courseEventTypeSchema = z.enum([
   'START_PLANNING',
+  'START_INSTANT_TEACHING',
+  'PROPOSE_OUTLINE_CHAPTERS',
+  'UPDATE_OUTLINE_CHAPTERS',
+  'REPORT_PLANNING_PROGRESS',
   'COMMIT_OUTLINE',
   'STAGE_MUTATION',
   'SPEAK_BEAT',
@@ -248,6 +457,9 @@ const courseEventTypeSchema = z.enum([
   'RAISE_HAND',
   'UPDATE_QA_STATUS',
   'RESUME_FROM_QA',
+  'WIDGET_USER_ACTION',
+  'SET_PEDAGOGY_MODE',
+  'STEER_COURSE',
   'COMPLETE_COURSE',
   'ABORT_COURSE',
 ])
@@ -260,6 +472,11 @@ const compactCodeFileStateSchema = z.object({
   highlightLines: z.array(z.number().int().positive()),
   lastAnnotations: z.array(z.object({ line: z.number().int().positive(), text: z.string() }).strict()),
   runOutput: codeRunOutputSchema.nullable(),
+  mode: labModeSchema.optional(),
+  previousContent: z.string().optional(),
+  starterContent: z.string().optional(),
+  runnable: z.boolean().optional(),
+  localPath: z.string().optional(),
 }).strict()
 
 const compactCodeStageStateSchema = z.object({
@@ -271,19 +488,70 @@ const compactSimStageStateSchema = z.object({
   simId: z.string(),
   beatId: z.string(),
   title: z.string(),
-  renderer: z.enum(['canvas', 'svg']),
+  renderer: simRendererSchema,
   htmlBundle: z.string().nullable(),
   controls: z.array(simControlSchema),
   params: z.record(z.string(), simParamValueSchema),
   autoPlay: z.boolean(),
-  aspectRatio: z.enum(['16:9', '4:3', '1:1']),
+  aspectRatio: simAspectRatioSchema,
+  scrollable: z.boolean().optional(),
+  referenceImages: z.array(simReferenceImageSchema).optional(),
   mountRevision: z.number().int().positive(),
+}).strict()
+
+const compactCanvasStageModuleSchema = z.object({
+  kind: z.literal('canvas'),
+  moduleId: z.string(),
+  beatId: z.string(),
+  title: z.string(),
+  subtitle: z.string().optional(),
+  markdown: z.string().nullable().optional(),
+  blocks: z.array(annotatedBlockSchema),
+  highlightedBlockId: z.string().nullable(),
+  revision: z.number().int().positive(),
+}).strict()
+
+const compactLabStageModuleSchema = z.object({
+  kind: z.literal('lab'),
+  moduleId: z.string(),
+  beatId: z.string(),
+  title: z.string(),
+  activeFilePath: z.string().nullable(),
+  files: z.record(z.string(), compactCodeFileStateSchema),
+  mode: labModeSchema,
+  runnable: z.boolean(),
+  revision: z.number().int().positive(),
+}).strict()
+
+const compactStudioStageModuleSchema = z.object({
+  kind: z.literal('studio'),
+  moduleId: z.string(),
+  beatId: z.string(),
+  title: z.string(),
+  sim: compactSimStageStateSchema,
+  revision: z.number().int().positive(),
+}).strict()
+
+const compactStageModuleSchema = z.discriminatedUnion('kind', [
+  compactCanvasStageModuleSchema,
+  compactLabStageModuleSchema,
+  compactStudioStageModuleSchema,
+  sourceStageModuleSchema,
+  widgetStageModuleSchema,
+])
+
+const compactStageSceneStateSchema = z.object({
+  layout: stageLayoutSchema,
+  activeModuleIds: z.array(z.string()),
+  moduleOrder: z.array(z.string()),
+  modules: z.record(z.string(), compactStageModuleSchema),
 }).strict()
 
 const compactCourseStateSchema: z.ZodType<CompactCourseState> = z.object({
   ...courseStateBaseFields,
   code: compactCodeStageStateSchema,
   sim: compactSimStageStateSchema.nullable(),
+  stage: compactStageSceneStateSchema.optional(),
 }).strict()
 
 /** Zod schema validating one committed `plugin:course/state` record payload (v1 full or v2 deduplicated). */
@@ -330,6 +598,49 @@ export function compactCourseStateForRecord(
     compactSim = unchangedBundle ? { ...next.sim, htmlBundle: null } : next.sim
   }
 
+  let compactStage: CompactStageSceneState | undefined
+  if (next.stage !== undefined) {
+    const compactModules: Record<string, CompactStageModule> = {}
+    for (const [modId, mod] of Object.entries(next.stage.modules)) {
+      const prevMod = previous?.stage?.modules[modId]
+      if (mod.kind === 'canvas') {
+        const unchangedMarkdown = prevMod?.kind === 'canvas'
+          && prevMod.revision === mod.revision
+          && prevMod.markdown !== undefined
+          && prevMod.markdown === mod.markdown
+        compactModules[modId] = unchangedMarkdown ? { ...mod, markdown: null } : mod
+      } else if (mod.kind === 'lab') {
+        const labFiles: Record<string, CompactCodeFileState> = {}
+        for (const [filePath, file] of Object.entries(mod.files)) {
+          const prevLabFile = prevMod?.kind === 'lab' ? prevMod.files[filePath] : undefined
+          const unchanged = prevLabFile !== undefined
+            && prevLabFile.revision === file.revision
+            && prevLabFile.content === file.content
+          labFiles[filePath] = unchanged ? { ...file, content: null } : file
+        }
+        compactModules[modId] = { ...mod, files: labFiles }
+      } else if (mod.kind === 'studio') {
+        const prevStudioSim = prevMod?.kind === 'studio' ? prevMod.sim : undefined
+        const unchangedBundle = prevStudioSim !== undefined
+          && prevStudioSim.simId === mod.sim.simId
+          && prevStudioSim.mountRevision === mod.sim.mountRevision
+          && prevStudioSim.htmlBundle === mod.sim.htmlBundle
+        compactModules[modId] = {
+          ...mod,
+          sim: unchangedBundle ? { ...mod.sim, htmlBundle: null } : mod.sim,
+        }
+      } else {
+        compactModules[modId] = mod
+      }
+    }
+    compactStage = {
+      layout: next.stage.layout,
+      activeModuleIds: next.stage.activeModuleIds,
+      moduleOrder: next.stage.moduleOrder,
+      modules: compactModules,
+    }
+  }
+
   return {
     ...next,
     code: {
@@ -337,6 +648,63 @@ export function compactCourseStateForRecord(
       files: compactFiles,
     },
     sim: compactSim,
+    ...(compactStage === undefined ? {} : { stage: compactStage }),
+  }
+}
+
+function hydrateCompactStage(
+  previous: CourseState | null,
+  compactStage: CompactStageSceneState,
+): StageSceneState | null {
+  const modules: Record<string, StageModule> = {}
+  for (const [modId, mod] of Object.entries(compactStage.modules)) {
+    const prevMod = previous?.stage?.modules[modId]
+    if (mod.kind === 'canvas') {
+      const { markdown, ...canvasRest } = mod
+      if (markdown === null) {
+        if (prevMod?.kind !== 'canvas' || prevMod.markdown === undefined) return null
+        modules[modId] = { ...canvasRest, markdown: prevMod.markdown }
+      } else {
+        modules[modId] = {
+          ...canvasRest,
+          ...(markdown === undefined ? {} : { markdown }),
+        }
+      }
+    } else if (mod.kind === 'lab') {
+      const files: Record<string, CodeFileState> = {}
+      for (const [filePath, file] of Object.entries(mod.files)) {
+        if (file.content !== null) {
+          files[filePath] = { ...file, content: file.content }
+          continue
+        }
+        const prevFile = prevMod?.kind === 'lab' ? prevMod.files[filePath] : undefined
+        if (prevFile === undefined || prevFile.revision !== file.revision) return null
+        files[filePath] = { ...file, content: prevFile.content }
+      }
+      modules[modId] = { ...mod, files }
+    } else if (mod.kind === 'studio') {
+      if (mod.sim.htmlBundle !== null) {
+        modules[modId] = { ...mod, sim: { ...mod.sim, htmlBundle: mod.sim.htmlBundle } }
+      } else {
+        const prevSim = prevMod?.kind === 'studio' ? prevMod.sim : undefined
+        if (
+          prevSim === undefined
+          || prevSim.simId !== mod.sim.simId
+          || prevSim.mountRevision !== mod.sim.mountRevision
+        ) {
+          return null
+        }
+        modules[modId] = { ...mod, sim: { ...mod.sim, htmlBundle: prevSim.htmlBundle } }
+      }
+    } else {
+      modules[modId] = mod
+    }
+  }
+  return {
+    layout: compactStage.layout,
+    activeModuleIds: compactStage.activeModuleIds,
+    moduleOrder: compactStage.moduleOrder,
+    modules,
   }
 }
 
@@ -374,13 +742,22 @@ function hydrateCompactCourseState(
     }
   }
 
+  let hydratedStage: StageSceneState | undefined
+  if (compact.stage !== undefined) {
+    const resolved = hydrateCompactStage(previous, compact.stage)
+    if (resolved === null) return null
+    hydratedStage = resolved
+  }
+
+  const { stage: _compactStage, ...compactRest } = compact
   return {
-    ...compact,
+    ...compactRest,
     code: {
       activeFilePath: compact.code.activeFilePath,
       files,
     },
     sim,
+    ...(hydratedStage === undefined ? {} : { stage: hydratedStage }),
   }
 }
 

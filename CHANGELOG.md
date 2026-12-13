@@ -7,6 +7,32 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-13
+
+> 兼容 DSH `^0.3.0-alpha.1`（Node `^24.22.3 || >=26.13.1`）· 独立包安装：Tag `v0.5.0` · [Release 说明](docs/releases/v0.5.0.md)
+
+### 新增
+
+- 通用课程舞台：除公式/代码/仿真外，新增批注原文（读音、注释、对照译文）、可编辑并运行的代码实操（Python、JavaScript、TypeScript、SQL、Shell，装有编译器时支持 Rust/Go/C/C++）、PDF 与图片资料讲解、可滚动的 HTML/WebGL 互动演示；新增 `stage_present` / `stage_patch` / `stage_layout` 工具，旧课的回放照常可用。
+- 5 个互动小部件：白板、思维导图、时间线、练习卡片、情景对话小剧场，均按需加载。
+- 8 套学科教法说明，以及 `customSkillsDir` 配置项，放入 Markdown 即可加自己的教法。
+- 讲课体验：`/course [主题]`（可带附件）、选中文字"放到舞台上讲"、`Mod+Alt+C` 快捷键、字幕抽屉、举手快捷问题、即时调节（慢一点/快一点/换个类比/让我动手试试）、检查点三级提示、0.75–1.75 倍速、语音提问。
+- 多视图与导出：讲义（导出 Markdown / 离线 HTML）、思维导图、双人播客（两种声音）、闪卡（导出 Anki CSV）。
+- 左侧"学习中心"：课程库、按遗忘规律的今日复习（可设每日提醒）、知识星图、学习者画像与专属类比。
+
+### 修复
+
+- 代码实操遵循当前会话的权限模式和工作目录；修复 SQL 运行和 Node 24 下 TypeScript 运行失败。
+- 窄屏下"分栏"按钮无效。
+
+### 测试
+
+- 新增 `apps/web/tests/course-phaseB.e2e.ts`（古诗批注、SQL 实操、PDF 资料、WebGL 演示、旧课回放）和 `course-phaseCDE.e2e.ts`（小部件、提示与倍速、多视图、学习中心），均在真实 Chromium 中通过。
+
+### 文档
+
+- 重写中英文 README，配上新截图（`docs/screenshots/`）。
+
 ## [0.4.0] - 2026-12-12
 
 > 兼容 DSH `^0.3.0-alpha.1`（Node `^24.22.3 || >=26.13.1`）· 独立包安装：Tag `v0.4.0` · [Release 说明](docs/releases/v0.4.0.md)

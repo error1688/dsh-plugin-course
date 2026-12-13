@@ -18,6 +18,9 @@ import type { TranslateNS } from '@deepseek-ai/dsh-client-locale/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
+import { installJsdomResizeObserverFallback } from './dom-test-helpers.ts'
+
+installJsdomResizeObserverFallback()
 import {
   CourseAudioOutput,
   PCM_LEAD_SECONDS,
@@ -757,7 +760,7 @@ describe('CourseAudioOutput seamless PCM streaming and Autoplay unlock state mac
     ctx.provide('sessions', { list: createSnapshotStore({ ids: [], byId: {}, projectionsBySession: {} }), binding: () => undefined } as never)
     ctx.provide('sidebarRight', { mounted: createSnapshotStore(undefined), openTabIn: vi.fn() } as never)
     ctx.provide('sidebarRightTabs', { register: () => () => {} } as never)
-    ctx.provide('commandUi', { register: () => () => {} } as never)
+    ctx.provide('commandUi', { decorate: () => () => {} } as never)
     ctx.provide('uiConversation', { binding: vi.fn() } as never)
     ctx.provide('theme', {} as never)
 

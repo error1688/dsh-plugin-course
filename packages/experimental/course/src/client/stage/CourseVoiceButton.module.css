@@ -1,0 +1,54 @@
+.voiceBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.12));
+  background: var(--dsw-alias-bg-l2, #ffffff);
+  color: var(--dsw-alias-label-secondary, #4b5563);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.voiceBtn:hover:not(:disabled) {
+  background: var(--dsw-alias-bg-hover, rgba(0, 0, 0, 0.05));
+  color: var(--dsw-alias-label-primary, #111827);
+}
+
+.voiceBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.voiceBtnRecording {
+  border-color: var(--dsw-alias-state-error-primary, #dc2626);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #dc2626) 10%, transparent);
+  color: var(--dsw-alias-state-error-primary, #dc2626);
+}
+
+.voiceBtnTranscribing {
+  border-color: var(--dsw-alias-brand-primary, #2563eb);
+  color: var(--dsw-alias-brand-primary, #2563eb);
+}
+
+.spinner {
+  animation: courseVoiceSpin 900ms linear infinite;
+}
+
+@keyframes courseVoiceSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.errorNote {
+  font-size: 11px;
+  color: var(--dsw-alias-state-error-primary, #dc2626);
+  margin-left: 4px;
+}

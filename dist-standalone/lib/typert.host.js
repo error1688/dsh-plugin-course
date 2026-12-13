@@ -10,9 +10,83 @@ const _deepseek_ai_dsh_course_course_abortCourse_parameter_0$schema = () => (_de
 }))
 let _deepseek_ai_dsh_course_course_abortCourse_result$schema$value
 const _deepseek_ai_dsh_course_course_abortCourse_result$schema = () => (_deepseek_ai_dsh_course_course_abortCourse_result$schema$value ??= z.object({
-  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT")]).readonly(),
-  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT")]).readonly(),
-  'eventType': z.union([z.literal("START_PLANNING"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'eventType': z.union([z.literal("START_PLANNING"), z.literal("START_INSTANT_TEACHING"), z.literal("PROPOSE_OUTLINE_CHAPTERS"), z.literal("UPDATE_OUTLINE_CHAPTERS"), z.literal("REPORT_PLANNING_PROGRESS"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("WIDGET_USER_ACTION"), z.literal("SET_PEDAGOGY_MODE"), z.literal("STEER_COURSE"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_exportCourse_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_exportCourse_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_exportCourse_parameter_0$schema$value ??= z.object({
+  'sessionId': z.string().readonly(),
+  'format': z.union([z.literal("markdown"), z.literal("anki_csv"), z.literal("offline_html")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_exportCourse_result$schema$value
+const _deepseek_ai_dsh_course_course_exportCourse_result$schema = () => (_deepseek_ai_dsh_course_course_exportCourse_result$schema$value ??= z.object({
+  'filename': z.string().readonly(),
+  'mimeType': z.string().readonly(),
+  'content': z.string().readonly(),
+}))
+let _deepseek_ai_dsh_course_course_followBrain_result$schema$value
+const _deepseek_ai_dsh_course_course_followBrain_result$schema = () => (_deepseek_ai_dsh_course_course_followBrain_result$schema$value ??= z.object({
+  'profile': z.object({
+  'displayName': z.string().readonly(),
+  'background': z.string().readonly(),
+  'preferredLanguage': z.string().readonly(),
+  'defaultPedagogyMode': z.union([z.literal("lecture"), z.literal("socratic"), z.literal("workshop"), z.literal("feynman"), z.literal("roleplay"), z.literal("podcast"), z.literal("deep_read"), z.literal("drill")]).readonly(),
+  'analogies': z.array(z.string()).readonly(),
+  'updatedAt': z.string().readonly(),
+}).readonly(),
+  'masteryNodes': z.array(z.object({
+  'conceptId': z.string().readonly(),
+  'label': z.string().readonly(),
+  'domain': z.string().readonly(),
+  'score': z.number().readonly().describe('Estimated mastery score in `[0, 1]`.'),
+  'attempts': z.number().readonly(),
+  'lastReviewedAt': z.string().readonly(),
+  'notes': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'sourceSessionId': z.union([z.undefined(), z.string()]).readonly().optional(),
+})).readonly(),
+  'masteryEdges': z.array(z.object({
+  'edgeId': z.string().readonly(),
+  'fromConceptId': z.string().readonly(),
+  'toConceptId': z.string().readonly(),
+  'relation': z.union([z.literal("prerequisite"), z.literal("related"), z.literal("part_of")]).readonly(),
+})).readonly(),
+  'courses': z.array(z.object({
+  'sessionId': z.string().readonly(),
+  'courseId': z.string().readonly(),
+  'title': z.string().readonly(),
+  'topic': z.string().readonly(),
+  'phase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'pedagogyMode': z.union([z.undefined(), z.literal("lecture"), z.literal("socratic"), z.literal("workshop"), z.literal("feynman"), z.literal("roleplay"), z.literal("podcast"), z.literal("deep_read"), z.literal("drill")]).readonly().optional(),
+  'beatsCompleted': z.number().readonly(),
+  'totalBeats': z.number().readonly(),
+  'summary': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'errorNotes': z.array(z.string()).readonly(),
+  'updatedAt': z.string().readonly(),
+})).readonly(),
+  'cards': z.array(z.object({
+  'cardId': z.string().readonly(),
+  'front': z.string().readonly(),
+  'back': z.string().readonly(),
+  'reading': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'tags': z.array(z.string()).readonly(),
+  'sourceSessionId': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'sourceCourseTitle': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'state': z.union([z.literal("new"), z.literal("learning"), z.literal("review"), z.literal("relearning")]).readonly(),
+  'stability': z.number().readonly().describe('Memory stability in days (time for retrievability to decay to 90%).'),
+  'difficulty': z.number().readonly().describe('Intrinsic card difficulty in `[1, 10]`.'),
+  'reps': z.number().readonly(),
+  'lapses': z.number().readonly(),
+  'dueAt': z.string().readonly().describe('RFC 3339 UTC timestamp when this card is next due for review.'),
+  'lastReviewedAt': z.union([z.undefined(), z.string()]).readonly().optional().describe('RFC 3339 UTC timestamp of the most recent review, if reviewed.'),
+})).readonly(),
+  'dueCount': z.number().readonly(),
+}))
+let _deepseek_ai_dsh_course_course_followSttStatus_result$schema$value
+const _deepseek_ai_dsh_course_course_followSttStatus_result$schema = () => (_deepseek_ai_dsh_course_course_followSttStatus_result$schema$value ??= z.object({
+  'available': z.boolean().readonly(),
+  'languages': z.array(z.string()).readonly(),
+  'providerName': z.string().readonly().optional(),
 }))
 let _deepseek_ai_dsh_course_course_followTtsStatus_result$schema$value
 const _deepseek_ai_dsh_course_course_followTtsStatus_result$schema = () => (_deepseek_ai_dsh_course_course_followTtsStatus_result$schema$value ??= z.object({
@@ -23,6 +97,79 @@ const _deepseek_ai_dsh_course_course_followTtsStatus_result$schema = () => (_dee
   'sampleRate': z.number().readonly(),
 }).readonly().optional(),
 }))
+let _deepseek_ai_dsh_course_course_getBrainSnapshot_result$schema$value
+const _deepseek_ai_dsh_course_course_getBrainSnapshot_result$schema = () => (_deepseek_ai_dsh_course_course_getBrainSnapshot_result$schema$value ??= z.object({
+  'profile': z.object({
+  'displayName': z.string().readonly(),
+  'background': z.string().readonly(),
+  'preferredLanguage': z.string().readonly(),
+  'defaultPedagogyMode': z.union([z.literal("lecture"), z.literal("socratic"), z.literal("workshop"), z.literal("feynman"), z.literal("roleplay"), z.literal("podcast"), z.literal("deep_read"), z.literal("drill")]).readonly(),
+  'analogies': z.array(z.string()).readonly(),
+  'updatedAt': z.string().readonly(),
+}).readonly(),
+  'masteryNodes': z.array(z.object({
+  'conceptId': z.string().readonly(),
+  'label': z.string().readonly(),
+  'domain': z.string().readonly(),
+  'score': z.number().readonly().describe('Estimated mastery score in `[0, 1]`.'),
+  'attempts': z.number().readonly(),
+  'lastReviewedAt': z.string().readonly(),
+  'notes': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'sourceSessionId': z.union([z.undefined(), z.string()]).readonly().optional(),
+})).readonly(),
+  'masteryEdges': z.array(z.object({
+  'edgeId': z.string().readonly(),
+  'fromConceptId': z.string().readonly(),
+  'toConceptId': z.string().readonly(),
+  'relation': z.union([z.literal("prerequisite"), z.literal("related"), z.literal("part_of")]).readonly(),
+})).readonly(),
+  'courses': z.array(z.object({
+  'sessionId': z.string().readonly(),
+  'courseId': z.string().readonly(),
+  'title': z.string().readonly(),
+  'topic': z.string().readonly(),
+  'phase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'pedagogyMode': z.union([z.undefined(), z.literal("lecture"), z.literal("socratic"), z.literal("workshop"), z.literal("feynman"), z.literal("roleplay"), z.literal("podcast"), z.literal("deep_read"), z.literal("drill")]).readonly().optional(),
+  'beatsCompleted': z.number().readonly(),
+  'totalBeats': z.number().readonly(),
+  'summary': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'errorNotes': z.array(z.string()).readonly(),
+  'updatedAt': z.string().readonly(),
+})).readonly(),
+  'cards': z.array(z.object({
+  'cardId': z.string().readonly(),
+  'front': z.string().readonly(),
+  'back': z.string().readonly(),
+  'reading': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'tags': z.array(z.string()).readonly(),
+  'sourceSessionId': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'sourceCourseTitle': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'state': z.union([z.literal("new"), z.literal("learning"), z.literal("review"), z.literal("relearning")]).readonly(),
+  'stability': z.number().readonly().describe('Memory stability in days (time for retrievability to decay to 90%).'),
+  'difficulty': z.number().readonly().describe('Intrinsic card difficulty in `[1, 10]`.'),
+  'reps': z.number().readonly(),
+  'lapses': z.number().readonly(),
+  'dueAt': z.string().readonly().describe('RFC 3339 UTC timestamp when this card is next due for review.'),
+  'lastReviewedAt': z.union([z.undefined(), z.string()]).readonly().optional().describe('RFC 3339 UTC timestamp of the most recent review, if reviewed.'),
+})).readonly(),
+  'dueCount': z.number().readonly(),
+}))
+let _deepseek_ai_dsh_course_course_getCoStudyStatus_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_getCoStudyStatus_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_getCoStudyStatus_parameter_0$schema$value ??= z.object({
+  'sessionId': z.string().readonly(),
+}))
+let _deepseek_ai_dsh_course_course_getCoStudyStatus_result$schema$value
+const _deepseek_ai_dsh_course_course_getCoStudyStatus_result$schema = () => (_deepseek_ai_dsh_course_course_getCoStudyStatus_result$schema$value ??= z.object({
+  'available': z.boolean().readonly(),
+  'activeShares': z.array(z.object({
+  'shareId': z.string().readonly(),
+  'link': z.string().readonly(),
+  'sessionId': z.string().readonly(),
+  'allowsFork': z.boolean().readonly(),
+  'sessionMode': z.union([z.literal("write"), z.literal("view")]).readonly(),
+  'online': z.boolean().readonly(),
+})).readonly(),
+}))
 let _deepseek_ai_dsh_course_course_raiseHand_parameter_0$schema$value
 const _deepseek_ai_dsh_course_course_raiseHand_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_raiseHand_parameter_0$schema$value ??= z.object({
   'sessionId': z.string().readonly(),
@@ -31,6 +178,8 @@ const _deepseek_ai_dsh_course_course_raiseHand_parameter_0$schema = () => (_deep
   'refId': z.string().readonly().optional(),
   'excerpt': z.string().readonly().optional(),
   'lines': z.array(z.number()).readonly().optional(),
+  'moduleId': z.string().readonly().optional(),
+  'moduleKind': z.union([z.literal("source"), z.literal("canvas"), z.literal("lab"), z.literal("studio"), z.literal("widget")]).readonly().optional(),
 }).readonly(),
   'question': z.string().readonly().optional(),
   'simParamsSnapshot': z.record(z.string(), z.union([z.string(), z.number(), z.literal(false), z.literal(true)])).readonly().readonly().optional(),
@@ -39,7 +188,7 @@ const _deepseek_ai_dsh_course_course_raiseHand_parameter_0$schema = () => (_deep
 let _deepseek_ai_dsh_course_course_raiseHand_result$schema$value
 const _deepseek_ai_dsh_course_course_raiseHand_result$schema = () => (_deepseek_ai_dsh_course_course_raiseHand_result$schema$value ??= z.object({
   'qaSessionId': z.string().readonly(),
-  'phase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT")]).readonly(),
+  'phase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
   'serializedContext': z.string().readonly(),
 }))
 let _deepseek_ai_dsh_course_course_resumeFromQa_parameter_0$schema$value
@@ -50,9 +199,97 @@ const _deepseek_ai_dsh_course_course_resumeFromQa_parameter_0$schema = () => (_d
 }))
 let _deepseek_ai_dsh_course_course_resumeFromQa_result$schema$value
 const _deepseek_ai_dsh_course_course_resumeFromQa_result$schema = () => (_deepseek_ai_dsh_course_course_resumeFromQa_result$schema$value ??= z.object({
-  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT")]).readonly(),
-  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT")]).readonly(),
-  'eventType': z.union([z.literal("START_PLANNING"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'eventType': z.union([z.literal("START_PLANNING"), z.literal("START_INSTANT_TEACHING"), z.literal("PROPOSE_OUTLINE_CHAPTERS"), z.literal("UPDATE_OUTLINE_CHAPTERS"), z.literal("REPORT_PLANNING_PROGRESS"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("WIDGET_USER_ACTION"), z.literal("SET_PEDAGOGY_MODE"), z.literal("STEER_COURSE"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_reviewFlashcard_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_reviewFlashcard_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_reviewFlashcard_parameter_0$schema$value ??= z.object({
+  'cardId': z.string().readonly(),
+  'rating': z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(3)]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_reviewFlashcard_result$schema$value
+const _deepseek_ai_dsh_course_course_reviewFlashcard_result$schema = () => (_deepseek_ai_dsh_course_course_reviewFlashcard_result$schema$value ??= z.object({
+  'card': z.object({
+  'cardId': z.string().readonly(),
+  'front': z.string().readonly(),
+  'back': z.string().readonly(),
+  'reading': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'tags': z.array(z.string()).readonly(),
+  'sourceSessionId': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'sourceCourseTitle': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'state': z.union([z.literal("new"), z.literal("learning"), z.literal("review"), z.literal("relearning")]).readonly(),
+  'stability': z.number().readonly().describe('Memory stability in days (time for retrievability to decay to 90%).'),
+  'difficulty': z.number().readonly().describe('Intrinsic card difficulty in `[1, 10]`.'),
+  'reps': z.number().readonly(),
+  'lapses': z.number().readonly(),
+  'dueAt': z.string().readonly().describe('RFC 3339 UTC timestamp when this card is next due for review.'),
+  'lastReviewedAt': z.union([z.undefined(), z.string()]).readonly().optional().describe('RFC 3339 UTC timestamp of the most recent review, if reviewed.'),
+}).readonly(),
+  'intervalDays': z.number().readonly(),
+  'retrievability': z.number().readonly(),
+  'dueCount': z.number().readonly(),
+}))
+let _deepseek_ai_dsh_course_course_runLabCode_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_runLabCode_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_runLabCode_parameter_0$schema$value ??= z.object({
+  'sessionId': z.string().readonly(),
+  'filePath': z.string().readonly(),
+  'language': z.string().readonly(),
+  'content': z.string().readonly(),
+  'moduleId': z.string().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_runLabCode_result$schema$value
+const _deepseek_ai_dsh_course_course_runLabCode_result$schema = () => (_deepseek_ai_dsh_course_course_runLabCode_result$schema$value ??= z.object({
+  'runOutput': z.object({
+  'command': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'stdout': z.string().readonly(),
+  'stderr': z.string().readonly(),
+  'exit_code': z.number().readonly(),
+}).readonly(),
+  'runner': z.union([z.literal("unavailable"), z.literal("host-shell")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_scheduleReview_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_scheduleReview_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_scheduleReview_parameter_0$schema$value ??= z.object({
+  'title': z.string().readonly().optional().describe('Optional custom reminder title.'),
+  'scheduledAt': z.string().readonly().optional().describe('Optional explicit RFC 3339 UTC timestamp for a one-shot review; omits to use next due card or +24h.'),
+  'dailyTime': z.string().readonly().optional().describe('Optional daily local time (`HH:mm`, e.g. `"20:00"`) for a recurring daily review habit.'),
+  'timeZone': z.string().readonly().optional().describe('IANA timezone (e.g. `"Asia/Shanghai"` or `"UTC"`) paired with `dailyTime`.'),
+  'sourceSessionId': z.string().readonly().optional().describe('Optional source course SessionId whose context & error notes should be attached.'),
+}))
+let _deepseek_ai_dsh_course_course_scheduleReview_result$schema$value
+const _deepseek_ai_dsh_course_course_scheduleReview_result$schema = () => (_deepseek_ai_dsh_course_course_scheduleReview_result$schema$value ??= z.object({
+  'scheduled': z.boolean().readonly(),
+  'scheduleId': z.string().readonly().optional(),
+  'scheduledAt': z.string().readonly().optional(),
+  'title': z.string().readonly(),
+  'dueCardCount': z.number().readonly(),
+  'reason': z.literal("schedule-unavailable").readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_setPedagogyMode_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_setPedagogyMode_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_setPedagogyMode_parameter_0$schema$value ??= z.object({
+  'sessionId': z.string().readonly(),
+  'mode': z.union([z.literal("lecture"), z.literal("socratic"), z.literal("workshop"), z.literal("feynman"), z.literal("roleplay"), z.literal("podcast"), z.literal("deep_read"), z.literal("drill")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_setPedagogyMode_result$schema$value
+const _deepseek_ai_dsh_course_course_setPedagogyMode_result$schema = () => (_deepseek_ai_dsh_course_course_setPedagogyMode_result$schema$value ??= z.object({
+  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'eventType': z.union([z.literal("START_PLANNING"), z.literal("START_INSTANT_TEACHING"), z.literal("PROPOSE_OUTLINE_CHAPTERS"), z.literal("UPDATE_OUTLINE_CHAPTERS"), z.literal("REPORT_PLANNING_PROGRESS"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("WIDGET_USER_ACTION"), z.literal("SET_PEDAGOGY_MODE"), z.literal("STEER_COURSE"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_shareCoStudyClassroom_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_shareCoStudyClassroom_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_shareCoStudyClassroom_parameter_0$schema$value ??= z.object({
+  'sessionId': z.string().readonly(),
+  'title': z.string().readonly().optional(),
+  'ttlMinutes': z.number().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_shareCoStudyClassroom_result$schema$value
+const _deepseek_ai_dsh_course_course_shareCoStudyClassroom_result$schema = () => (_deepseek_ai_dsh_course_course_shareCoStudyClassroom_result$schema$value ??= z.object({
+  'shareId': z.string().readonly(),
+  'link': z.string().readonly(),
+  'sessionId': z.string().readonly(),
+  'allowsFork': z.boolean().readonly(),
+  'sessionMode': z.union([z.literal("write"), z.literal("view")]).readonly(),
+  'online': z.boolean().readonly(),
 }))
 let _deepseek_ai_dsh_course_course_skipCheckpoint_parameter_0$schema$value
 const _deepseek_ai_dsh_course_course_skipCheckpoint_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_skipCheckpoint_parameter_0$schema$value ??= z.object({
@@ -62,9 +299,9 @@ const _deepseek_ai_dsh_course_course_skipCheckpoint_parameter_0$schema = () => (
 }))
 let _deepseek_ai_dsh_course_course_skipCheckpoint_result$schema$value
 const _deepseek_ai_dsh_course_course_skipCheckpoint_result$schema = () => (_deepseek_ai_dsh_course_course_skipCheckpoint_result$schema$value ??= z.object({
-  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT")]).readonly(),
-  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT")]).readonly(),
-  'eventType': z.union([z.literal("START_PLANNING"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'eventType': z.union([z.literal("START_PLANNING"), z.literal("START_INSTANT_TEACHING"), z.literal("PROPOSE_OUTLINE_CHAPTERS"), z.literal("UPDATE_OUTLINE_CHAPTERS"), z.literal("REPORT_PLANNING_PROGRESS"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("WIDGET_USER_ACTION"), z.literal("SET_PEDAGOGY_MODE"), z.literal("STEER_COURSE"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
 }))
 let _deepseek_ai_dsh_course_course_startCourse_parameter_0$schema$value
 const _deepseek_ai_dsh_course_course_startCourse_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_startCourse_parameter_0$schema$value ??= z.object({
@@ -72,12 +309,26 @@ const _deepseek_ai_dsh_course_course_startCourse_parameter_0$schema = () => (_de
   'topic': z.string().readonly(),
   'outlineGoal': z.string().readonly().optional(),
   'targetLevel': z.string().readonly().optional(),
+  'startMode': z.union([z.literal("planned"), z.literal("instant")]).readonly().optional(),
+  'pedagogyMode': z.union([z.literal("lecture"), z.literal("socratic"), z.literal("workshop"), z.literal("feynman"), z.literal("roleplay"), z.literal("podcast"), z.literal("deep_read"), z.literal("drill")]).readonly().optional(),
 }))
 let _deepseek_ai_dsh_course_course_startCourse_result$schema$value
 const _deepseek_ai_dsh_course_course_startCourse_result$schema = () => (_deepseek_ai_dsh_course_course_startCourse_result$schema$value ??= z.object({
-  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT")]).readonly(),
-  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT")]).readonly(),
-  'eventType': z.union([z.literal("START_PLANNING"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'eventType': z.union([z.literal("START_PLANNING"), z.literal("START_INSTANT_TEACHING"), z.literal("PROPOSE_OUTLINE_CHAPTERS"), z.literal("UPDATE_OUTLINE_CHAPTERS"), z.literal("REPORT_PLANNING_PROGRESS"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("WIDGET_USER_ACTION"), z.literal("SET_PEDAGOGY_MODE"), z.literal("STEER_COURSE"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_steerCourse_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_steerCourse_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_steerCourse_parameter_0$schema$value ??= z.object({
+  'sessionId': z.string().readonly(),
+  'signal': z.union([z.literal("slower"), z.literal("faster"), z.literal("analogy"), z.literal("hands_on")]).readonly(),
+  'note': z.string().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_steerCourse_result$schema$value
+const _deepseek_ai_dsh_course_course_steerCourse_result$schema = () => (_deepseek_ai_dsh_course_course_steerCourse_result$schema$value ??= z.object({
+  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'eventType': z.union([z.literal("START_PLANNING"), z.literal("START_INSTANT_TEACHING"), z.literal("PROPOSE_OUTLINE_CHAPTERS"), z.literal("UPDATE_OUTLINE_CHAPTERS"), z.literal("REPORT_PLANNING_PROGRESS"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("WIDGET_USER_ACTION"), z.literal("SET_PEDAGOGY_MODE"), z.literal("STEER_COURSE"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
 }))
 let _deepseek_ai_dsh_course_course_submitCheckpoint_parameter_0$schema$value
 const _deepseek_ai_dsh_course_course_submitCheckpoint_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_submitCheckpoint_parameter_0$schema$value ??= z.object({
@@ -88,9 +339,57 @@ const _deepseek_ai_dsh_course_course_submitCheckpoint_parameter_0$schema = () =>
 }))
 let _deepseek_ai_dsh_course_course_submitCheckpoint_result$schema$value
 const _deepseek_ai_dsh_course_course_submitCheckpoint_result$schema = () => (_deepseek_ai_dsh_course_course_submitCheckpoint_result$schema$value ??= z.object({
-  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT")]).readonly(),
-  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT")]).readonly(),
-  'eventType': z.union([z.literal("START_PLANNING"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'eventType': z.union([z.literal("START_PLANNING"), z.literal("START_INSTANT_TEACHING"), z.literal("PROPOSE_OUTLINE_CHAPTERS"), z.literal("UPDATE_OUTLINE_CHAPTERS"), z.literal("REPORT_PLANNING_PROGRESS"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("WIDGET_USER_ACTION"), z.literal("SET_PEDAGOGY_MODE"), z.literal("STEER_COURSE"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_submitLabWork_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_submitLabWork_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_submitLabWork_parameter_0$schema$value ??= z.object({
+  'sessionId': z.string().readonly(),
+  'filePath': z.string().readonly(),
+  'language': z.string().readonly(),
+  'content': z.string().readonly(),
+  'moduleId': z.string().readonly().optional(),
+  'runOutput': z.object({
+  'command': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'stdout': z.string().readonly(),
+  'stderr': z.string().readonly(),
+  'exit_code': z.number().readonly(),
+}).readonly().optional(),
+  'note': z.string().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_submitLabWork_result$schema$value
+const _deepseek_ai_dsh_course_course_submitLabWork_result$schema = () => (_deepseek_ai_dsh_course_course_submitLabWork_result$schema$value ??= z.object({
+  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'eventType': z.union([z.literal("START_PLANNING"), z.literal("START_INSTANT_TEACHING"), z.literal("PROPOSE_OUTLINE_CHAPTERS"), z.literal("UPDATE_OUTLINE_CHAPTERS"), z.literal("REPORT_PLANNING_PROGRESS"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("WIDGET_USER_ACTION"), z.literal("SET_PEDAGOGY_MODE"), z.literal("STEER_COURSE"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_submitWidgetAction_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_submitWidgetAction_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_submitWidgetAction_parameter_0$schema$value ??= z.object({
+  'sessionId': z.string().readonly(),
+  'moduleId': z.string().readonly(),
+  'widgetType': z.string().readonly(),
+  'actionType': z.union([z.literal("whiteboard_submit_snapshot"), z.literal("mindmap_select_node"), z.literal("mindmap_fill_node"), z.literal("timeline_submit_order"), z.literal("practice_submit_result"), z.literal("roleplay_send_reply"), z.literal("widget_custom_action")]).readonly(),
+  'summary': z.string().readonly(),
+  'payload': z.record(z.string(), z.json()).readonly().readonly().optional(),
+  'snapshotImage': z.object({
+  'mediaType': z.union([z.literal("image/png"), z.literal("image/jpeg"), z.literal("image/webp")]).readonly(),
+  'dataBase64': z.string().readonly(),
+  'name': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'region': z.union([z.undefined(), z.object({
+  'x': z.number().readonly(),
+  'y': z.number().readonly(),
+  'width': z.number().readonly(),
+  'height': z.number().readonly(),
+})]).readonly().optional(),
+}).readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_submitWidgetAction_result$schema$value
+const _deepseek_ai_dsh_course_course_submitWidgetAction_result$schema = () => (_deepseek_ai_dsh_course_course_submitWidgetAction_result$schema$value ??= z.object({
+  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'eventType': z.union([z.literal("START_PLANNING"), z.literal("START_INSTANT_TEACHING"), z.literal("PROPOSE_OUTLINE_CHAPTERS"), z.literal("UPDATE_OUTLINE_CHAPTERS"), z.literal("REPORT_PLANNING_PROGRESS"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("WIDGET_USER_ACTION"), z.literal("SET_PEDAGOGY_MODE"), z.literal("STEER_COURSE"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+  'imageAttached': z.boolean().readonly(),
 }))
 let _deepseek_ai_dsh_course_course_synthesizeBeat_parameter_0$schema$value
 const _deepseek_ai_dsh_course_course_synthesizeBeat_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_synthesizeBeat_parameter_0$schema$value ??= z.object({
@@ -104,10 +403,96 @@ const _deepseek_ai_dsh_course_course_synthesizeBeat_result$schema = () => (_deep
   'pcm': z.string().readonly().describe('Base64-encoded 16-bit signed little-endian mono PCM samples.'),
   'sampleRate': z.number().readonly().describe('Samples per second of the encoded PCM frame.'),
 }))
+let _deepseek_ai_dsh_course_course_synthesizeSample_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_synthesizeSample_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_synthesizeSample_parameter_0$schema$value ??= z.object({
+  'voice': z.string().readonly(),
+  'text': z.string().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_synthesizeSample_result$schema$value
+const _deepseek_ai_dsh_course_course_synthesizeSample_result$schema = () => (_deepseek_ai_dsh_course_course_synthesizeSample_result$schema$value ??= z.object({
+  'pcm': z.string().readonly().describe('Base64-encoded 16-bit signed little-endian mono PCM samples.'),
+  'sampleRate': z.number().readonly().describe('Samples per second of the encoded PCM frame.'),
+}))
+let _deepseek_ai_dsh_course_course_transcribeVoice_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_transcribeVoice_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_transcribeVoice_parameter_0$schema$value ??= z.object({
+  'audioBase64': z.string().readonly().describe('Base64-encoded 16-bit mono WAV bytes.'),
+  'language': z.string().readonly().optional().describe('Optional language hint (`auto`, `zh`, `en`, `ja`, `ko`, `yue`, etc.).'),
+}))
+let _deepseek_ai_dsh_course_course_transcribeVoice_result$schema$value
+const _deepseek_ai_dsh_course_course_transcribeVoice_result$schema = () => (_deepseek_ai_dsh_course_course_transcribeVoice_result$schema$value ??= z.object({
+  'text': z.string().readonly(),
+  'audioSeconds': z.number().readonly(),
+  'inferenceSeconds': z.number().readonly(),
+}))
+let _deepseek_ai_dsh_course_course_updateLearnerProfile_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_updateLearnerProfile_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_updateLearnerProfile_parameter_0$schema$value ??= z.object({
+  'displayName': z.string().readonly().optional(),
+  'background': z.string().readonly().optional(),
+  'preferredLanguage': z.string().readonly().optional(),
+  'defaultPedagogyMode': z.union([z.literal("lecture"), z.literal("socratic"), z.literal("workshop"), z.literal("feynman"), z.literal("roleplay"), z.literal("podcast"), z.literal("deep_read"), z.literal("drill")]).readonly().optional(),
+  'analogies': z.array(z.string()).readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_updateLearnerProfile_result$schema$value
+const _deepseek_ai_dsh_course_course_updateLearnerProfile_result$schema = () => (_deepseek_ai_dsh_course_course_updateLearnerProfile_result$schema$value ??= z.object({
+  'displayName': z.string().readonly(),
+  'background': z.string().readonly(),
+  'preferredLanguage': z.string().readonly(),
+  'defaultPedagogyMode': z.union([z.literal("lecture"), z.literal("socratic"), z.literal("workshop"), z.literal("feynman"), z.literal("roleplay"), z.literal("podcast"), z.literal("deep_read"), z.literal("drill")]).readonly(),
+  'analogies': z.array(z.string()).readonly(),
+  'updatedAt': z.string().readonly(),
+}))
+let _deepseek_ai_dsh_course_course_updateOutlineChapters_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_updateOutlineChapters_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_updateOutlineChapters_parameter_0$schema$value ??= z.object({
+  'sessionId': z.string().readonly(),
+  'chapters': z.array(z.object({
+  'chapterId': z.string().readonly(),
+  'title': z.string().readonly(),
+  'summary': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'estimatedBeats': z.union([z.undefined(), z.number()]).readonly().optional(),
+  'included': z.boolean().readonly(),
+})).readonly(),
+  'confirm': z.boolean().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_updateOutlineChapters_result$schema$value
+const _deepseek_ai_dsh_course_course_updateOutlineChapters_result$schema = () => (_deepseek_ai_dsh_course_course_updateOutlineChapters_result$schema$value ??= z.object({
+  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'eventType': z.union([z.literal("START_PLANNING"), z.literal("START_INSTANT_TEACHING"), z.literal("PROPOSE_OUTLINE_CHAPTERS"), z.literal("UPDATE_OUTLINE_CHAPTERS"), z.literal("REPORT_PLANNING_PROGRESS"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("WIDGET_USER_ACTION"), z.literal("SET_PEDAGOGY_MODE"), z.literal("STEER_COURSE"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_upsertMasteryNode_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_upsertMasteryNode_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_upsertMasteryNode_parameter_0$schema$value ??= z.object({
+  'conceptId': z.string().readonly().optional(),
+  'label': z.string().readonly(),
+  'domain': z.string().readonly().optional(),
+  'score': z.number().readonly(),
+  'notes': z.string().readonly().optional(),
+  'sourceSessionId': z.string().readonly().optional(),
+  'prerequisiteIds': z.array(z.string()).readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_upsertMasteryNode_result$schema$value
+const _deepseek_ai_dsh_course_course_upsertMasteryNode_result$schema = () => (_deepseek_ai_dsh_course_course_upsertMasteryNode_result$schema$value ??= z.object({
+  'conceptId': z.string().readonly(),
+  'label': z.string().readonly(),
+  'domain': z.string().readonly(),
+  'score': z.number().readonly().describe('Estimated mastery score in `[0, 1]`.'),
+  'attempts': z.number().readonly(),
+  'lastReviewedAt': z.string().readonly(),
+  'notes': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'sourceSessionId': z.union([z.undefined(), z.string()]).readonly().optional(),
+}))
 let _deepseek_ai_dsh_course_course_abortCourse_parameter_0_strict$schema$value
 const _deepseek_ai_dsh_course_course_abortCourse_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_abortCourse_parameter_0_strict$schema$value ??= z.strictObject({
   'sessionId': z.string().readonly(),
   'reason': z.string().readonly(),
+}))
+let _deepseek_ai_dsh_course_course_exportCourse_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_exportCourse_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_exportCourse_parameter_0_strict$schema$value ??= z.strictObject({
+  'sessionId': z.string().readonly(),
+  'format': z.union([z.literal("markdown"), z.literal("anki_csv"), z.literal("offline_html")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_getCoStudyStatus_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_getCoStudyStatus_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_getCoStudyStatus_parameter_0_strict$schema$value ??= z.strictObject({
+  'sessionId': z.string().readonly(),
 }))
 let _deepseek_ai_dsh_course_course_raiseHand_parameter_0_strict$schema$value
 const _deepseek_ai_dsh_course_course_raiseHand_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_raiseHand_parameter_0_strict$schema$value ??= z.strictObject({
@@ -117,6 +502,8 @@ const _deepseek_ai_dsh_course_course_raiseHand_parameter_0_strict$schema = () =>
   'refId': z.string().readonly().optional(),
   'excerpt': z.string().readonly().optional(),
   'lines': z.array(z.number()).readonly().optional(),
+  'moduleId': z.string().readonly().optional(),
+  'moduleKind': z.union([z.literal("source"), z.literal("canvas"), z.literal("lab"), z.literal("studio"), z.literal("widget")]).readonly().optional(),
 }).readonly(),
   'question': z.string().readonly().optional(),
   'simParamsSnapshot': z.record(z.string(), z.union([z.string(), z.number(), z.literal(false), z.literal(true)])).readonly().readonly().optional(),
@@ -127,6 +514,38 @@ const _deepseek_ai_dsh_course_course_resumeFromQa_parameter_0_strict$schema = ()
   'sessionId': z.string().readonly(),
   'qaSessionId': z.string().readonly(),
   'summaryNote': z.string().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_reviewFlashcard_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_reviewFlashcard_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_reviewFlashcard_parameter_0_strict$schema$value ??= z.strictObject({
+  'cardId': z.string().readonly(),
+  'rating': z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(3)]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_runLabCode_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_runLabCode_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_runLabCode_parameter_0_strict$schema$value ??= z.strictObject({
+  'sessionId': z.string().readonly(),
+  'filePath': z.string().readonly(),
+  'language': z.string().readonly(),
+  'content': z.string().readonly(),
+  'moduleId': z.string().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_scheduleReview_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_scheduleReview_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_scheduleReview_parameter_0_strict$schema$value ??= z.strictObject({
+  'title': z.string().readonly().optional().describe('Optional custom reminder title.'),
+  'scheduledAt': z.string().readonly().optional().describe('Optional explicit RFC 3339 UTC timestamp for a one-shot review; omits to use next due card or +24h.'),
+  'dailyTime': z.string().readonly().optional().describe('Optional daily local time (`HH:mm`, e.g. `"20:00"`) for a recurring daily review habit.'),
+  'timeZone': z.string().readonly().optional().describe('IANA timezone (e.g. `"Asia/Shanghai"` or `"UTC"`) paired with `dailyTime`.'),
+  'sourceSessionId': z.string().readonly().optional().describe('Optional source course SessionId whose context & error notes should be attached.'),
+}))
+let _deepseek_ai_dsh_course_course_setPedagogyMode_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_setPedagogyMode_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_setPedagogyMode_parameter_0_strict$schema$value ??= z.strictObject({
+  'sessionId': z.string().readonly(),
+  'mode': z.union([z.literal("lecture"), z.literal("socratic"), z.literal("workshop"), z.literal("feynman"), z.literal("roleplay"), z.literal("podcast"), z.literal("deep_read"), z.literal("drill")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_shareCoStudyClassroom_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_shareCoStudyClassroom_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_shareCoStudyClassroom_parameter_0_strict$schema$value ??= z.strictObject({
+  'sessionId': z.string().readonly(),
+  'title': z.string().readonly().optional(),
+  'ttlMinutes': z.number().readonly().optional(),
 }))
 let _deepseek_ai_dsh_course_course_skipCheckpoint_parameter_0_strict$schema$value
 const _deepseek_ai_dsh_course_course_skipCheckpoint_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_skipCheckpoint_parameter_0_strict$schema$value ??= z.strictObject({
@@ -140,6 +559,14 @@ const _deepseek_ai_dsh_course_course_startCourse_parameter_0_strict$schema = () 
   'topic': z.string().readonly(),
   'outlineGoal': z.string().readonly().optional(),
   'targetLevel': z.string().readonly().optional(),
+  'startMode': z.union([z.literal("planned"), z.literal("instant")]).readonly().optional(),
+  'pedagogyMode': z.union([z.literal("lecture"), z.literal("socratic"), z.literal("workshop"), z.literal("feynman"), z.literal("roleplay"), z.literal("podcast"), z.literal("deep_read"), z.literal("drill")]).readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_steerCourse_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_steerCourse_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_steerCourse_parameter_0_strict$schema$value ??= z.strictObject({
+  'sessionId': z.string().readonly(),
+  'signal': z.union([z.literal("slower"), z.literal("faster"), z.literal("analogy"), z.literal("hands_on")]).readonly(),
+  'note': z.string().readonly().optional(),
 }))
 let _deepseek_ai_dsh_course_course_submitCheckpoint_parameter_0_strict$schema$value
 const _deepseek_ai_dsh_course_course_submitCheckpoint_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_submitCheckpoint_parameter_0_strict$schema$value ??= z.strictObject({
@@ -148,12 +575,87 @@ const _deepseek_ai_dsh_course_course_submitCheckpoint_parameter_0_strict$schema 
   'answer': z.string().readonly(),
   'elapsedMs': z.number().readonly(),
 }))
+let _deepseek_ai_dsh_course_course_submitLabWork_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_submitLabWork_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_submitLabWork_parameter_0_strict$schema$value ??= z.strictObject({
+  'sessionId': z.string().readonly(),
+  'filePath': z.string().readonly(),
+  'language': z.string().readonly(),
+  'content': z.string().readonly(),
+  'moduleId': z.string().readonly().optional(),
+  'runOutput': z.strictObject({
+  'command': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'stdout': z.string().readonly(),
+  'stderr': z.string().readonly(),
+  'exit_code': z.number().readonly(),
+}).readonly().optional(),
+  'note': z.string().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_submitWidgetAction_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_submitWidgetAction_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_submitWidgetAction_parameter_0_strict$schema$value ??= z.strictObject({
+  'sessionId': z.string().readonly(),
+  'moduleId': z.string().readonly(),
+  'widgetType': z.string().readonly(),
+  'actionType': z.union([z.literal("whiteboard_submit_snapshot"), z.literal("mindmap_select_node"), z.literal("mindmap_fill_node"), z.literal("timeline_submit_order"), z.literal("practice_submit_result"), z.literal("roleplay_send_reply"), z.literal("widget_custom_action")]).readonly(),
+  'summary': z.string().readonly(),
+  'payload': z.record(z.string(), z.json()).readonly().readonly().optional(),
+  'snapshotImage': z.strictObject({
+  'mediaType': z.union([z.literal("image/png"), z.literal("image/jpeg"), z.literal("image/webp")]).readonly(),
+  'dataBase64': z.string().readonly(),
+  'name': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'region': z.union([z.undefined(), z.strictObject({
+  'x': z.number().readonly(),
+  'y': z.number().readonly(),
+  'width': z.number().readonly(),
+  'height': z.number().readonly(),
+})]).readonly().optional(),
+}).readonly().optional(),
+}))
 let _deepseek_ai_dsh_course_course_synthesizeBeat_parameter_0_strict$schema$value
 const _deepseek_ai_dsh_course_course_synthesizeBeat_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_synthesizeBeat_parameter_0_strict$schema$value ??= z.strictObject({
   'sessionId': z.string().readonly(),
   'beatId': z.string().readonly(),
   'voice': z.string().readonly().optional(),
   'speechRate': z.number().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_synthesizeSample_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_synthesizeSample_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_synthesizeSample_parameter_0_strict$schema$value ??= z.strictObject({
+  'voice': z.string().readonly(),
+  'text': z.string().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_transcribeVoice_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_transcribeVoice_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_transcribeVoice_parameter_0_strict$schema$value ??= z.strictObject({
+  'audioBase64': z.string().readonly().describe('Base64-encoded 16-bit mono WAV bytes.'),
+  'language': z.string().readonly().optional().describe('Optional language hint (`auto`, `zh`, `en`, `ja`, `ko`, `yue`, etc.).'),
+}))
+let _deepseek_ai_dsh_course_course_updateLearnerProfile_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_updateLearnerProfile_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_updateLearnerProfile_parameter_0_strict$schema$value ??= z.strictObject({
+  'displayName': z.string().readonly().optional(),
+  'background': z.string().readonly().optional(),
+  'preferredLanguage': z.string().readonly().optional(),
+  'defaultPedagogyMode': z.union([z.literal("lecture"), z.literal("socratic"), z.literal("workshop"), z.literal("feynman"), z.literal("roleplay"), z.literal("podcast"), z.literal("deep_read"), z.literal("drill")]).readonly().optional(),
+  'analogies': z.array(z.string()).readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_updateOutlineChapters_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_updateOutlineChapters_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_updateOutlineChapters_parameter_0_strict$schema$value ??= z.strictObject({
+  'sessionId': z.string().readonly(),
+  'chapters': z.array(z.strictObject({
+  'chapterId': z.string().readonly(),
+  'title': z.string().readonly(),
+  'summary': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'estimatedBeats': z.union([z.undefined(), z.number()]).readonly().optional(),
+  'included': z.boolean().readonly(),
+})).readonly(),
+  'confirm': z.boolean().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_upsertMasteryNode_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_upsertMasteryNode_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_upsertMasteryNode_parameter_0_strict$schema$value ??= z.strictObject({
+  'conceptId': z.string().readonly().optional(),
+  'label': z.string().readonly(),
+  'domain': z.string().readonly().optional(),
+  'score': z.number().readonly(),
+  'notes': z.string().readonly().optional(),
+  'sourceSessionId': z.string().readonly().optional(),
+  'prerequisiteIds': z.array(z.string()).readonly().optional(),
 }))
 
 const $remote = createTypertRemoteInfo({
@@ -187,9 +689,75 @@ const $remote = createTypertRemoteInfo({
         typeSymbol: '@deepseek-ai/dsh-course/types#CourseRemoteTransitionValue',
         create: _deepseek_ai_dsh_course_course_abortCourse_result$schema,
         description: 'committed transition summary.',
-        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":137,"column":3},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":280,"column":3},
+    },
+    'course/exportCourse': {
+      service: 'courseRemote',
+      description: 'Export the Session\'s projected course content as Markdown notes, Anki CSV, or a self-contained offline HTML pack.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'target Session and export format.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseExportRequest',
+            create: _deepseek_ai_dsh_course_course_exportCourse_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"format":{"type":"string","enum":["markdown","anki_csv","offline_html"]}},"required":["sessionId","format"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseExportRequest',
+            create: _deepseek_ai_dsh_course_course_exportCourse_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"format":{"type":"string","enum":["markdown","anki_csv","offline_html"]}},"required":["sessionId","format"],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseExportValue',
+        create: _deepseek_ai_dsh_course_course_exportCourse_result$schema,
+        description: 'filename, MIME type, and file content.',
+        jsonSchema: {"type":"object","properties":{"filename":{"type":"string"},"mimeType":{"type":"string"},"content":{"type":"string"}},"required":["filename","mimeType","content"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":423,"column":3},
+    },
+    'course/followBrain': {
+      service: 'courseRemote',
+      description: 'Stream live Personal Learning Brain snapshots whenever courses, mastery nodes, profile, or FSRS reviews update so the left-sidebar badge and Learning Hub stay synchronized.',
+      mode: 'stream',
+      invocation: { kind: 'direct' },
+      parameters: [
+      ],
+      cancellation: { parameter: 'signal' },
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseBrainSnapshot',
+        create: _deepseek_ai_dsh_course_course_followBrain_result$schema,
+        description: 'initial snapshot followed by every mutation snapshot.',
+        jsonSchema: {"type":"object","properties":{"profile":{"type":"object","properties":{"displayName":{"type":"string"},"background":{"type":"string"},"preferredLanguage":{"type":"string"},"defaultPedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"analogies":{"type":"array","items":{"type":"string"}},"updatedAt":{"type":"string"}},"required":["displayName","background","preferredLanguage","defaultPedagogyMode","analogies","updatedAt"],"additionalProperties":true},"masteryNodes":{"type":"array","items":{"type":"object","properties":{"conceptId":{"type":"string"},"label":{"type":"string"},"domain":{"type":"string"},"score":{"type":"number","description":"Estimated mastery score in `[0, 1]`."},"attempts":{"type":"number"},"lastReviewedAt":{"type":"string"},"notes":{"type":"string"},"sourceSessionId":{"type":"string"}},"required":["conceptId","label","domain","score","attempts","lastReviewedAt"],"additionalProperties":true}},"masteryEdges":{"type":"array","items":{"type":"object","properties":{"edgeId":{"type":"string"},"fromConceptId":{"type":"string"},"toConceptId":{"type":"string"},"relation":{"type":"string","enum":["prerequisite","related","part_of"]}},"required":["edgeId","fromConceptId","toConceptId","relation"],"additionalProperties":true}},"courses":{"type":"array","items":{"type":"object","properties":{"sessionId":{"type":"string"},"courseId":{"type":"string"},"title":{"type":"string"},"topic":{"type":"string"},"phase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"pedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"beatsCompleted":{"type":"number"},"totalBeats":{"type":"number"},"summary":{"type":"string"},"errorNotes":{"type":"array","items":{"type":"string"}},"updatedAt":{"type":"string"}},"required":["sessionId","courseId","title","topic","phase","beatsCompleted","totalBeats","errorNotes","updatedAt"],"additionalProperties":true}},"cards":{"type":"array","items":{"type":"object","properties":{"cardId":{"type":"string"},"front":{"type":"string"},"back":{"type":"string"},"reading":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},"sourceSessionId":{"type":"string"},"sourceCourseTitle":{"type":"string"},"state":{"type":"string","enum":["new","learning","review","relearning"]},"stability":{"type":"number","description":"Memory stability in days (time for retrievability to decay to 90%)."},"difficulty":{"type":"number","description":"Intrinsic card difficulty in `[1, 10]`."},"reps":{"type":"number"},"lapses":{"type":"number"},"dueAt":{"type":"string","description":"RFC 3339 UTC timestamp when this card is next due for review."},"lastReviewedAt":{"type":"string","description":"RFC 3339 UTC timestamp of the most recent review, if reviewed."}},"required":["cardId","front","back","tags","state","stability","difficulty","reps","lapses","dueAt"],"additionalProperties":true}},"dueCount":{"type":"number"}},"required":["profile","masteryNodes","masteryEdges","courses","cards","dueCount"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":508,"column":10},
+    },
+    'course/followSttStatus': {
+      service: 'courseRemote',
+      description: 'Stream Host speech-to-text availability so the Course Client can enable voice input.',
+      mode: 'stream',
+      invocation: { kind: 'direct' },
+      parameters: [
+      ],
+      cancellation: { parameter: 'signal' },
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseSttStatus',
+        create: _deepseek_ai_dsh_course_course_followSttStatus_result$schema,
+        description: 'current STT availability followed by distinct changes.',
+        jsonSchema: {"type":"object","properties":{"available":{"type":"boolean"},"languages":{"type":"array","items":{"type":"string"}},"providerName":{"type":"string"}},"required":["available","languages"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":440,"column":10},
     },
     'course/followTtsStatus': {
       service: 'courseRemote',
@@ -206,7 +774,54 @@ const $remote = createTypertRemoteInfo({
         description: 'current status followed by each distinct change.',
         jsonSchema: {"type":"object","properties":{"state":{"type":"string","enum":["unavailable","ready","sign-in-required"]},"synthesis":{"type":"object","properties":{"voices":{"type":"array","items":{"type":"string"}},"voice":{"type":"string"},"sampleRate":{"type":"number"}},"required":["voices","voice","sampleRate"],"additionalProperties":true}},"required":["state"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":249,"column":10},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":634,"column":10},
+    },
+    'course/getBrainSnapshot': {
+      service: 'courseRemote',
+      description: 'Read the cross-session Personal Learning Brain snapshot (profile, mastery graph, course library, FSRS cards).',
+      invocation: { kind: 'direct' },
+      parameters: [
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseBrainSnapshot',
+        create: _deepseek_ai_dsh_course_course_getBrainSnapshot_result$schema,
+        description: 'complete {@link CourseBrainSnapshot}.',
+        jsonSchema: {"type":"object","properties":{"profile":{"type":"object","properties":{"displayName":{"type":"string"},"background":{"type":"string"},"preferredLanguage":{"type":"string"},"defaultPedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"analogies":{"type":"array","items":{"type":"string"}},"updatedAt":{"type":"string"}},"required":["displayName","background","preferredLanguage","defaultPedagogyMode","analogies","updatedAt"],"additionalProperties":true},"masteryNodes":{"type":"array","items":{"type":"object","properties":{"conceptId":{"type":"string"},"label":{"type":"string"},"domain":{"type":"string"},"score":{"type":"number","description":"Estimated mastery score in `[0, 1]`."},"attempts":{"type":"number"},"lastReviewedAt":{"type":"string"},"notes":{"type":"string"},"sourceSessionId":{"type":"string"}},"required":["conceptId","label","domain","score","attempts","lastReviewedAt"],"additionalProperties":true}},"masteryEdges":{"type":"array","items":{"type":"object","properties":{"edgeId":{"type":"string"},"fromConceptId":{"type":"string"},"toConceptId":{"type":"string"},"relation":{"type":"string","enum":["prerequisite","related","part_of"]}},"required":["edgeId","fromConceptId","toConceptId","relation"],"additionalProperties":true}},"courses":{"type":"array","items":{"type":"object","properties":{"sessionId":{"type":"string"},"courseId":{"type":"string"},"title":{"type":"string"},"topic":{"type":"string"},"phase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"pedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"beatsCompleted":{"type":"number"},"totalBeats":{"type":"number"},"summary":{"type":"string"},"errorNotes":{"type":"array","items":{"type":"string"}},"updatedAt":{"type":"string"}},"required":["sessionId","courseId","title","topic","phase","beatsCompleted","totalBeats","errorNotes","updatedAt"],"additionalProperties":true}},"cards":{"type":"array","items":{"type":"object","properties":{"cardId":{"type":"string"},"front":{"type":"string"},"back":{"type":"string"},"reading":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},"sourceSessionId":{"type":"string"},"sourceCourseTitle":{"type":"string"},"state":{"type":"string","enum":["new","learning","review","relearning"]},"stability":{"type":"number","description":"Memory stability in days (time for retrievability to decay to 90%)."},"difficulty":{"type":"number","description":"Intrinsic card difficulty in `[1, 10]`."},"reps":{"type":"number"},"lapses":{"type":"number"},"dueAt":{"type":"string","description":"RFC 3339 UTC timestamp when this card is next due for review."},"lastReviewedAt":{"type":"string","description":"RFC 3339 UTC timestamp of the most recent review, if reviewed."}},"required":["cardId","front","back","tags","state","stability","difficulty","reps","lapses","dueAt"],"additionalProperties":true}},"dueCount":{"type":"number"}},"required":["profile","masteryNodes","masteryEdges","courses","cards","dueCount"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":491,"column":3},
+    },
+    'course/getCoStudyStatus': {
+      service: 'courseRemote',
+      description: 'Query optional LiveShare co-study availability and active classroom share links for one Session.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'target course Session id.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseGetCoStudyStatusRequest',
+            create: _deepseek_ai_dsh_course_course_getCoStudyStatus_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"}},"required":["sessionId"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseGetCoStudyStatusRequest',
+            create: _deepseek_ai_dsh_course_course_getCoStudyStatus_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"}},"required":["sessionId"],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseCoStudyStatus',
+        create: _deepseek_ai_dsh_course_course_getCoStudyStatus_result$schema,
+        description: 'co-study availability and active shares.',
+        jsonSchema: {"type":"object","properties":{"available":{"type":"boolean"},"activeShares":{"type":"array","items":{"type":"object","properties":{"shareId":{"type":"string"},"link":{"type":"string"},"sessionId":{"type":"string"},"allowsFork":{"type":"boolean"},"sessionMode":{"type":"string","enum":["write","view"]},"online":{"type":"boolean"}},"required":["shareId","link","sessionId","allowsFork","sessionMode","online"],"additionalProperties":true}}},"required":["available","activeShares"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":600,"column":9},
     },
     'course/raiseHand': {
       service: 'courseRemote',
@@ -237,9 +852,9 @@ const $remote = createTypertRemoteInfo({
         typeSymbol: '@deepseek-ai/dsh-course/types#CourseRaiseHandValue',
         create: _deepseek_ai_dsh_course_course_raiseHand_result$schema,
         description: 'forked Q&A child Session id, committed phase, and serialized context.',
-        jsonSchema: {"type":"object","properties":{"qaSessionId":{"type":"string"},"phase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"serializedContext":{"type":"string"}},"required":["qaSessionId","phase","serializedContext"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"qaSessionId":{"type":"string"},"phase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"serializedContext":{"type":"string"}},"required":["qaSessionId","phase","serializedContext"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":195,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":338,"column":9},
     },
     'course/resumeFromQa': {
       service: 'courseRemote',
@@ -269,9 +884,171 @@ const $remote = createTypertRemoteInfo({
         typeSymbol: '@deepseek-ai/dsh-course/types#CourseRemoteTransitionValue',
         create: _deepseek_ai_dsh_course_course_resumeFromQa_result$schema,
         description: 'committed transition summary.',
-        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":229,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":372,"column":9},
+    },
+    'course/reviewFlashcard': {
+      service: 'courseRemote',
+      description: 'Grade one FSRS v4.5 flashcard review (`1=Again..4=Easy`) and persist its next due timestamp.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'flashcard id and self-rating.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseReviewCardRequest',
+            create: _deepseek_ai_dsh_course_course_reviewFlashcard_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"cardId":{"type":"string"},"rating":{"type":"number","enum":[1,2,4,3]}},"required":["cardId","rating"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseReviewCardRequest',
+            create: _deepseek_ai_dsh_course_course_reviewFlashcard_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"cardId":{"type":"string"},"rating":{"type":"number","enum":[1,2,4,3]}},"required":["cardId","rating"],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseReviewCardValue',
+        create: _deepseek_ai_dsh_course_course_reviewFlashcard_result$schema,
+        description: 'updated card, interval, retrievability, and remaining due count.',
+        jsonSchema: {"type":"object","properties":{"card":{"type":"object","properties":{"cardId":{"type":"string"},"front":{"type":"string"},"back":{"type":"string"},"reading":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},"sourceSessionId":{"type":"string"},"sourceCourseTitle":{"type":"string"},"state":{"type":"string","enum":["new","learning","review","relearning"]},"stability":{"type":"number","description":"Memory stability in days (time for retrievability to decay to 90%)."},"difficulty":{"type":"number","description":"Intrinsic card difficulty in `[1, 10]`."},"reps":{"type":"number"},"lapses":{"type":"number"},"dueAt":{"type":"string","description":"RFC 3339 UTC timestamp when this card is next due for review."},"lastReviewedAt":{"type":"string","description":"RFC 3339 UTC timestamp of the most recent review, if reviewed."}},"required":["cardId","front","back","tags","state","stability","difficulty","reps","lapses","dueAt"],"additionalProperties":true},"intervalDays":{"type":"number"},"retrievability":{"type":"number"},"dueCount":{"type":"number"}},"required":["card","intervalDays","retrievability","dueCount"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":567,"column":9},
+    },
+    'course/runLabCode': {
+      service: 'courseRemote',
+      description: 'Execute learner code from an editable Lab module through Host `ctx.shell` sandbox when available.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'target Session, file path, language, and code content.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseRunLabRequest',
+            create: _deepseek_ai_dsh_course_course_runLabCode_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"filePath":{"type":"string"},"language":{"type":"string"},"content":{"type":"string"},"moduleId":{"type":"string"}},"required":["sessionId","filePath","language","content"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseRunLabRequest',
+            create: _deepseek_ai_dsh_course_course_runLabCode_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"filePath":{"type":"string"},"language":{"type":"string"},"content":{"type":"string"},"moduleId":{"type":"string"}},"required":["sessionId","filePath","language","content"],"additionalProperties":false},
+          },
+        },
+      ],
+      cancellation: { parameter: 'signal' },
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseRunLabValue',
+        create: _deepseek_ai_dsh_course_course_runLabCode_result$schema,
+        description: 'captured stdout/stderr/exit code and runner kind.',
+        jsonSchema: {"type":"object","properties":{"runOutput":{"type":"object","properties":{"command":{"type":"string"},"stdout":{"type":"string"},"stderr":{"type":"string"},"exit_code":{"type":"number"}},"required":["stdout","stderr","exit_code"],"additionalProperties":true},"runner":{"type":"string","enum":["unavailable","host-shell"]}},"required":["runOutput","runner"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":210,"column":9},
+    },
+    'course/scheduleReview': {
+      service: 'courseRemote',
+      description: 'Create a spaced-repetition review reminder via optional Host `ctx.schedule`.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'timing (`scheduledAt` or `dailyTime` + `timeZone`) and optional source session.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseScheduleReviewRequest',
+            create: _deepseek_ai_dsh_course_course_scheduleReview_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"title":{"type":"string","description":"Optional custom reminder title."},"scheduledAt":{"type":"string","description":"Optional explicit RFC 3339 UTC timestamp for a one-shot review; omits to use next due card or +24h."},"dailyTime":{"type":"string","description":"Optional daily local time (`HH:mm`, e.g. `\"20:00\"`) for a recurring daily review habit."},"timeZone":{"type":"string","description":"IANA timezone (e.g. `\"Asia/Shanghai\"` or `\"UTC\"`) paired with `dailyTime`."},"sourceSessionId":{"type":"string","description":"Optional source course SessionId whose context & error notes should be attached."}},"required":[],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseScheduleReviewRequest',
+            create: _deepseek_ai_dsh_course_course_scheduleReview_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"title":{"type":"string","description":"Optional custom reminder title."},"scheduledAt":{"type":"string","description":"Optional explicit RFC 3339 UTC timestamp for a one-shot review; omits to use next due card or +24h."},"dailyTime":{"type":"string","description":"Optional daily local time (`HH:mm`, e.g. `\"20:00\"`) for a recurring daily review habit."},"timeZone":{"type":"string","description":"IANA timezone (e.g. `\"Asia/Shanghai\"` or `\"UTC\"`) paired with `dailyTime`."},"sourceSessionId":{"type":"string","description":"Optional source course SessionId whose context & error notes should be attached."}},"required":[],"additionalProperties":false},
+          },
+        },
+      ],
+      cancellation: { parameter: 'signal' },
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseScheduleReviewValue',
+        create: _deepseek_ai_dsh_course_course_scheduleReview_result$schema,
+        description: 'schedule receipt or `schedule-unavailable`.',
+        jsonSchema: {"type":"object","properties":{"scheduled":{"type":"boolean"},"scheduleId":{"type":"string"},"scheduledAt":{"type":"string"},"title":{"type":"string"},"dueCardCount":{"type":"number"},"reason":{"type":"string","const":"schedule-unavailable"}},"required":["scheduled","title","dueCardCount"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":582,"column":9},
+    },
+    'course/setPedagogyMode': {
+      service: 'courseRemote',
+      description: 'Switch the active teaching pedagogy mode (`lecture | socratic | workshop | feynman | roleplay | podcast | deep_read | drill`).',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'target Session and desired pedagogy mode.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseSetPedagogyModeRequest',
+            create: _deepseek_ai_dsh_course_course_setPedagogyMode_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"mode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]}},"required":["sessionId","mode"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseSetPedagogyModeRequest',
+            create: _deepseek_ai_dsh_course_course_setPedagogyMode_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"mode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]}},"required":["sessionId","mode"],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseRemoteTransitionValue',
+        create: _deepseek_ai_dsh_course_course_setPedagogyMode_result$schema,
+        description: 'committed transition summary.',
+        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":391,"column":9},
+    },
+    'course/shareCoStudyClassroom': {
+      service: 'courseRemote',
+      description: 'Publish a LiveShare co-study classroom link (`allowsFork: true`, `sessionMode: \'view\'`).',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'target course Session id and optional title / TTL.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseShareCoStudyRequest',
+            create: _deepseek_ai_dsh_course_course_shareCoStudyClassroom_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"title":{"type":"string"},"ttlMinutes":{"type":"number"}},"required":["sessionId"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseShareCoStudyRequest',
+            create: _deepseek_ai_dsh_course_course_shareCoStudyClassroom_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"title":{"type":"string"},"ttlMinutes":{"type":"number"}},"required":["sessionId"],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseCoStudyShareInfo',
+        create: _deepseek_ai_dsh_course_course_shareCoStudyClassroom_result$schema,
+        description: 'created classroom share link metadata.',
+        jsonSchema: {"type":"object","properties":{"shareId":{"type":"string"},"link":{"type":"string"},"sessionId":{"type":"string"},"allowsFork":{"type":"boolean"},"sessionMode":{"type":"string","enum":["write","view"]},"online":{"type":"boolean"}},"required":["shareId","link","sessionId","allowsFork","sessionMode","online"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":615,"column":9},
     },
     'course/skipCheckpoint': {
       service: 'courseRemote',
@@ -301,13 +1078,13 @@ const $remote = createTypertRemoteInfo({
         typeSymbol: '@deepseek-ai/dsh-course/types#CourseRemoteTransitionValue',
         create: _deepseek_ai_dsh_course_course_skipCheckpoint_result$schema,
         description: 'committed transition summary.',
-        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":174,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":317,"column":9},
     },
     'course/startCourse': {
       service: 'courseRemote',
-      description: 'Enter `PLANNING` from `IDLE` for a live Session.',
+      description: 'Start a new course from `IDLE` or `COMPLETED` in either `PLANNING` or instant `TEACHING` mode.',
       invocation: { kind: 'direct' },
       parameters: [
         {
@@ -318,13 +1095,13 @@ const $remote = createTypertRemoteInfo({
             mode: 'strict',
             typeSymbol: '@deepseek-ai/dsh-course/types#CourseStartRequest',
             create: _deepseek_ai_dsh_course_course_startCourse_parameter_0$schema,
-            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"topic":{"type":"string"},"outlineGoal":{"type":"string"},"targetLevel":{"type":"string"}},"required":["sessionId","topic"],"additionalProperties":true},
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"topic":{"type":"string"},"outlineGoal":{"type":"string"},"targetLevel":{"type":"string"},"startMode":{"type":"string","enum":["planned","instant"]},"pedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]}},"required":["sessionId","topic"],"additionalProperties":true},
           },
           strictCodec: {
             mode: 'strict',
             typeSymbol: '@deepseek-ai/dsh-course/types#CourseStartRequest',
             create: _deepseek_ai_dsh_course_course_startCourse_parameter_0_strict$schema,
-            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"topic":{"type":"string"},"outlineGoal":{"type":"string"},"targetLevel":{"type":"string"}},"required":["sessionId","topic"],"additionalProperties":false},
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"topic":{"type":"string"},"outlineGoal":{"type":"string"},"targetLevel":{"type":"string"},"startMode":{"type":"string","enum":["planned","instant"]},"pedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]}},"required":["sessionId","topic"],"additionalProperties":false},
           },
         },
       ],
@@ -333,9 +1110,41 @@ const $remote = createTypertRemoteInfo({
         typeSymbol: '@deepseek-ai/dsh-course/types#CourseRemoteTransitionValue',
         create: _deepseek_ai_dsh_course_course_startCourse_result$schema,
         description: 'committed transition summary.',
-        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":105,"column":3},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":137,"column":3},
+    },
+    'course/steerCourse': {
+      service: 'courseRemote',
+      description: 'Send a mid-lesson ambient learner steering cue (`slower | faster | analogy | hands_on`).',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'target Session, steering signal, and optional note.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseSteerRequest',
+            create: _deepseek_ai_dsh_course_course_steerCourse_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"signal":{"type":"string","enum":["slower","faster","analogy","hands_on"]},"note":{"type":"string"}},"required":["sessionId","signal"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseSteerRequest',
+            create: _deepseek_ai_dsh_course_course_steerCourse_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"signal":{"type":"string","enum":["slower","faster","analogy","hands_on"]},"note":{"type":"string"}},"required":["sessionId","signal"],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseRemoteTransitionValue',
+        create: _deepseek_ai_dsh_course_course_steerCourse_result$schema,
+        description: 'committed transition summary.',
+        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":407,"column":9},
     },
     'course/submitCheckpoint': {
       service: 'courseRemote',
@@ -365,9 +1174,73 @@ const $remote = createTypertRemoteInfo({
         typeSymbol: '@deepseek-ai/dsh-course/types#CourseRemoteTransitionValue',
         create: _deepseek_ai_dsh_course_course_submitCheckpoint_result$schema,
         description: 'committed transition summary.',
-        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":154,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":297,"column":9},
+    },
+    'course/submitLabWork': {
+      service: 'courseRemote',
+      description: 'Submit learner lab code and optional run output back to the live Agent tutor for review.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'target Session, edited buffer, language, and optional run output/note.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseSubmitLabRequest',
+            create: _deepseek_ai_dsh_course_course_submitLabWork_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"filePath":{"type":"string"},"language":{"type":"string"},"content":{"type":"string"},"moduleId":{"type":"string"},"runOutput":{"type":"object","properties":{"command":{"type":"string"},"stdout":{"type":"string"},"stderr":{"type":"string"},"exit_code":{"type":"number"}},"required":["stdout","stderr","exit_code"],"additionalProperties":true},"note":{"type":"string"}},"required":["sessionId","filePath","language","content"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseSubmitLabRequest',
+            create: _deepseek_ai_dsh_course_course_submitLabWork_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"filePath":{"type":"string"},"language":{"type":"string"},"content":{"type":"string"},"moduleId":{"type":"string"},"runOutput":{"type":"object","properties":{"command":{"type":"string"},"stdout":{"type":"string"},"stderr":{"type":"string"},"exit_code":{"type":"number"}},"required":["stdout","stderr","exit_code"],"additionalProperties":false},"note":{"type":"string"}},"required":["sessionId","filePath","language","content"],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseRemoteTransitionValue',
+        create: _deepseek_ai_dsh_course_course_submitLabWork_result$schema,
+        description: 'transition summary.',
+        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":232,"column":9},
+    },
+    'course/submitWidgetAction': {
+      service: 'courseRemote',
+      description: 'Submit a learner\'s interactive Micro-Widget action (and optional whiteboard visual snapshot) back to the Host course state machine and live Agent tutor.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'target Session, module id, widget type, action type, summary, payload, and optional snapshot image.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseSubmitWidgetActionRequest',
+            create: _deepseek_ai_dsh_course_course_submitWidgetAction_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"moduleId":{"type":"string"},"widgetType":{"type":"string"},"actionType":{"type":"string","enum":["whiteboard_submit_snapshot","mindmap_select_node","mindmap_fill_node","timeline_submit_order","practice_submit_result","roleplay_send_reply","widget_custom_action"]},"summary":{"type":"string"},"payload":{"type":"object","properties":{},"required":[],"additionalProperties":true},"snapshotImage":{"type":"object","properties":{"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp"]},"dataBase64":{"type":"string"},"name":{"type":"string"},"region":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"width":{"type":"number"},"height":{"type":"number"}},"required":["x","y","width","height"],"additionalProperties":true}},"required":["mediaType","dataBase64"],"additionalProperties":true}},"required":["sessionId","moduleId","widgetType","actionType","summary"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseSubmitWidgetActionRequest',
+            create: _deepseek_ai_dsh_course_course_submitWidgetAction_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"moduleId":{"type":"string"},"widgetType":{"type":"string"},"actionType":{"type":"string","enum":["whiteboard_submit_snapshot","mindmap_select_node","mindmap_fill_node","timeline_submit_order","practice_submit_result","roleplay_send_reply","widget_custom_action"]},"summary":{"type":"string"},"payload":{"type":"object","properties":{},"required":[],"additionalProperties":true},"snapshotImage":{"type":"object","properties":{"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp"]},"dataBase64":{"type":"string"},"name":{"type":"string"},"region":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"width":{"type":"number"},"height":{"type":"number"}},"required":["x","y","width","height"],"additionalProperties":false}},"required":["mediaType","dataBase64"],"additionalProperties":false}},"required":["sessionId","moduleId","widgetType","actionType","summary"],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseSubmitWidgetActionValue',
+        create: _deepseek_ai_dsh_course_course_submitWidgetAction_result$schema,
+        description: 'transition summary and whether the snapshot was attached to the tutor vision channel.',
+        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]},"imageAttached":{"type":"boolean"}},"required":["previousPhase","nextPhase","eventType","imageAttached"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":256,"column":9},
     },
     'course/synthesizeBeat': {
       service: 'courseRemote',
@@ -401,7 +1274,170 @@ const $remote = createTypertRemoteInfo({
         description: 'whole-sample PCM frames in playback order.',
         jsonSchema: {"type":"object","properties":{"pcm":{"type":"string","description":"Base64-encoded 16-bit signed little-endian mono PCM samples."},"sampleRate":{"type":"number","description":"Samples per second of the encoded PCM frame."}},"required":["pcm","sampleRate"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":262,"column":10},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":647,"column":10},
+    },
+    'course/synthesizeSample': {
+      service: 'courseRemote',
+      description: 'Stream a short voice sample via Host `ctx.textToSpeech` for plugin settings auditioning.',
+      mode: 'stream',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'requested voice id and optional preview phrase.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseSynthesizeSampleRequest',
+            create: _deepseek_ai_dsh_course_course_synthesizeSample_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"voice":{"type":"string"},"text":{"type":"string"}},"required":["voice"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseSynthesizeSampleRequest',
+            create: _deepseek_ai_dsh_course_course_synthesizeSample_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"voice":{"type":"string"},"text":{"type":"string"}},"required":["voice"],"additionalProperties":false},
+          },
+        },
+      ],
+      cancellation: { parameter: 'signal' },
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseBeatAudioFrame',
+        create: _deepseek_ai_dsh_course_course_synthesizeSample_result$schema,
+        description: 'streamed 16-bit mono PCM audio frames.',
+        jsonSchema: {"type":"object","properties":{"pcm":{"type":"string","description":"Base64-encoded 16-bit signed little-endian mono PCM samples."},"sampleRate":{"type":"number","description":"Samples per second of the encoded PCM frame."}},"required":["pcm","sampleRate"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":470,"column":10},
+    },
+    'course/transcribeVoice': {
+      service: 'courseRemote',
+      description: 'Transcribe learner-recorded WAV audio through Host `ctx.speechToText`.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'base64 WAV audio payload and optional language hint.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseTranscribeVoiceRequest',
+            create: _deepseek_ai_dsh_course_course_transcribeVoice_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"audioBase64":{"type":"string","description":"Base64-encoded 16-bit mono WAV bytes."},"language":{"type":"string","description":"Optional language hint (`auto`, `zh`, `en`, `ja`, `ko`, `yue`, etc.)."}},"required":["audioBase64"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseTranscribeVoiceRequest',
+            create: _deepseek_ai_dsh_course_course_transcribeVoice_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"audioBase64":{"type":"string","description":"Base64-encoded 16-bit mono WAV bytes."},"language":{"type":"string","description":"Optional language hint (`auto`, `zh`, `en`, `ja`, `ko`, `yue`, etc.)."}},"required":["audioBase64"],"additionalProperties":false},
+          },
+        },
+      ],
+      cancellation: { parameter: 'signal' },
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseTranscribeVoiceValue',
+        create: _deepseek_ai_dsh_course_course_transcribeVoice_result$schema,
+        description: 'transcribed text and timing metadata.',
+        jsonSchema: {"type":"object","properties":{"text":{"type":"string"},"audioSeconds":{"type":"number"},"inferenceSeconds":{"type":"number"}},"required":["text","audioSeconds","inferenceSeconds"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":451,"column":9},
+    },
+    'course/updateLearnerProfile': {
+      service: 'courseRemote',
+      description: 'Update persistent learner profile and personal analogy preferences in `course-brain`.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'partial profile fields.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseUpdateProfileRequest',
+            create: _deepseek_ai_dsh_course_course_updateLearnerProfile_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"displayName":{"type":"string"},"background":{"type":"string"},"preferredLanguage":{"type":"string"},"defaultPedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"analogies":{"type":"array","items":{"type":"string"}}},"required":[],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseUpdateProfileRequest',
+            create: _deepseek_ai_dsh_course_course_updateLearnerProfile_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"displayName":{"type":"string"},"background":{"type":"string"},"preferredLanguage":{"type":"string"},"defaultPedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"analogies":{"type":"array","items":{"type":"string"}}},"required":[],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#LearnerProfile',
+        create: _deepseek_ai_dsh_course_course_updateLearnerProfile_result$schema,
+        description: 'saved {@link LearnerProfile}.',
+        jsonSchema: {"type":"object","properties":{"displayName":{"type":"string"},"background":{"type":"string"},"preferredLanguage":{"type":"string"},"defaultPedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"analogies":{"type":"array","items":{"type":"string"}},"updatedAt":{"type":"string"}},"required":["displayName","background","preferredLanguage","defaultPedagogyMode","analogies","updatedAt"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":539,"column":9},
+    },
+    'course/updateOutlineChapters': {
+      service: 'courseRemote',
+      description: 'Update learner-selected syllabus chapters during `PLANNING` and optionally confirm them to start teaching.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'target Session, edited chapters, and optional confirm flag.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseUpdateOutlineChaptersRequest',
+            create: _deepseek_ai_dsh_course_course_updateOutlineChapters_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"chapters":{"type":"array","items":{"type":"object","properties":{"chapterId":{"type":"string"},"title":{"type":"string"},"summary":{"type":"string"},"estimatedBeats":{"type":"number"},"included":{"type":"boolean"}},"required":["chapterId","title","included"],"additionalProperties":true}},"confirm":{"type":"boolean"}},"required":["sessionId","chapters"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseUpdateOutlineChaptersRequest',
+            create: _deepseek_ai_dsh_course_course_updateOutlineChapters_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"chapters":{"type":"array","items":{"type":"object","properties":{"chapterId":{"type":"string"},"title":{"type":"string"},"summary":{"type":"string"},"estimatedBeats":{"type":"number"},"included":{"type":"boolean"}},"required":["chapterId","title","included"],"additionalProperties":false}},"confirm":{"type":"boolean"}},"required":["sessionId","chapters"],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseRemoteTransitionValue',
+        create: _deepseek_ai_dsh_course_course_updateOutlineChapters_result$schema,
+        description: 'committed transition summary.',
+        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":187,"column":9},
+    },
+    'course/upsertMasteryNode': {
+      service: 'courseRemote',
+      description: 'Upsert a concept node (and optional prerequisite edges) in the cross-session Knowledge Star Map.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'concept details and mastery score.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseUpsertMasteryRequest',
+            create: _deepseek_ai_dsh_course_course_upsertMasteryNode_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"conceptId":{"type":"string"},"label":{"type":"string"},"domain":{"type":"string"},"score":{"type":"number"},"notes":{"type":"string"},"sourceSessionId":{"type":"string"},"prerequisiteIds":{"type":"array","items":{"type":"string"}}},"required":["label","score"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseUpsertMasteryRequest',
+            create: _deepseek_ai_dsh_course_course_upsertMasteryNode_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"conceptId":{"type":"string"},"label":{"type":"string"},"domain":{"type":"string"},"score":{"type":"number"},"notes":{"type":"string"},"sourceSessionId":{"type":"string"},"prerequisiteIds":{"type":"array","items":{"type":"string"}}},"required":["label","score"],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#MasteryNode',
+        create: _deepseek_ai_dsh_course_course_upsertMasteryNode_result$schema,
+        description: 'saved {@link MasteryNode}.',
+        jsonSchema: {"type":"object","properties":{"conceptId":{"type":"string"},"label":{"type":"string"},"domain":{"type":"string"},"score":{"type":"number","description":"Estimated mastery score in `[0, 1]`."},"attempts":{"type":"number"},"lastReviewedAt":{"type":"string"},"notes":{"type":"string"},"sourceSessionId":{"type":"string"}},"required":["conceptId","label","domain","score","attempts","lastReviewedAt"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":553,"column":9},
     },
   },
 }, z)
@@ -430,6 +1466,13 @@ export const TYPERT = {
             "jsDoc": "/** Host TTS backend backed by optional `ctx.textToSpeech`. */"
           },
           {
+            "kind": "property",
+            "name": "brain",
+            "signature": "readonly brain: CourseBrainStore",
+            "summary": "Cross-session Personal Learning Brain store backed by optional `ctx.storageDomain`.",
+            "jsDoc": "/** Cross-session Personal Learning Brain store backed by optional `ctx.storageDomain`. */"
+          },
+          {
             "kind": "method",
             "name": "getState",
             "signature": "getState(session: Session): CourseState",
@@ -447,8 +1490,36 @@ export const TYPERT = {
             "kind": "method",
             "name": "startPlanning",
             "signature": "startPlanning(session: Session, input: StartPlanningInput): CourseTransitionResult",
-            "summary": "Enter `PLANNING` from `IDLE` for a new course topic.",
-            "jsDoc": "/**\n * Enter `PLANNING` from `IDLE` for a new course topic.\n * @param session - target Session.\n * @param input - topic and optional planning goal/target level.\n * @returns committed transition result.\n */"
+            "summary": "Enter `PLANNING` from `IDLE` or `COMPLETED` for a new course topic.",
+            "jsDoc": "/**\n * Enter `PLANNING` from `IDLE` or `COMPLETED` for a new course topic.\n * @param session - target Session.\n * @param input - topic and optional planning goal/target level.\n * @returns committed transition result.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "startInstantTeaching",
+            "signature": "startInstantTeaching(session: Session, input: StartInstantTeachingInput): CourseTransitionResult",
+            "summary": "Fast-launch directly into `TEACHING` from `IDLE` or `COMPLETED` without blocking on `PLANNING`.",
+            "jsDoc": "/**\n * Fast-launch directly into `TEACHING` from `IDLE` or `COMPLETED` without blocking on `PLANNING`.\n * @param session - target Session.\n * @param input - topic and optional title, goal, target level, or beat estimate.\n * @returns committed transition result.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "proposeOutlineChapters",
+            "signature": "proposeOutlineChapters(session: Session, chapters: readonly CourseOutlineChapter[]): CourseTransitionResult",
+            "summary": "Publish editable syllabus chapters during `PLANNING` for collaborative learner review.",
+            "jsDoc": "/**\n * Publish editable syllabus chapters during `PLANNING` for collaborative learner review.\n * @param session - target Session currently in `PLANNING`.\n * @param chapters - proposed course chapters.\n * @returns committed transition result.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "updateOutlineChapters",
+            "signature": "updateOutlineChapters( session: Session, chapters: readonly CourseOutlineChapter[], confirm: boolean = false, ): Promise<CourseTransitionResult>",
+            "summary": "Persist learner-edited outline chapters during `PLANNING` and optionally confirm them to the live Agent.",
+            "jsDoc": "/**\n * Persist learner-edited outline chapters during `PLANNING` and optionally confirm them to the live Agent.\n * @param session - target Session currently in `PLANNING`.\n * @param chapters - updated chapters with learner `included` toggles.\n * @param confirm - when true, notifies the live Agent with the learner's finalized chapter selection.\n * @returns committed transition result.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "reportPlanningProgress",
+            "signature": "reportPlanningProgress(session: Session, artifact: VerifiedArtifact): CourseTransitionResult",
+            "summary": "Record an incrementally verified artifact during `PLANNING` so the Stage checklist updates live.",
+            "jsDoc": "/**\n * Record an incrementally verified artifact during `PLANNING` so the Stage checklist updates live.\n * @param session - target Session currently in `PLANNING`.\n * @param artifact - verified artifact metadata (`kind`, `label`, optional `summary`).\n * @returns committed transition result.\n */"
           },
           {
             "kind": "method",
@@ -477,6 +1548,48 @@ export const TYPERT = {
             "signature": "mountSim(session: Session, payload: StageMountSimPayload): CourseTransitionResult",
             "summary": "Mount a sandboxed Canvas/SVG simulation on the Interactive Sim pane during `TEACHING`.",
             "jsDoc": "/**\n * Mount a sandboxed Canvas/SVG simulation on the Interactive Sim pane during `TEACHING`.\n * @param session - target Session.\n * @param payload - simulation bundle and control definitions.\n * @returns committed transition result including UTF-8 bundle size.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "presentStage",
+            "signature": "presentStage(session: Session, payload: StagePresentPayload): CourseTransitionResult",
+            "summary": "Present or replace a polymorphic universal stage module (`canvas`, `lab`, `studio`, `source`, or `widget`) during `TEACHING`.",
+            "jsDoc": "/**\n * Present or replace a polymorphic universal stage module (`canvas`, `lab`, `studio`, `source`, or `widget`) during `TEACHING`.\n * @param session - target Session.\n * @param payload - module payload and layout intent.\n * @returns committed transition result.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "patchStage",
+            "signature": "patchStage(session: Session, payload: StagePatchPayload): CourseTransitionResult",
+            "summary": "Apply a surgical incremental update to an already-mounted stage module during `TEACHING`.",
+            "jsDoc": "/**\n * Apply a surgical incremental update to an already-mounted stage module during `TEACHING`.\n * @param session - target Session.\n * @param payload - incremental patch fields matching the target module kind.\n * @returns committed transition result.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "setStageLayout",
+            "signature": "setStageLayout(session: Session, payload: StageLayoutPayload): CourseTransitionResult",
+            "summary": "Arrange active modules across `focus`, `split-horizontal`, `split-vertical`, or `gallery` during `TEACHING`.",
+            "jsDoc": "/**\n * Arrange active modules across `focus`, `split-horizontal`, `split-vertical`, or `gallery` during `TEACHING`.\n * @param session - target Session.\n * @param payload - layout mode and optional ordered visible module ids.\n * @returns committed transition result.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "runLabCode",
+            "signature": "runLabCode(session: Session, input: RunLabCodeInput): Promise<CourseRunLabValue>",
+            "summary": "Execute a learner's edited hands-on lab buffer through Host `ctx.shell` when available.",
+            "jsDoc": "/**\n * Execute a learner's edited hands-on lab buffer through Host `ctx.shell` when available.\n * @param session - active course Session.\n * @param input - file path, language, code buffer, optional module id, and abort signal.\n * @returns captured stdout/stderr/exit code and runner classification.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "submitLabWork",
+            "signature": "submitLabWork(session: Session, input: SubmitLabWorkInput): Promise<CourseTransitionResult>",
+            "summary": "Submit a learner's hands-on lab code (and optional execution output) back to the live Agent tutor.",
+            "jsDoc": "/**\n * Submit a learner's hands-on lab code (and optional execution output) back to the live Agent tutor.\n * @param session - target Session.\n * @param input - edited file path, language, buffer text, optional run output, and learner note.\n * @returns committed transition summary (keeping the current course phase).\n */"
+          },
+          {
+            "kind": "method",
+            "name": "submitWidgetAction",
+            "signature": "submitWidgetAction( session: Session, input: SubmitWidgetActionInput, ): Promise<CourseSubmitWidgetActionValue>",
+            "summary": "Handle a learner's interactive micro-widget submission (whiteboard cropped PNG snapshot, mindmap node fill-in, timeline sort attempt, practice card mastery summary, or roleplay reply).",
+            "jsDoc": "/**\n * Handle a learner's interactive micro-widget submission (whiteboard cropped PNG snapshot,\n * mindmap node fill-in, timeline sort attempt, practice card mastery summary, or roleplay reply).\n * Persists optional visual snapshots via `ctx.attachments` as real `ImageBlock`s when available,\n * updates durable widget state for direct learner inputs, and wakes the live Agent tutor.\n * @param session - target Session.\n * @param input - widget action metadata, optional JSON payload, and optional encoded snapshot image.\n * @returns transition summary and whether a raster image was attached to the tutor message.\n */"
           },
           {
             "kind": "method",
@@ -529,10 +1642,87 @@ export const TYPERT = {
           },
           {
             "kind": "method",
+            "name": "setPedagogyMode",
+            "signature": "setPedagogyMode(session: Session, mode: PedagogyMode): Promise<CourseTransitionResult>",
+            "summary": "Switch the active teaching pedagogy mode (`lecture | socratic | workshop | feynman | roleplay | podcast | deep_read | drill`) and notify the live Agent so subsequent beats immediately adapt.",
+            "jsDoc": "/**\n * Switch the active teaching pedagogy mode (`lecture | socratic | workshop | feynman | roleplay | podcast | deep_read | drill`)\n * and notify the live Agent so subsequent beats immediately adapt.\n * @param session - target Session.\n * @param mode - desired pedagogy mode.\n * @returns committed transition result.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "steerCourse",
+            "signature": "steerCourse( session: Session, signal: CourseSteeringSignal, note?: string, ): Promise<CourseTransitionResult>",
+            "summary": "Apply a lightweight mid-lesson ambient learner steering cue (`slower | faster | analogy | hands_on`) without interrupting the current beat playback.",
+            "jsDoc": "/**\n * Apply a lightweight mid-lesson ambient learner steering cue (`slower | faster | analogy | hands_on`)\n * without interrupting the current beat playback.\n * @param session - target Session.\n * @param signal - learner pacing/style steering cue.\n * @param note - optional learner remark.\n * @returns committed transition result.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "exportCourse",
+            "signature": "exportCourse(session: Session, format: CourseExportFormat): CourseExportValue",
+            "summary": "Generate a take-away export artifact (`markdown`, `anki_csv`, or `offline_html`) from the Session's course state.",
+            "jsDoc": "/**\n * Generate a take-away export artifact (`markdown`, `anki_csv`, or `offline_html`) from the Session's course state.\n * @param session - target Session.\n * @param format - desired export format.\n * @returns downloadable filename, MIME type, and file content.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "transcribeVoice",
+            "signature": "transcribeVoice( request: CourseTranscribeVoiceRequest, signal: AbortSignal, ): Promise<CourseTranscribeVoiceValue>",
+            "summary": "Transcribe recorded learner speech via Host `ctx.speechToText`.",
+            "jsDoc": "/**\n * Transcribe recorded learner speech via Host `ctx.speechToText`.\n * @param request - base64-encoded WAV audio and optional language hint.\n * @param signal - cancellation signal.\n * @returns transcribed text and timing metadata.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "getBrainSnapshot",
+            "signature": "getBrainSnapshot(): CourseBrainSnapshot",
+            "summary": "Read the current cross-session Personal Learning Brain snapshot (profile, mastery graph, course library, and FSRS review cards).",
+            "jsDoc": "/**\n * Read the current cross-session Personal Learning Brain snapshot (profile, mastery graph,\n * course library, and FSRS review cards).\n * @returns JSON-safe {@link CourseBrainSnapshot}.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "updateLearnerProfile",
+            "signature": "updateLearnerProfile(request: CourseUpdateProfileRequest): Promise<LearnerProfile>",
+            "summary": "Update persistent learner profile and personal analogy preferences in `course-brain`.",
+            "jsDoc": "/**\n * Update persistent learner profile and personal analogy preferences in `course-brain`.\n * @param request - partial learner profile updates.\n * @returns updated {@link LearnerProfile}.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "upsertMasteryNode",
+            "signature": "upsertMasteryNode(request: CourseUpsertMasteryRequest): Promise<MasteryNode>",
+            "summary": "Upsert a concept node (and optional prerequisite edges) in the cross-session Knowledge Star Map.",
+            "jsDoc": "/**\n * Upsert a concept node (and optional prerequisite edges) in the cross-session Knowledge Star Map.\n * @param request - concept label, score, domain, and optional prerequisite ids.\n * @returns committed {@link MasteryNode}.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "reviewFlashcard",
+            "signature": "async reviewFlashcard(request: CourseReviewCardRequest): Promise<CourseReviewCardValue>",
+            "summary": "Record one FSRS v4.5 spaced-repetition review rating (`1=Again..4=Easy`) for a flashcard.",
+            "jsDoc": "/**\n * Record one FSRS v4.5 spaced-repetition review rating (`1=Again..4=Easy`) for a flashcard.\n * @param request - card id and learner rating.\n * @returns updated card, interval, retrievability, and remaining due count.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "scheduleReview",
+            "signature": "async scheduleReview( request: CourseScheduleReviewRequest, signal?: AbortSignal, ): Promise<CourseScheduleReviewValue>",
+            "summary": "Schedule a spaced-repetition micro-review reminder via Host `ctx.schedule`, embedding top due FSRS cards and prior misconception notes from `course-brain` so the fired reminder launches a focused 3-minute review session with original context.",
+            "jsDoc": "/**\n * Schedule a spaced-repetition micro-review reminder via Host `ctx.schedule`, embedding\n * top due FSRS cards and prior misconception notes from `course-brain` so the fired\n * reminder launches a focused 3-minute review session with original context.\n * @param request - schedule timing (explicit `scheduledAt`, `dailyTime`+`timeZone`, or next due card).\n * @param signal - optional cancellation signal.\n * @returns schedule receipt or graceful `schedule-unavailable` status when `ctx.schedule` is unmounted.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "getCoStudyStatus",
+            "signature": "async getCoStudyStatus(session: Session): Promise<CourseCoStudyStatus>",
+            "summary": "Query optional Host `ctx.liveshareShares` availability and active co-study classroom links for one course Session.",
+            "jsDoc": "/**\n * Query optional Host `ctx.liveshareShares` availability and active co-study classroom links\n * for one course Session. Returns `{ available: false, activeShares: [] }` when LiveShare is unmounted.\n * @param session - active course Session.\n * @returns co-study share status.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "shareCoStudyClassroom",
+            "signature": "async shareCoStudyClassroom( session: Session, request: Omit<CourseShareCoStudyRequest, 'sessionId'> = {}, ): Promise<CourseCoStudyShareInfo>",
+            "summary": "Publish a live Co-Study classroom link via optional `ctx.liveshareShares` with `sessionMode: 'view'` and `allowsFork: true` so co-learners follow the teacher's live stage in sync while every participant's Raise-Hand Q&A fork stays strictly isolated.",
+            "jsDoc": "/**\n * Publish a live Co-Study classroom link via optional `ctx.liveshareShares` with\n * `sessionMode: 'view'` and `allowsFork: true` so co-learners follow the teacher's live\n * stage in sync while every participant's Raise-Hand Q&A fork stays strictly isolated.\n * @param session - active course Session.\n * @param request - optional display title and TTL minutes.\n * @returns created share link metadata.\n */"
+          },
+          {
+            "kind": "method",
             "name": "completeCourse",
             "signature": "completeCourse(session: Session, summary?: string): CourseTransitionResult",
-            "summary": "Complete the active course and transition `TEACHING -> IDLE`.",
-            "jsDoc": "/**\n * Complete the active course and transition `TEACHING -> IDLE`.\n * @param session - target Session.\n * @param summary - optional final course summary.\n * @returns committed transition result.\n */"
+            "summary": "Complete the active course and transition `TEACHING -> COMPLETED`, preserving the full stage for review.",
+            "jsDoc": "/**\n * Complete the active course and transition `TEACHING -> COMPLETED`, preserving the full stage for review.\n * @param session - target Session.\n * @param summary - optional final course summary.\n * @returns committed transition result.\n */"
           },
           {
             "kind": "method",
@@ -564,7 +1754,7 @@ export const TYPERT = {
           },
           {
             "name": "ActiveCheckpoint",
-            "declaration": "export interface ActiveCheckpoint {\n    readonly checkpointId: string;\n    readonly beatId: string;\n    readonly kind: CheckpointKind;\n    readonly question: string;\n    readonly spokenPrompt?: string | undefined;\n    readonly options?: readonly CheckpointOption[] | undefined;\n    readonly anchor?: CheckpointAnchor | undefined;\n    readonly allowSkip: boolean;\n}"
+            "declaration": "export interface ActiveCheckpoint {\n    readonly checkpointId: string;\n    readonly beatId: string;\n    readonly kind: CheckpointKind;\n    readonly question: string;\n    readonly spokenPrompt?: string | undefined;\n    readonly options?: readonly CheckpointOption[] | undefined;\n    readonly anchor?: CheckpointAnchor | undefined;\n    readonly allowSkip: boolean;\n    readonly hints?: readonly string[] | undefined;\n}"
           },
           {
             "name": "ActiveQaState",
@@ -585,6 +1775,14 @@ export const TYPERT = {
           {
             "name": "AllowedModelRoute",
             "declaration": "export interface AllowedModelRoute {\n    readonly provider: string;\n    readonly model: string;\n}"
+          },
+          {
+            "name": "AnnotatedBlock",
+            "declaration": "export interface AnnotatedBlock {\n    readonly blockId: string;\n    readonly kind: CanvasBlockKind;\n    readonly title?: string | undefined;\n    readonly content: string;\n    readonly parallelContent?: string | undefined;\n    readonly parallelLabel?: string | undefined;\n    readonly badge?: string | undefined;\n    readonly imageUrl?: string | undefined;\n    readonly imageAlt?: string | undefined;\n    readonly annotations?: readonly AnnotatedTerm[] | undefined;\n}"
+          },
+          {
+            "name": "AnnotatedTerm",
+            "declaration": "export interface AnnotatedTerm {\n    readonly term: string;\n    readonly reading?: string | undefined;\n    readonly tag?: string | undefined;\n    readonly note: string;\n}"
           },
           {
             "name": "ApprovalOutcome",
@@ -620,11 +1818,15 @@ export const TYPERT = {
           },
           {
             "name": "BeatEntry",
-            "declaration": "export interface BeatEntry {\n    readonly beatId: string;\n    readonly beatSeq: number;\n    readonly spokenScript: string;\n    readonly syncTarget?: BeatSyncTarget | undefined;\n    readonly speechRate: number;\n    readonly pauseAfterMs: number;\n    readonly prefetchHint?: string | undefined;\n}"
+            "declaration": "export interface BeatEntry {\n    readonly beatId: string;\n    readonly beatSeq: number;\n    readonly spokenScript: string;\n    readonly syncTarget?: BeatSyncTarget | undefined;\n    readonly speechRate: number;\n    readonly pauseAfterMs: number;\n    readonly prefetchHint?: string | undefined;\n    readonly speaker?: BeatSpeaker | undefined;\n}"
+          },
+          {
+            "name": "BeatSpeaker",
+            "declaration": "export type BeatSpeaker = 'host' | 'cohost' | 'character_a' | 'character_b';"
           },
           {
             "name": "BeatSyncTarget",
-            "declaration": "export interface BeatSyncTarget {\n    readonly pane: CoursePane;\n    readonly mathStepId?: string | undefined;\n    readonly codeLines?: readonly number[] | undefined;\n    readonly simId?: string | undefined;\n}"
+            "declaration": "export interface BeatSyncTarget {\n    readonly pane: CoursePane;\n    readonly mathStepId?: string | undefined;\n    readonly codeLines?: readonly number[] | undefined;\n    readonly simId?: string | undefined;\n    readonly moduleId?: string | undefined;\n    readonly blockId?: string | undefined;\n}"
           },
           {
             "name": "Branded",
@@ -633,6 +1835,14 @@ export const TYPERT = {
           {
             "name": "BrandedNumber",
             "declaration": "export type BrandedNumber<B extends string> = number & { readonly [BRAND]: B; };"
+          },
+          {
+            "name": "CanvasBlockKind",
+            "declaration": "export type CanvasBlockKind = 'heading' | 'prose' | 'comparison' | 'callout' | 'quote' | 'media';"
+          },
+          {
+            "name": "CanvasStageModule",
+            "declaration": "export interface CanvasStageModule {\n    readonly kind: 'canvas';\n    readonly moduleId: string;\n    readonly beatId: string;\n    readonly title: string;\n    readonly subtitle?: string | undefined;\n    readonly markdown?: string | undefined;\n    readonly blocks: readonly AnnotatedBlock[];\n    readonly highlightedBlockId: string | null;\n    readonly revision: number;\n}"
           },
           {
             "name": "CheckpointAnchor",
@@ -648,11 +1858,11 @@ export const TYPERT = {
           },
           {
             "name": "CodeApplyPatchPayload",
-            "declaration": "export interface CodeApplyPatchPayload {\n    readonly beatId: string;\n    readonly filePath: string;\n    readonly language: string;\n    readonly mode: 'replace' | 'hunks';\n    readonly baseRevision?: number;\n    readonly fullContent?: string;\n    readonly hunks?: readonly CodeHunk[];\n    readonly highlightLines?: readonly number[];\n    readonly runOutput?: CodeRunOutput;\n}"
+            "declaration": "export interface CodeApplyPatchPayload {\n    readonly beatId: string;\n    readonly filePath: string;\n    readonly language: string;\n    readonly mode: 'replace' | 'hunks';\n    readonly baseRevision?: number;\n    readonly fullContent?: string;\n    readonly hunks?: readonly CodeHunk[];\n    readonly highlightLines?: readonly number[];\n    readonly runOutput?: CodeRunOutput;\n    readonly labMode?: LabMode;\n    readonly previousContent?: string;\n    readonly starterContent?: string;\n    readonly runnable?: boolean;\n    readonly localPath?: string;\n}"
           },
           {
             "name": "CodeFileState",
-            "declaration": "export interface CodeFileState {\n    readonly filePath: string;\n    readonly language: string;\n    readonly content: string;\n    readonly revision: number;\n    readonly highlightLines: readonly number[];\n    readonly lastAnnotations: readonly { readonly line: number; readonly text: string; }[];\n    readonly runOutput: CodeRunOutput | null;\n}"
+            "declaration": "export interface CodeFileState {\n    readonly filePath: string;\n    readonly language: string;\n    readonly content: string;\n    readonly revision: number;\n    readonly highlightLines: readonly number[];\n    readonly lastAnnotations: readonly { readonly line: number; readonly text: string; }[];\n    readonly runOutput: CodeRunOutput | null;\n    readonly mode?: LabMode | undefined;\n    readonly previousContent?: string | undefined;\n    readonly starterContent?: string | undefined;\n    readonly runnable?: boolean | undefined;\n    readonly localPath?: string | undefined;\n}"
           },
           {
             "name": "CodeHunk",
@@ -680,7 +1890,7 @@ export const TYPERT = {
           },
           {
             "name": "CommitOutlineInput",
-            "declaration": "export interface CommitOutlineInput {\n    readonly courseId: string;\n    readonly title: string;\n    readonly beatsCount: number;\n    readonly verifiedArtifacts?: readonly VerifiedArtifact[];\n}"
+            "declaration": "export interface CommitOutlineInput {\n    readonly courseId: string;\n    readonly title: string;\n    readonly beatsCount: number;\n    readonly verifiedArtifacts?: readonly VerifiedArtifact[];\n    readonly chapters?: readonly CourseOutlineChapter[];\n    readonly pedagogyMode?: PedagogyMode;\n}"
           },
           {
             "name": "CompactionCheckpointSource",
@@ -716,15 +1926,47 @@ export const TYPERT = {
           },
           {
             "name": "CourseBeatFrame",
-            "declaration": "export interface CourseBeatFrame {\n    readonly beatSeq: number;\n    readonly beatId: string;\n    readonly spokenScript: string;\n    readonly speechRate: number;\n    readonly pauseAfterMs: number;\n    readonly activePane: CoursePane;\n    readonly mathStepIds: readonly string[];\n    readonly highlightedMathStepId: string | null;\n    readonly codeActiveFilePath: string | null;\n    readonly codeFileRevisions: Readonly<Record<string, number>>;\n    readonly codeHighlightLines: readonly number[];\n    readonly simId: string | null;\n    readonly simMountRevision: number | null;\n    readonly simParams: Readonly<Record<string, SimParamValue>>;\n    readonly syncTarget?: BeatSyncTarget | undefined;\n}"
+            "declaration": "export interface CourseBeatFrame {\n    readonly beatSeq: number;\n    readonly beatId: string;\n    readonly spokenScript: string;\n    readonly speechRate: number;\n    readonly pauseAfterMs: number;\n    readonly activePane: CoursePane;\n    readonly mathStepIds: readonly string[];\n    readonly highlightedMathStepId: string | null;\n    readonly codeActiveFilePath: string | null;\n    readonly codeFileRevisions: Readonly<Record<string, number>>;\n    readonly codeHighlightLines: readonly number[];\n    readonly simId: string | null;\n    readonly simMountRevision: number | null;\n    readonly simParams: Readonly<Record<string, SimParamValue>>;\n    readonly syncTarget?: BeatSyncTarget | undefined;\n    readonly stageLayout?: StageLayout | undefined;\n    readonly activeModuleIds?: readonly string[] | undefined;\n    readonly moduleRevisions?: Readonly<Record<string, number>> | undefined;\n    readonly highlightedBlocks?: Readonly<Record<string, string | null>> | undefined;\n    readonly speaker?: BeatSpeaker | undefined;\n}"
+          },
+          {
+            "name": "CourseBrainSnapshot",
+            "declaration": "export interface CourseBrainSnapshot {\n    readonly profile: LearnerProfile;\n    readonly masteryNodes: readonly MasteryNode[];\n    readonly masteryEdges: readonly MasteryEdge[];\n    readonly courses: readonly CourseLibraryEntry[];\n    readonly cards: readonly FsrsCard[];\n    readonly dueCount: number;\n}"
+          },
+          {
+            "name": "CourseBrainStore",
+            "declaration": "export class CourseBrainStore {\n    open(ctx: Context): Promise<void>;\n    close(): Promise<void>;\n    subscribe(listener: () => void): () => void;\n    getSnapshot(nowMs: number = Date.now()): CourseBrainSnapshot;\n    updateProfile(patch: Partial<Omit<LearnerProfile, 'updatedAt'>>): Promise<LearnerProfile>;\n    addAnalogy(analogy: string): Promise<LearnerProfile>;\n    upsertMasteryNode(input: { readonly conceptId?: string | undefined; readonly label: string; readonly domain?: string | undefined; readonly score: number; readonly notes?: string | undefined; readonly sourceSessionId?: string | undefined; readonly prerequisiteIds?: readonly string[] | undefined; }): Promise<MasteryNode>;\n    upsertMasteryEdge(edge: MasteryEdge): Promise<MasteryEdge>;\n    upsertCard(input: CreateFsrsCardInput, nowMs: number = Date.now()): Promise<FsrsCard>;\n    reviewCard(cardId: string, rating: FsrsRating, nowMs: number = Date.now()): Promise<FsrsReviewOutcome>;\n    recordErrorNote(sessionId: SessionId | string, note: string): Promise<void>;\n    syncCourseState(sessionId: SessionId | string, state: CourseState, eventType: string): void;\n    buildLearnerPromptContext(currentTopic?: string | null): string;\n    getDueCards(nowMs: number = Date.now()): readonly FsrsCard[];\n    getErrorNotes(sessionId?: string): readonly string[];\n    flush(): Promise<void>;\n}"
+          },
+          {
+            "name": "CourseCoStudyShareInfo",
+            "declaration": "export interface CourseCoStudyShareInfo {\n    readonly shareId: string;\n    readonly link: string;\n    readonly sessionId: string;\n    readonly allowsFork: boolean;\n    readonly sessionMode: 'view' | 'write';\n    readonly online: boolean;\n}"
+          },
+          {
+            "name": "CourseCoStudyStatus",
+            "declaration": "export interface CourseCoStudyStatus {\n    readonly available: boolean;\n    readonly activeShares: readonly CourseCoStudyShareInfo[];\n}"
           },
           {
             "name": "CourseEvent",
-            "declaration": "export type CourseEvent = { readonly type: 'START_PLANNING'; readonly topic: string; readonly outlineGoal?: string; readonly targetLevel?: string; readonly plannedBeatsCount?: number; } | { readonly type: 'COMMIT_OUTLINE'; readonly courseId: string; readonly title: string; readonly beatsCount: number; readonly verifiedArtifacts?: readonly VerifiedArtifact[]; } | StageMutationEvent | { readonly type: 'SPEAK_BEAT'; readonly beatId: string; readonly spokenScript: string; readonly syncTarget?: BeatSyncTarget; readonly speechRate?: number; readonly pauseAfterMs?: number; readonly prefetchHint?: string; } | { readonly type: 'ENTER_CHECKPOINT'; readonly checkpointId: string; readonly beatId: string; readonly kind: CheckpointKind; readonly question: string; readonly spokenPrompt?: string; readonly options?: readonly CheckpointOption[]; readonly anchor?: CheckpointAnchor; readonly allowSkip?: boolean; } | { readonly type: 'SUBMIT_CHECKPOINT'; readonly checkpointId: string; readonly answer: string; readonly elapsedMs: number; } | { readonly type: 'SKIP_CHECKPOINT'; readonly checkpointId: string; readonly reason?: string; } | { readonly type: 'RAISE_HAND'; readonly qaSessionId: SessionId; readonly anchor: QaAnchor; readonly question?: string; readonly serializedContext?: string; readonly answerStatus?: QaAnswerStatus; readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>; readonly audioOffsetMs: number; } | { readonly type: 'UPDATE_QA_STATUS'; readonly qaSessionId: SessionId; readonly answerStatus: QaAnswerStatus; readonly answerText?: string; } | { readonly type: 'RESUME_FROM_QA'; readonly qaSessionId: SessionId; readonly summaryNote?: string; } | { readonly type: 'COMPLETE_COURSE'; readonly summary?: string; } | { readonly type: 'ABORT_COURSE'; readonly reason: string; };"
+            "declaration": "export type CourseEvent = { readonly type: 'START_PLANNING'; readonly topic: string; readonly outlineGoal?: string; readonly targetLevel?: string; readonly plannedBeatsCount?: number; readonly chapters?: readonly CourseOutlineChapter[]; readonly pedagogyMode?: PedagogyMode; } | { readonly type: 'START_INSTANT_TEACHING'; readonly topic: string; readonly courseId?: string; readonly title?: string; readonly outlineGoal?: string; readonly targetLevel?: string; readonly plannedBeatsCount?: number; readonly pedagogyMode?: PedagogyMode; } | { readonly type: 'PROPOSE_OUTLINE_CHAPTERS'; readonly chapters: readonly CourseOutlineChapter[]; } | { readonly type: 'UPDATE_OUTLINE_CHAPTERS'; readonly chapters: readonly CourseOutlineChapter[]; } | { readonly type: 'REPORT_PLANNING_PROGRESS'; readonly artifact: VerifiedArtifact; } | { readonly type: 'COMMIT_OUTLINE'; readonly courseId: string; readonly title: string; readonly beatsCount: number; readonly verifiedArtifacts?: readonly VerifiedArtifact[]; readonly chapters?: readonly CourseOutlineChapter[]; readonly pedagogyMode?: PedagogyMode; } | StageMutationEvent | { readonly type: 'SPEAK_BEAT'; readonly beatId: string; readonly spokenScript: string; readonly syncTarget?: BeatSyncTarget; readonly speechRate?: number; readonly pauseAfterMs?: number; readonly prefetchHint?: string; readonly speaker?: BeatSpeaker; } | { readonly type: 'ENTER_CHECKPOINT'; readonly checkpointId: string; readonly beatId: string; readonly kind: CheckpointKind; readonly question: string; readonly spokenPrompt?: string; readonly options?: readonly CheckpointOption[]; readonly anchor?: CheckpointAnchor; readonly allowSkip?: boolean; readonly hints?: readonly string[]; } | { readonly type: 'SUBMIT_CHECKPOINT'; readonly checkpointId: string; readonly answer: string; readonly elapsedMs: number; } | { readonly type: 'SKIP_CHECKPOINT'; readonly checkpointId: string; readonly reason?: string; } | { readonly type: 'RAISE_HAND'; readonly qaSessionId: SessionId; readonly anchor: QaAnchor; readonly question?: string; readonly serializedContext?: string; readonly answerStatus?: QaAnswerStatus; readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>; readonly audioOffsetMs: number; } | { readonly type: 'UPDATE_QA_STATUS'; readonly qaSessionId: SessionId; readonly answerStatus: QaAnswerStatus; readonly answerText?: string; } | { readonly type: 'RESUME_FROM_QA'; readonly qaSessionId: SessionId; readonly summaryNote?: string; } | { readonly type: 'WIDGET_USER_ACTION'; readonly moduleId: string; readonly actionType: WidgetActionType; readonly summary: string; readonly specPatch?: Readonly<Record<string, JsonValue>>; } | { readonly type: 'SET_PEDAGOGY_MODE'; readonly mode: PedagogyMode; } | { readonly type: 'STEER_COURSE'; readonly signal: CourseSteeringSignal; readonly note?: string; } | { readonly type: 'COMPLETE_COURSE'; readonly summary?: string; } | { readonly type: 'ABORT_COURSE'; readonly reason: string; };"
+          },
+          {
+            "name": "CourseExportFormat",
+            "declaration": "export type CourseExportFormat = 'markdown' | 'anki_csv' | 'offline_html';"
+          },
+          {
+            "name": "CourseExportValue",
+            "declaration": "export interface CourseExportValue {\n    readonly filename: string;\n    readonly mimeType: string;\n    readonly content: string;\n}"
+          },
+          {
+            "name": "CourseLibraryEntry",
+            "declaration": "export interface CourseLibraryEntry {\n    readonly sessionId: string;\n    readonly courseId: string;\n    readonly title: string;\n    readonly topic: string;\n    readonly phase: CoursePhase;\n    readonly pedagogyMode?: PedagogyMode | undefined;\n    readonly beatsCompleted: number;\n    readonly totalBeats: number;\n    readonly summary?: string | undefined;\n    readonly errorNotes: readonly string[];\n    readonly updatedAt: string;\n}"
           },
           {
             "name": "CourseOutline",
-            "declaration": "export interface CourseOutline {\n    readonly courseId: string;\n    readonly title: string;\n    readonly topic: string;\n    readonly targetLevel?: string | undefined;\n    readonly beatsCount: number;\n    readonly verifiedArtifacts: readonly VerifiedArtifact[];\n}"
+            "declaration": "export interface CourseOutline {\n    readonly courseId: string;\n    readonly title: string;\n    readonly topic: string;\n    readonly targetLevel?: string | undefined;\n    readonly beatsCount: number;\n    readonly verifiedArtifacts: readonly VerifiedArtifact[];\n    readonly chapters?: readonly CourseOutlineChapter[] | undefined;\n}"
+          },
+          {
+            "name": "CourseOutlineChapter",
+            "declaration": "export interface CourseOutlineChapter {\n    readonly chapterId: string;\n    readonly title: string;\n    readonly summary?: string | undefined;\n    readonly estimatedBeats?: number | undefined;\n    readonly included: boolean;\n}"
           },
           {
             "name": "CoursePane",
@@ -732,15 +1974,75 @@ export const TYPERT = {
           },
           {
             "name": "CoursePhase",
-            "declaration": "export type CoursePhase = 'IDLE' | 'PLANNING' | 'TEACHING' | 'PAUSED_QA' | 'CHECKPOINT';"
+            "declaration": "export type CoursePhase = 'IDLE' | 'PLANNING' | 'TEACHING' | 'PAUSED_QA' | 'CHECKPOINT' | 'COMPLETED';"
+          },
+          {
+            "name": "CourseReviewCardRequest",
+            "declaration": "export interface CourseReviewCardRequest {\n    readonly cardId: string;\n    readonly rating: FsrsRating;\n}"
+          },
+          {
+            "name": "CourseReviewCardValue",
+            "declaration": "export interface CourseReviewCardValue {\n    readonly card: FsrsCard;\n    readonly intervalDays: number;\n    readonly retrievability: number;\n    readonly dueCount: number;\n}"
+          },
+          {
+            "name": "CourseRunLabValue",
+            "declaration": "export interface CourseRunLabValue {\n    readonly runOutput: CodeRunOutput;\n    readonly runner: 'host-shell' | 'unavailable';\n}"
+          },
+          {
+            "name": "CourseScheduleReviewRequest",
+            "declaration": "export interface CourseScheduleReviewRequest {\n    readonly title?: string;\n    readonly scheduledAt?: string;\n    readonly dailyTime?: string;\n    readonly timeZone?: string;\n    readonly sourceSessionId?: SessionId;\n}"
+          },
+          {
+            "name": "CourseScheduleReviewValue",
+            "declaration": "export interface CourseScheduleReviewValue {\n    readonly scheduled: boolean;\n    readonly scheduleId?: string;\n    readonly scheduledAt?: string;\n    readonly title: string;\n    readonly dueCardCount: number;\n    readonly reason?: 'schedule-unavailable';\n}"
+          },
+          {
+            "name": "CourseShareCoStudyRequest",
+            "declaration": "export interface CourseShareCoStudyRequest {\n    readonly sessionId: SessionId;\n    readonly title?: string;\n    readonly ttlMinutes?: number;\n}"
+          },
+          {
+            "name": "CourseStartMode",
+            "declaration": "export type CourseStartMode = 'planned' | 'instant';"
           },
           {
             "name": "CourseState",
-            "declaration": "export interface CourseState {\n    readonly phase: CoursePhase;\n    readonly planningTopic: string | null;\n    readonly planningGoal: string | null;\n    readonly planningTargetLevel: string | null;\n    readonly planningBeatsCount?: number | null | undefined;\n    readonly outline: CourseOutline | null;\n    readonly activePane: CoursePane;\n    readonly math: MathBoardState;\n    readonly code: CodeStageState;\n    readonly sim: SimStageState | null;\n    readonly beats: readonly BeatEntry[];\n    readonly beatFrames: readonly CourseBeatFrame[];\n    readonly activeCheckpoint: ActiveCheckpoint | null;\n    readonly settledCheckpoints: readonly SettledCheckpoint[];\n    readonly activeQa: ActiveQaState | null;\n    readonly lastSummary: string | null;\n    readonly unspokenVisualCount?: number | undefined;\n}"
+            "declaration": "export interface CourseState {\n    readonly phase: CoursePhase;\n    readonly planningTopic: string | null;\n    readonly planningGoal: string | null;\n    readonly planningTargetLevel: string | null;\n    readonly planningBeatsCount?: number | null | undefined;\n    readonly planningArtifacts?: readonly VerifiedArtifact[] | undefined;\n    readonly planningChapters?: readonly CourseOutlineChapter[] | undefined;\n    readonly startMode?: CourseStartMode | undefined;\n    readonly pedagogyMode?: PedagogyMode | undefined;\n    readonly steeringHistory?: readonly CourseSteeringEntry[] | undefined;\n    readonly outline: CourseOutline | null;\n    readonly activePane: CoursePane;\n    readonly math: MathBoardState;\n    readonly code: CodeStageState;\n    readonly sim: SimStageState | null;\n    readonly stage?: StageSceneState | undefined;\n    readonly beats: readonly BeatEntry[];\n    readonly beatFrames: readonly CourseBeatFrame[];\n    readonly activeCheckpoint: ActiveCheckpoint | null;\n    readonly settledCheckpoints: readonly SettledCheckpoint[];\n    readonly activeQa: ActiveQaState | null;\n    readonly lastSummary: string | null;\n    readonly unspokenVisualCount?: number | undefined;\n}"
+          },
+          {
+            "name": "CourseSteeringEntry",
+            "declaration": "export interface CourseSteeringEntry {\n    readonly signal: CourseSteeringSignal;\n    readonly atBeatIndex: number;\n    readonly note?: string | undefined;\n}"
+          },
+          {
+            "name": "CourseSteeringSignal",
+            "declaration": "export type CourseSteeringSignal = 'slower' | 'faster' | 'analogy' | 'hands_on';"
+          },
+          {
+            "name": "CourseSubmitWidgetActionValue",
+            "declaration": "export interface CourseSubmitWidgetActionValue {\n    readonly previousPhase: CoursePhase;\n    readonly nextPhase: CoursePhase;\n    readonly eventType: CourseEvent['type'];\n    readonly imageAttached: boolean;\n}"
+          },
+          {
+            "name": "CourseTranscribeVoiceRequest",
+            "declaration": "export interface CourseTranscribeVoiceRequest {\n    readonly audioBase64: string;\n    readonly language?: string;\n}"
+          },
+          {
+            "name": "CourseTranscribeVoiceValue",
+            "declaration": "export interface CourseTranscribeVoiceValue {\n    readonly text: string;\n    readonly audioSeconds: number;\n    readonly inferenceSeconds: number;\n}"
           },
           {
             "name": "CourseTransitionResult",
             "declaration": "export interface CourseTransitionResult {\n    readonly state: CourseState;\n    readonly previousPhase: CoursePhase;\n    readonly nextPhase: CoursePhase;\n    readonly eventType: CourseEvent['type'];\n    readonly changedLines?: readonly number[];\n    readonly bundleBytes?: number;\n}"
+          },
+          {
+            "name": "CourseUpdateProfileRequest",
+            "declaration": "export interface CourseUpdateProfileRequest {\n    readonly displayName?: string;\n    readonly background?: string;\n    readonly preferredLanguage?: string;\n    readonly defaultPedagogyMode?: PedagogyMode;\n    readonly analogies?: readonly string[];\n}"
+          },
+          {
+            "name": "CourseUpsertMasteryRequest",
+            "declaration": "export interface CourseUpsertMasteryRequest {\n    readonly conceptId?: string;\n    readonly label: string;\n    readonly domain?: string;\n    readonly score: number;\n    readonly notes?: string;\n    readonly sourceSessionId?: string;\n    readonly prerequisiteIds?: readonly string[];\n}"
+          },
+          {
+            "name": "CreateFsrsCardInput",
+            "declaration": "export interface CreateFsrsCardInput {\n    readonly cardId: string;\n    readonly front: string;\n    readonly back: string;\n    readonly reading?: string | undefined;\n    readonly tags?: readonly string[] | undefined;\n    readonly sourceSessionId?: string | undefined;\n    readonly sourceCourseTitle?: string | undefined;\n}"
           },
           {
             "name": "DeveloperMessage",
@@ -748,7 +2050,7 @@ export const TYPERT = {
           },
           {
             "name": "EnterCheckpointInput",
-            "declaration": "export interface EnterCheckpointInput {\n    readonly checkpointId: string;\n    readonly beatId: string;\n    readonly kind: CheckpointKind;\n    readonly question: string;\n    readonly spokenPrompt?: string;\n    readonly options?: readonly CheckpointOption[];\n    readonly anchor?: CheckpointAnchor;\n    readonly allowSkip?: boolean;\n}"
+            "declaration": "export interface EnterCheckpointInput {\n    readonly checkpointId: string;\n    readonly beatId: string;\n    readonly kind: CheckpointKind;\n    readonly question: string;\n    readonly spokenPrompt?: string;\n    readonly options?: readonly CheckpointOption[];\n    readonly anchor?: CheckpointAnchor;\n    readonly allowSkip?: boolean;\n    readonly hints?: readonly string[];\n}"
           },
           {
             "name": "EpochHeader",
@@ -785,6 +2087,22 @@ export const TYPERT = {
           {
             "name": "FinishReasonMap",
             "declaration": "export interface FinishReasonMap {\n    stop: { kind: 'stop'; };\n    'tool-calls': { kind: 'tool-calls'; };\n    'max-tokens': { kind: 'max-tokens'; };\n    aborted: { kind: 'aborted'; failure: LlmFailure; };\n    error: { kind: 'error'; failure: LlmFailure; };\n}"
+          },
+          {
+            "name": "FsrsCard",
+            "declaration": "export interface FsrsCard {\n    readonly cardId: string;\n    readonly front: string;\n    readonly back: string;\n    readonly reading?: string | undefined;\n    readonly tags: readonly string[];\n    readonly sourceSessionId?: string | undefined;\n    readonly sourceCourseTitle?: string | undefined;\n    readonly state: FsrsCardState;\n    readonly stability: number;\n    readonly difficulty: number;\n    readonly reps: number;\n    readonly lapses: number;\n    readonly dueAt: string;\n    readonly lastReviewedAt?: string | undefined;\n}"
+          },
+          {
+            "name": "FsrsCardState",
+            "declaration": "export type FsrsCardState = 'new' | 'learning' | 'review' | 'relearning';"
+          },
+          {
+            "name": "FsrsRating",
+            "declaration": "export type FsrsRating = 1 | 2 | 3 | 4;"
+          },
+          {
+            "name": "FsrsReviewOutcome",
+            "declaration": "export interface FsrsReviewOutcome {\n    readonly card: FsrsCard;\n    readonly intervalDays: number;\n    readonly retrievability: number;\n}"
           },
           {
             "name": "GoalBlockReason",
@@ -879,6 +2197,18 @@ export const TYPERT = {
             "declaration": "export type KnownCatalogMode = { readonly mode: 'one-shot'; readonly label?: string; } | { readonly mode: 'continuable'; readonly label: string; };"
           },
           {
+            "name": "LabMode",
+            "declaration": "export type LabMode = 'observe' | 'editable' | 'fill-blank' | 'diff';"
+          },
+          {
+            "name": "LabStageModule",
+            "declaration": "export interface LabStageModule {\n    readonly kind: 'lab';\n    readonly moduleId: string;\n    readonly beatId: string;\n    readonly title: string;\n    readonly activeFilePath: string | null;\n    readonly files: Readonly<Record<string, CodeFileState>>;\n    readonly mode: LabMode;\n    readonly runnable: boolean;\n    readonly revision: number;\n}"
+          },
+          {
+            "name": "LearnerProfile",
+            "declaration": "export interface LearnerProfile {\n    readonly displayName: string;\n    readonly background: string;\n    readonly preferredLanguage: string;\n    readonly defaultPedagogyMode: PedagogyMode;\n    readonly analogies: readonly string[];\n    readonly updatedAt: string;\n}"
+          },
+          {
             "name": "LegacyAfterScheduleRecord",
             "declaration": "export interface LegacyAfterScheduleRecord extends Omit<AfterScheduleRecord, 'title'> {\n    readonly title?: string;\n}"
           },
@@ -917,6 +2247,14 @@ export const TYPERT = {
           {
             "name": "LlmRetryStartedEventData",
             "declaration": "export interface LlmRetryStartedEventData {\n    retryId: RetryId;\n    turn: number;\n    step: number;\n    retry: number;\n}"
+          },
+          {
+            "name": "MasteryEdge",
+            "declaration": "export interface MasteryEdge {\n    readonly edgeId: string;\n    readonly fromConceptId: string;\n    readonly toConceptId: string;\n    readonly relation: 'prerequisite' | 'related' | 'part_of';\n}"
+          },
+          {
+            "name": "MasteryNode",
+            "declaration": "export interface MasteryNode {\n    readonly conceptId: string;\n    readonly label: string;\n    readonly domain: string;\n    readonly score: number;\n    readonly attempts: number;\n    readonly lastReviewedAt: string;\n    readonly notes?: string | undefined;\n    readonly sourceSessionId?: string | undefined;\n}"
           },
           {
             "name": "MathAppendStepPayload",
@@ -972,7 +2310,7 @@ export const TYPERT = {
           },
           {
             "name": "MessageSourceMap",
-            "declaration": "export interface MessageSourceMap {\n    user: { kind: 'user'; };\n    model: ModelMessageSource;\n    tool: ToolMessageSource;\n    'system-prompt': SystemPromptMessageSource;\n    'model-selection': { kind: 'model-selection'; } & ContextFormed;\n    'skill-invocation': SkillInvocationSource;\n    'user-approval': { kind: 'user-approval'; } & ContextFormed;\n    'tool-registry': { kind: 'tool-registry'; };\n    'working-directory': { kind: 'working-directory'; };\n    'action-cards': { kind: 'action-cards'; through: SessionSeq; } & ContextFormed;\n    'runtime-context': { kind: 'runtime-context'; } & ContextFormed;\n    'team-message': TeamMessageSource;\n    'todo-reminder': { kind: 'todo-reminder'; } & ContextFormed;\n    'agent-message': AgentMessageSource;\n    'subagent-settled': SubagentSettledMessageSource;\n    'user-rpc': { kind: 'user'; rpcId: SessionRequestId; clientTimeZone?: string; principal?: Principal; };\n    'retry-rpc': { kind: 'retry'; rpcId: SessionRequestId; clientTimeZone?: string; principal?: Principal; };\n    'ptc-mode': { kind: 'ptc-mode'; };\n    'user-question-reply': { kind: 'user-question-reply'; callId: ToolCallId; outcome: 'answered'; };\n    'cua-held-inputs': { kind: 'cua-held-inputs'; } & Extract<ContextFormed, { form: 'notice'; }>;\n    'cua-inputs-released': { kind: 'cua-inputs-released'; } & Extract<ContextFormed, { form: 'notice'; }>;\n    'plugin-reference': PluginReferenceSource;\n    im: { kind: 'im'; } & ContextFormed;\n    goal: GoalMessageSource;\n    'plan-mode': { kind: 'plan-mode'; } & ContextFormed;\n    'compact-checkpoint': CompactionCheckpointSource;\n    'cordis-host-runner': { kind: 'cordis-host-runner'; };\n    course: { readonly kind: 'course'; readonly reason: 'course-start' | 'checkpoint-answer' | 'checkpoint-skip' | 'qa-question' | 'qa-resume'; };\n    schedule: { kind: 'schedule'; } & ContextFormed;\n    'session-auto-resume': { readonly kind: 'session-auto-resume'; };\n    'session-reference': SessionReferenceSource;\n    'timeline-priority': { kind: 'timeline-priority'; form: 'notice'; summary: string; };\n    webhook: { readonly kind: 'webhook'; readonly provider: string; readonly source: WebhookSourceId; readonly deliveryId: WebhookDeliveryId; readonly ruleId: WebhookRuleId; readonly form: 'notice'; readonly summary: string; };\n}"
+            "declaration": "export interface MessageSourceMap {\n    user: { kind: 'user'; };\n    model: ModelMessageSource;\n    tool: ToolMessageSource;\n    'system-prompt': SystemPromptMessageSource;\n    'model-selection': { kind: 'model-selection'; } & ContextFormed;\n    'skill-invocation': SkillInvocationSource;\n    'user-approval': { kind: 'user-approval'; } & ContextFormed;\n    'tool-registry': { kind: 'tool-registry'; };\n    'working-directory': { kind: 'working-directory'; };\n    'action-cards': { kind: 'action-cards'; through: SessionSeq; } & ContextFormed;\n    'runtime-context': { kind: 'runtime-context'; } & ContextFormed;\n    'team-message': TeamMessageSource;\n    'todo-reminder': { kind: 'todo-reminder'; } & ContextFormed;\n    'agent-message': AgentMessageSource;\n    'subagent-settled': SubagentSettledMessageSource;\n    'user-rpc': { kind: 'user'; rpcId: SessionRequestId; clientTimeZone?: string; principal?: Principal; };\n    'retry-rpc': { kind: 'retry'; rpcId: SessionRequestId; clientTimeZone?: string; principal?: Principal; };\n    'ptc-mode': { kind: 'ptc-mode'; };\n    'user-question-reply': { kind: 'user-question-reply'; callId: ToolCallId; outcome: 'answered'; };\n    'cua-held-inputs': { kind: 'cua-held-inputs'; } & Extract<ContextFormed, { form: 'notice'; }>;\n    'cua-inputs-released': { kind: 'cua-inputs-released'; } & Extract<ContextFormed, { form: 'notice'; }>;\n    'plugin-reference': PluginReferenceSource;\n    im: { kind: 'im'; } & ContextFormed;\n    goal: GoalMessageSource;\n    'plan-mode': { kind: 'plan-mode'; } & ContextFormed;\n    'compact-checkpoint': CompactionCheckpointSource;\n    'cordis-host-runner': { kind: 'cordis-host-runner'; };\n    course: { readonly kind: 'course'; readonly reason: 'course-start' | 'checkpoint-answer' | 'checkpoint-skip' | 'qa-question' | 'qa-resume' | 'lab-submission' | 'widget-action' | 'outline-confirmed' | 'pedagogy-mode' | 'steering'; };\n    schedule: { kind: 'schedule'; } & ContextFormed;\n    'session-auto-resume': { readonly kind: 'session-auto-resume'; };\n    'session-reference': SessionReferenceSource;\n    'timeline-priority': { kind: 'timeline-priority'; form: 'notice'; summary: string; };\n    webhook: { readonly kind: 'webhook'; readonly provider: string; readonly source: WebhookSourceId; readonly deliveryId: WebhookDeliveryId; readonly ruleId: WebhookRuleId; readonly form: 'notice'; readonly summary: string; };\n}"
           },
           {
             "name": "ModelMessageSource",
@@ -997,6 +2335,10 @@ export const TYPERT = {
           {
             "name": "PcmAudioChunk",
             "declaration": "export interface PcmAudioChunk {\n    readonly pcmBytes: Uint8Array;\n    readonly sampleRate: number;\n}"
+          },
+          {
+            "name": "PedagogyMode",
+            "declaration": "export type PedagogyMode = 'lecture' | 'socratic' | 'workshop' | 'feynman' | 'roleplay' | 'podcast' | 'deep_read' | 'drill';"
           },
           {
             "name": "PluginReferenceSource",
@@ -1024,7 +2366,7 @@ export const TYPERT = {
           },
           {
             "name": "QaAnchor",
-            "declaration": "export interface QaAnchor {\n    readonly pane: CoursePane;\n    readonly refId?: string | undefined;\n    readonly excerpt?: string | undefined;\n    readonly lines?: readonly number[] | undefined;\n}"
+            "declaration": "export interface QaAnchor {\n    readonly pane: CoursePane;\n    readonly refId?: string | undefined;\n    readonly excerpt?: string | undefined;\n    readonly lines?: readonly number[] | undefined;\n    readonly moduleId?: string | undefined;\n    readonly moduleKind?: StageModuleKind | undefined;\n}"
           },
           {
             "name": "QaAnswerStatus",
@@ -1060,7 +2402,7 @@ export const TYPERT = {
           },
           {
             "name": "ResumeCursor",
-            "declaration": "export interface ResumeCursor {\n    readonly returnState: 'TEACHING' | 'CHECKPOINT';\n    readonly beatId: string | null;\n    readonly activePane: CoursePane;\n    readonly mathStepId: string | null;\n    readonly codeFilePath: string | null;\n    readonly codeRevision: number | null;\n    readonly simParams: Readonly<Record<string, SimParamValue>>;\n    readonly audioOffsetMs: number;\n}"
+            "declaration": "export interface ResumeCursor {\n    readonly returnState: 'TEACHING' | 'CHECKPOINT' | 'COMPLETED';\n    readonly beatId: string | null;\n    readonly activePane: CoursePane;\n    readonly mathStepId: string | null;\n    readonly codeFilePath: string | null;\n    readonly codeRevision: number | null;\n    readonly simParams: Readonly<Record<string, SimParamValue>>;\n    readonly audioOffsetMs: number;\n}"
           },
           {
             "name": "ResumeFromQaInput",
@@ -1069,6 +2411,10 @@ export const TYPERT = {
           {
             "name": "RetryId",
             "declaration": "export type RetryId = Branded<'RetryId'>;"
+          },
+          {
+            "name": "RunLabCodeInput",
+            "declaration": "export interface RunLabCodeInput {\n    readonly filePath: string;\n    readonly language: string;\n    readonly content: string;\n    readonly moduleId?: string;\n    readonly signal?: AbortSignal;\n}"
           },
           {
             "name": "SandboxMode",
@@ -1112,7 +2458,7 @@ export const TYPERT = {
           },
           {
             "name": "SessionEventMap",
-            "declaration": "export interface SessionEventMap {\n    'turn/start': { turn: number; };\n    'turn/end': { turn: number; reason: TurnEndReason; };\n    'step/start': { turn: number; step: number; };\n    'step/end': { turn: number; step: number; };\n    'user/message': UserMessage;\n    'developer/message': { turn: number; step: number; message: DeveloperMessage; headerSeq?: SessionSeq; };\n    'system/message': { turn: number; step: number; message: SystemMessage; };\n    'assistant/message': { turn: number; step: number; message: AssistantMessage; stream: AssistantStreamRecord[]; usage?: TokenUsage; interrupted?: true; };\n    'assistant/attempt': { turn: number; step: number; stream: AssistantStreamRecord[]; };\n    'tool/call': { turn: number; step: number; callId: ToolCallId; name: string; arguments: string; };\n    'tool/result': { turn: number; step: number; message: ToolResultMessage; error?: { name: string; code: string; reason?: string; }; meta?: JsonValue; };\n    'request/header': { header: EpochHeader; reason: RequestHeaderReason; startsSeries?: true; };\n    'request/context': RequestContext;\n    'session/end-seed': { inherited?: true; };\n    'agent/inbox/spliced': { target: InboxTarget; start: number; removedCount?: number; inserted: UserMessage[]; outcome?: 'canceled'; };\n    'model/selection': ModelSelection;\n    'approval/asked': { id: ApprovalRequestId; toolName: string; callId?: ToolCallId; reason?: string; };\n    'approval/decided': { id: ApprovalRequestId; outcome: ApprovalOutcome; };\n    'approval/policy': { policy: ApprovalPolicy; source?: 'delegation'; };\n    'working-directory/change': { cwd: string; };\n    'workspace-root/change': { cwd: string; host?: { id: string; cwd: string; }; };\n    'sandbox/mode': { mode: SandboxMode; source?: 'delegation'; };\n    'action-cards/decision': ActionCardDecision;\n    'agent-preset/selected': { agentPreset: string; };\n    'team/mode': { enabled: boolean; };\n    'team/member': { version: 2; teamId: TeamId; member: TeamMemberSnapshot; };\n    'team/task': { version: 2; teamId: TeamId; task: TeamTaskSnapshot; };\n    'team/message/queued': { version: 2; teamId: TeamId; message: TeamMessageSnapshot; };\n    'team/message/delivered': { version: 2; teamId: TeamId; messageId: TeamMessageId; targetId: SessionId; };\n    'image/offload': { targets: ImageOffloadTarget[]; };\n    'session/title': SessionTitleEventData;\n    'todo/write': { todos: TodoItem[]; };\n    'command/run': { commandId: CommandId; name: string; args?: string; source: CommandSource; };\n    'command/done': { commandId: CommandId; kind: 'success' | 'error'; text?: string; sourceEventSeq?: import('@deepseek-ai/dsh-session/types').SessionSeq; };\n    'permission/preset': { preset: string; };\n    'subagent/descriptor': SubagentDescriptorData;\n    'subagent/catalog': SubagentCatalogEvent;\n    'job/registered': JobRegisteredData;\n    'job/settled': JobSettledData;\n    'tool/ptc-dispatch-start': PtcDispatchStartEventData;\n    'tool/ptc-dispatch': PtcDispatchEventData;\n    'compaction/start': { compactionId: CompactionId; sourceCommandId?: CommandId; turn: number | null; };\n    'compaction/summary': { compactionId: CompactionId; sourceCommandId?: CommandId; summary: ContentBlock[]; shadowedRange: { start: SessionSeq; end: SessionSeq; }; shadowedSeqs: SessionSeq[]; shadowedTokenCount: number; provider: string; model: string; maxTokens?: number; usage?: TokenUsage; } & ({ rawOutput: ContentBlock[]; llmStreamCall: true; } | { rawOutput?: ContentBlock[]; llmStreamCall?: never; });\n    'compaction/end': { compactionId: CompactionId; sourceCommandId?: CommandId; turn: number | null; error?: string; };\n    'compaction/prune': { shadowedRange: { start: SessionSeq; end: SessionSeq; }; shadowedSeqs: SessionSeq[]; shadowedTokenCount: number; };\n    'goal/change': GoalChangeMeta;\n    'plan/mode': { active: boolean; };\n    'feedback/record': FeedbackRecord;\n    'llm/retry': LlmRetryEventData;\n    'llm/retry-started': LlmRetryStartedEventData;\n    'feedback/message-put': MessageFeedbackPut;\n    'feedback/message-delete': MessageFeedbackDelete;\n    'schedule/change': ScheduleChange;\n    'session-log-deepseek/delivery-accepted': { sessionId: import('@deepseek-ai/dsh-session/types').SessionId; sessionFormatVersion?: number; throughSeq: import('@deepseek-ai/dsh-session/types').SessionSeq; };\n    'subagent/model-selection-policy': { allowedModels: AllowedModelRoute[]; };\n    'workspace/changes': { turn: number; };\n}"
+            "declaration": "export interface SessionEventMap {\n    'turn/start': { turn: number; };\n    'turn/end': { turn: number; reason: TurnEndReason; };\n    'step/start': { turn: number; step: number; };\n    'step/end': { turn: number; step: number; };\n    'user/message': UserMessage;\n    'developer/message': { turn: number; step: number; message: DeveloperMessage; headerSeq?: SessionSeq; };\n    'system/message': { turn: number; step: number; message: SystemMessage; };\n    'assistant/message': { turn: number; step: number; message: AssistantMessage; stream: AssistantStreamRecord[]; usage?: TokenUsage; interrupted?: true; };\n    'assistant/attempt': { turn: number; step: number; stream: AssistantStreamRecord[]; };\n    'tool/call': { turn: number; step: number; callId: ToolCallId; name: string; arguments: string; };\n    'tool/result': { turn: number; step: number; message: ToolResultMessage; error?: { name: string; code: string; reason?: string; }; meta?: JsonValue; };\n    'request/header': { header: EpochHeader; reason: RequestHeaderReason; startsSeries?: true; };\n    'request/context': RequestContext;\n    'session/end-seed': { inherited?: true; };\n    'agent/inbox/spliced': { target: InboxTarget; start: number; removedCount?: number; inserted: UserMessage[]; outcome?: 'canceled'; };\n    'model/selection': ModelSelection;\n    'approval/asked': { id: ApprovalRequestId; toolName: string; callId?: ToolCallId; reason?: string; };\n    'approval/decided': { id: ApprovalRequestId; outcome: ApprovalOutcome; };\n    'approval/policy': { policy: ApprovalPolicy; source?: 'delegation'; };\n    'working-directory/change': { cwd: string; };\n    'workspace-root/change': { cwd: string; host?: { id: string; cwd: string; }; };\n    'sandbox/mode': { mode: SandboxMode; source?: 'delegation'; };\n    'action-cards/decision': ActionCardDecision;\n    'agent-preset/selected': { agentPreset: string; };\n    'team/mode': { enabled: boolean; };\n    'team/member': { version: 2; teamId: TeamId; member: TeamMemberSnapshot; };\n    'team/task': { version: 2; teamId: TeamId; task: TeamTaskSnapshot; };\n    'team/message/queued': { version: 2; teamId: TeamId; message: TeamMessageSnapshot; };\n    'team/message/delivered': { version: 2; teamId: TeamId; messageId: TeamMessageId; targetId: SessionId; };\n    'image/offload': { targets: ImageOffloadTarget[]; };\n    'session/title': SessionTitleEventData;\n    'todo/write': { todos: TodoItem[]; };\n    'command/run': { commandId: CommandId; name: string; args?: string; source: CommandSource; };\n    'command/done': { commandId: CommandId; kind: 'success' | 'error'; text?: string; sourceEventSeq?: import('@deepseek-ai/dsh-session/types').SessionSeq; };\n    'permission/preset': { preset: string; };\n    'subagent/descriptor': SubagentDescriptorData;\n    'subagent/catalog': SubagentCatalogEvent;\n    'job/registered': JobRegisteredData;\n    'job/settled': JobSettledData;\n    'tool/ptc-dispatch-start': PtcDispatchStartEventData;\n    'tool/ptc-dispatch': PtcDispatchEventData;\n    'compaction/start': { compactionId: CompactionId; sourceCommandId?: CommandId; turn: number | null; };\n    'compaction/summary': { compactionId: CompactionId; sourceCommandId?: CommandId; summary: ContentBlock[]; shadowedRange: { start: SessionSeq; end: SessionSeq; }; shadowedSeqs: SessionSeq[]; shadowedTokenCount: number; provider: string; model: string; maxTokens?: number; usage?: TokenUsage; } & ({ rawOutput: ContentBlock[]; llmStreamCall: true; } | { rawOutput?: ContentBlock[]; llmStreamCall?: never; });\n    'compaction/end': { compactionId: CompactionId; sourceCommandId?: CommandId; turn: number | null; error?: string; };\n    'compaction/prune': { shadowedRange: { start: SessionSeq; end: SessionSeq; }; shadowedSeqs: SessionSeq[]; shadowedTokenCount: number; };\n    'goal/change': GoalChangeMeta;\n    'plan/mode': { active: boolean; };\n    'feedback/record': FeedbackRecord;\n    'llm/retry': LlmRetryEventData;\n    'llm/retry-started': LlmRetryStartedEventData;\n    'schedule/change': ScheduleChange;\n    'feedback/message-put': MessageFeedbackPut;\n    'feedback/message-delete': MessageFeedbackDelete;\n    'session-log-deepseek/delivery-accepted': { sessionId: import('@deepseek-ai/dsh-session/types').SessionId; sessionFormatVersion?: number; throughSeq: import('@deepseek-ai/dsh-session/types').SessionSeq; };\n    'subagent/model-selection-policy': { allowedModels: AllowedModelRoute[]; };\n    'workspace/changes': { turn: number; };\n}"
           },
           {
             "name": "SessionEventType",
@@ -1208,11 +2554,23 @@ export const TYPERT = {
           },
           {
             "name": "SimAspectRatio",
-            "declaration": "export type SimAspectRatio = '16:9' | '4:3' | '1:1';"
+            "declaration": "export type SimAspectRatio = '16:9' | '4:3' | '1:1' | 'auto' | 'full';"
           },
           {
             "name": "SimControl",
-            "declaration": "export type SimControl = SimControlSlider | SimControlToggle | SimControlSelect;"
+            "declaration": "export type SimControl = SimControlSlider | SimControlToggle | SimControlSelect | SimControlButton | SimControlPreset | SimControlXyPad | SimControlText | SimControlColor;"
+          },
+          {
+            "name": "SimControlButton",
+            "declaration": "export interface SimControlButton {\n    readonly kind: 'button';\n    readonly name: string;\n    readonly label: string;\n    readonly default_value: number;\n}"
+          },
+          {
+            "name": "SimControlColor",
+            "declaration": "export interface SimControlColor {\n    readonly kind: 'color';\n    readonly name: string;\n    readonly label: string;\n    readonly default_value: string;\n}"
+          },
+          {
+            "name": "SimControlPreset",
+            "declaration": "export interface SimControlPreset {\n    readonly kind: 'preset';\n    readonly name: string;\n    readonly label: string;\n    readonly presets: readonly SimPresetOption[];\n    readonly default_value: string;\n}"
           },
           {
             "name": "SimControlSelect",
@@ -1223,20 +2581,36 @@ export const TYPERT = {
             "declaration": "export interface SimControlSlider {\n    readonly kind: 'slider';\n    readonly name: string;\n    readonly label: string;\n    readonly unit?: string | undefined;\n    readonly min: number;\n    readonly max: number;\n    readonly step: number;\n    readonly default_value: number;\n}"
           },
           {
+            "name": "SimControlText",
+            "declaration": "export interface SimControlText {\n    readonly kind: 'text';\n    readonly name: string;\n    readonly label: string;\n    readonly placeholder?: string | undefined;\n    readonly max_length?: number | undefined;\n    readonly default_value: string;\n}"
+          },
+          {
             "name": "SimControlToggle",
             "declaration": "export interface SimControlToggle {\n    readonly kind: 'toggle';\n    readonly name: string;\n    readonly label: string;\n    readonly default_value: boolean;\n}"
+          },
+          {
+            "name": "SimControlXyPad",
+            "declaration": "export interface SimControlXyPad {\n    readonly kind: 'xy_pad';\n    readonly name: string;\n    readonly label: string;\n    readonly min_x: number;\n    readonly max_x: number;\n    readonly min_y: number;\n    readonly max_y: number;\n    readonly default_value: string;\n}"
           },
           {
             "name": "SimParamValue",
             "declaration": "export type SimParamValue = number | boolean | string;"
           },
           {
+            "name": "SimPresetOption",
+            "declaration": "export interface SimPresetOption {\n    readonly id: string;\n    readonly label: string;\n    readonly values: Readonly<Record<string, SimParamValue>>;\n}"
+          },
+          {
+            "name": "SimReferenceImage",
+            "declaration": "export interface SimReferenceImage {\n    readonly id: string;\n    readonly label: string;\n    readonly dataUrl: string;\n}"
+          },
+          {
             "name": "SimRenderer",
-            "declaration": "export type SimRenderer = 'canvas' | 'svg';"
+            "declaration": "export type SimRenderer = 'canvas' | 'svg' | 'html' | 'webgl' | 'audio';"
           },
           {
             "name": "SimStageState",
-            "declaration": "export interface SimStageState {\n    readonly simId: string;\n    readonly beatId: string;\n    readonly title: string;\n    readonly renderer: SimRenderer;\n    readonly htmlBundle: string;\n    readonly controls: readonly SimControl[];\n    readonly params: Readonly<Record<string, SimParamValue>>;\n    readonly autoPlay: boolean;\n    readonly aspectRatio: SimAspectRatio;\n    readonly mountRevision: number;\n}"
+            "declaration": "export interface SimStageState {\n    readonly simId: string;\n    readonly beatId: string;\n    readonly title: string;\n    readonly renderer: SimRenderer;\n    readonly htmlBundle: string;\n    readonly controls: readonly SimControl[];\n    readonly params: Readonly<Record<string, SimParamValue>>;\n    readonly autoPlay: boolean;\n    readonly aspectRatio: SimAspectRatio;\n    readonly scrollable?: boolean | undefined;\n    readonly referenceImages?: readonly SimReferenceImage[] | undefined;\n    readonly mountRevision: number;\n}"
           },
           {
             "name": "SkillInvocationSource",
@@ -1247,24 +2621,68 @@ export const TYPERT = {
             "declaration": "export interface SkipCheckpointInput {\n    readonly checkpointId: string;\n    readonly reason?: string;\n}"
           },
           {
+            "name": "SourceKind",
+            "declaration": "export type SourceKind = 'document' | 'image' | 'web';"
+          },
+          {
+            "name": "SourceStageModule",
+            "declaration": "export interface SourceStageModule {\n    readonly kind: 'source';\n    readonly moduleId: string;\n    readonly beatId: string;\n    readonly title: string;\n    readonly sourceKind: SourceKind;\n    readonly uri: string;\n    readonly previewImageUrl?: string | undefined;\n    readonly page?: number | undefined;\n    readonly totalPages?: number | undefined;\n    readonly excerpt?: string | undefined;\n    readonly caption?: string | undefined;\n    readonly revision: number;\n}"
+          },
+          {
             "name": "SpeakBeatInput",
-            "declaration": "export interface SpeakBeatInput {\n    readonly beatId: string;\n    readonly spokenScript: string;\n    readonly syncTarget?: BeatSyncTarget;\n    readonly speechRate?: number;\n    readonly pauseAfterMs?: number;\n    readonly prefetchHint?: string;\n}"
+            "declaration": "export interface SpeakBeatInput {\n    readonly beatId: string;\n    readonly spokenScript: string;\n    readonly syncTarget?: BeatSyncTarget;\n    readonly speechRate?: number;\n    readonly pauseAfterMs?: number;\n    readonly prefetchHint?: string;\n    readonly speaker?: BeatSpeaker;\n}"
+          },
+          {
+            "name": "StageLayout",
+            "declaration": "export type StageLayout = 'focus' | 'split-horizontal' | 'split-vertical' | 'gallery';"
+          },
+          {
+            "name": "StageLayoutPayload",
+            "declaration": "export interface StageLayoutPayload {\n    readonly layout: StageLayout;\n    readonly activeModuleIds?: readonly string[];\n}"
+          },
+          {
+            "name": "StageModule",
+            "declaration": "export type StageModule = CanvasStageModule | LabStageModule | StudioStageModule | SourceStageModule | WidgetStageModule;"
+          },
+          {
+            "name": "StageModuleKind",
+            "declaration": "export type StageModuleKind = 'canvas' | 'lab' | 'widget' | 'studio' | 'source';"
           },
           {
             "name": "StageMountSimPayload",
-            "declaration": "export interface StageMountSimPayload {\n    readonly beatId: string;\n    readonly simId: string;\n    readonly title: string;\n    readonly renderer: SimRenderer;\n    readonly htmlBundle: string;\n    readonly controls: readonly SimControl[];\n    readonly autoPlay?: boolean;\n    readonly aspectRatio?: SimAspectRatio;\n}"
+            "declaration": "export interface StageMountSimPayload {\n    readonly beatId: string;\n    readonly simId: string;\n    readonly title: string;\n    readonly renderer: SimRenderer;\n    readonly htmlBundle: string;\n    readonly controls: readonly SimControl[];\n    readonly autoPlay?: boolean;\n    readonly aspectRatio?: SimAspectRatio;\n    readonly scrollable?: boolean;\n    readonly referenceImages?: readonly SimReferenceImage[];\n}"
           },
           {
             "name": "StageMutationEvent",
-            "declaration": "export type StageMutationEvent = { readonly type: 'STAGE_MUTATION'; readonly tool: 'math_append_step'; readonly payload: MathAppendStepPayload; } | { readonly type: 'STAGE_MUTATION'; readonly tool: 'code_apply_patch'; readonly payload: CodeApplyPatchPayload; } | { readonly type: 'STAGE_MUTATION'; readonly tool: 'stage_mount_sim'; readonly payload: StageMountSimPayload; };"
+            "declaration": "export type StageMutationEvent = { readonly type: 'STAGE_MUTATION'; readonly tool: 'math_append_step'; readonly payload: MathAppendStepPayload; } | { readonly type: 'STAGE_MUTATION'; readonly tool: 'code_apply_patch'; readonly payload: CodeApplyPatchPayload; } | { readonly type: 'STAGE_MUTATION'; readonly tool: 'stage_mount_sim'; readonly payload: StageMountSimPayload; } | { readonly type: 'STAGE_MUTATION'; readonly tool: 'stage_present'; readonly payload: StagePresentPayload; } | { readonly type: 'STAGE_MUTATION'; readonly tool: 'stage_patch'; readonly payload: StagePatchPayload; } | { readonly type: 'STAGE_MUTATION'; readonly tool: 'stage_layout'; readonly payload: StageLayoutPayload; };"
+          },
+          {
+            "name": "StagePatchPayload",
+            "declaration": "export interface StagePatchPayload {\n    readonly beatId: string;\n    readonly moduleId: string;\n    readonly title?: string;\n    readonly markdown?: string;\n    readonly appendBlocks?: readonly AnnotatedBlock[];\n    readonly replaceBlocks?: readonly AnnotatedBlock[];\n    readonly updateBlock?: AnnotatedBlock;\n    readonly highlightedBlockId?: string | null;\n    readonly filePath?: string;\n    readonly language?: string;\n    readonly patchMode?: 'replace' | 'hunks';\n    readonly baseRevision?: number;\n    readonly fullContent?: string;\n    readonly hunks?: readonly CodeHunk[];\n    readonly highlightLines?: readonly number[];\n    readonly runOutput?: CodeRunOutput;\n    readonly labMode?: LabMode;\n    readonly previousContent?: string;\n    readonly starterContent?: string;\n    readonly runnable?: boolean;\n    readonly localPath?: string;\n    readonly params?: Readonly<Record<string, SimParamValue>>;\n    readonly referenceImages?: readonly SimReferenceImage[];\n    readonly page?: number;\n    readonly totalPages?: number;\n    readonly excerpt?: string;\n    readonly caption?: string;\n    readonly previewImageUrl?: string;\n    readonly specPatch?: Readonly<Record<string, JsonValue>>;\n}"
+          },
+          {
+            "name": "StagePresentPayload",
+            "declaration": "export interface StagePresentPayload {\n    readonly beatId: string;\n    readonly moduleId: string;\n    readonly kind: StageModuleKind;\n    readonly title: string;\n    readonly layout?: StageLayout;\n    readonly keepExisting?: boolean;\n    readonly subtitle?: string;\n    readonly markdown?: string;\n    readonly blocks?: readonly AnnotatedBlock[];\n    readonly highlightedBlockId?: string | null;\n    readonly filePath?: string;\n    readonly language?: string;\n    readonly content?: string;\n    readonly previousContent?: string;\n    readonly starterContent?: string;\n    readonly labMode?: LabMode;\n    readonly highlightLines?: readonly number[];\n    readonly runOutput?: CodeRunOutput;\n    readonly runnable?: boolean;\n    readonly localPath?: string;\n    readonly renderer?: SimRenderer;\n    readonly htmlBundle?: string;\n    readonly controls?: readonly SimControl[];\n    readonly autoPlay?: boolean;\n    readonly aspectRatio?: SimAspectRatio;\n    readonly scrollable?: boolean;\n    readonly referenceImages?: readonly SimReferenceImage[];\n    readonly sourceKind?: SourceKind;\n    readonly uri?: string;\n    readonly previewImageUrl?: string;\n    readonly page?: number;\n    readonly totalPages?: number;\n    readonly excerpt?: string;\n    readonly caption?: string;\n    readonly widgetType?: string;\n    readonly spec?: Readonly<Record<string, JsonValue>>;\n}"
+          },
+          {
+            "name": "StageSceneState",
+            "declaration": "export interface StageSceneState {\n    readonly layout: StageLayout;\n    readonly activeModuleIds: readonly string[];\n    readonly moduleOrder: readonly string[];\n    readonly modules: Readonly<Record<string, StageModule>>;\n}"
+          },
+          {
+            "name": "StartInstantTeachingInput",
+            "declaration": "export interface StartInstantTeachingInput {\n    readonly topic: string;\n    readonly courseId?: string;\n    readonly title?: string;\n    readonly outlineGoal?: string;\n    readonly targetLevel?: string;\n    readonly plannedBeatsCount?: number;\n    readonly pedagogyMode?: PedagogyMode;\n}"
           },
           {
             "name": "StartPlanningInput",
-            "declaration": "export interface StartPlanningInput {\n    readonly topic: string;\n    readonly outlineGoal?: string;\n    readonly targetLevel?: string;\n    readonly plannedBeatsCount?: number;\n}"
+            "declaration": "export interface StartPlanningInput {\n    readonly topic: string;\n    readonly outlineGoal?: string;\n    readonly targetLevel?: string;\n    readonly plannedBeatsCount?: number;\n    readonly chapters?: readonly CourseOutlineChapter[];\n    readonly pedagogyMode?: PedagogyMode;\n}"
           },
           {
             "name": "StreamChunk",
             "declaration": "export type StreamChunk = { type: 'block-start'; index: number; blockType: ContentBlockType; } | { type: 'text-delta'; index: number; text: string; } | { type: 'reasoning-delta'; index: number; text: string; } | { type: 'tool-call-delta'; index: number; id: ToolCallId; name?: string; argumentsDelta: string; } | { type: 'block-end'; index: number; block: ContentBlock; } | { type: 'usage'; usage: TokenUsage; } | { type: 'finish'; reason: FinishReason; replayState?: ReplayEnvelope; };"
+          },
+          {
+            "name": "StudioStageModule",
+            "declaration": "export interface StudioStageModule {\n    readonly kind: 'studio';\n    readonly moduleId: string;\n    readonly beatId: string;\n    readonly title: string;\n    readonly sim: SimStageState;\n    readonly revision: number;\n}"
           },
           {
             "name": "SubagentCatalogEvent",
@@ -1297,6 +2715,14 @@ export const TYPERT = {
           {
             "name": "SubmitCheckpointInput",
             "declaration": "export interface SubmitCheckpointInput {\n    readonly checkpointId: string;\n    readonly answer: string;\n    readonly elapsedMs: number;\n}"
+          },
+          {
+            "name": "SubmitLabWorkInput",
+            "declaration": "export interface SubmitLabWorkInput {\n    readonly filePath: string;\n    readonly language: string;\n    readonly content: string;\n    readonly moduleId?: string;\n    readonly runOutput?: CodeRunOutput;\n    readonly note?: string;\n}"
+          },
+          {
+            "name": "SubmitWidgetActionInput",
+            "declaration": "export interface SubmitWidgetActionInput {\n    readonly moduleId: string;\n    readonly widgetType: string;\n    readonly actionType: WidgetActionType;\n    readonly summary: string;\n    readonly payload?: Readonly<Record<string, JsonValue>>;\n    readonly snapshotImage?: WidgetSnapshotImage;\n}"
           },
           {
             "name": "SurfaceEventType",
@@ -1452,7 +2878,11 @@ export const TYPERT = {
           },
           {
             "name": "VerifiedArtifact",
-            "declaration": "export interface VerifiedArtifact {\n    readonly kind: 'math' | 'code' | 'sim';\n    readonly label: string;\n    readonly summary?: string | undefined;\n}"
+            "declaration": "export interface VerifiedArtifact {\n    readonly kind: VerifiedArtifactKind;\n    readonly label: string;\n    readonly summary?: string | undefined;\n}"
+          },
+          {
+            "name": "VerifiedArtifactKind",
+            "declaration": "export type VerifiedArtifactKind = 'math' | 'code' | 'sim' | 'canvas' | 'lab' | 'studio' | 'source' | 'widget' | 'general';"
           },
           {
             "name": "WebhookDeliveryId",
@@ -1465,6 +2895,26 @@ export const TYPERT = {
           {
             "name": "WebhookSourceId",
             "declaration": "export type WebhookSourceId = Branded<'WebhookSourceId'>;"
+          },
+          {
+            "name": "WidgetActionType",
+            "declaration": "export type WidgetActionType = 'whiteboard_submit_snapshot' | 'mindmap_select_node' | 'mindmap_fill_node' | 'timeline_submit_order' | 'practice_submit_result' | 'roleplay_send_reply' | 'widget_custom_action';"
+          },
+          {
+            "name": "WidgetSnapshotImage",
+            "declaration": "export interface WidgetSnapshotImage {\n    readonly mediaType: WidgetSnapshotMediaType;\n    readonly dataBase64: string;\n    readonly name?: string | undefined;\n    readonly region?: WidgetSnapshotRegion | undefined;\n}"
+          },
+          {
+            "name": "WidgetSnapshotMediaType",
+            "declaration": "export type WidgetSnapshotMediaType = 'image/png' | 'image/jpeg' | 'image/webp';"
+          },
+          {
+            "name": "WidgetSnapshotRegion",
+            "declaration": "export interface WidgetSnapshotRegion {\n    readonly x: number;\n    readonly y: number;\n    readonly width: number;\n    readonly height: number;\n}"
+          },
+          {
+            "name": "WidgetStageModule",
+            "declaration": "export interface WidgetStageModule {\n    readonly kind: 'widget';\n    readonly moduleId: string;\n    readonly beatId: string;\n    readonly title: string;\n    readonly widgetType: string;\n    readonly spec: Readonly<Record<string, JsonValue>>;\n    readonly revision: number;\n}"
           }
         ]
       },
@@ -1480,8 +2930,36 @@ export const TYPERT = {
             "kind": "method",
             "name": "startCourse",
             "signature": "@Remote({ resources: { session: request => request.sessionId } }) startCourse(request: CourseStartRequest): Promise<CourseRemoteTransitionValue>",
-            "summary": "Enter `PLANNING` from `IDLE` for a live Session.",
-            "jsDoc": "/**\n * Enter `PLANNING` from `IDLE` for a live Session.\n * @param request - target Session and course topic metadata.\n * @returns committed transition summary.\n */"
+            "summary": "Start a new course from `IDLE` or `COMPLETED` in either `PLANNING` or instant `TEACHING` mode.",
+            "jsDoc": "/**\n * Start a new course from `IDLE` or `COMPLETED` in either `PLANNING` or instant `TEACHING` mode.\n * @param request - target Session and course topic metadata.\n * @returns committed transition summary.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "updateOutlineChapters",
+            "signature": "@Remote({ resources: { session: request => request.sessionId } }) async updateOutlineChapters( request: CourseUpdateOutlineChaptersRequest, ): Promise<CourseRemoteTransitionValue>",
+            "summary": "Update learner-selected syllabus chapters during `PLANNING` and optionally confirm them to start teaching.",
+            "jsDoc": "/**\n * Update learner-selected syllabus chapters during `PLANNING` and optionally confirm them to start teaching.\n * @param request - target Session, edited chapters, and optional confirm flag.\n * @returns committed transition summary.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "runLabCode",
+            "signature": "@Remote({ resources: { session: request => request.sessionId } }) async runLabCode(request: CourseRunLabRequest, signal: AbortSignal): Promise<CourseRunLabValue>",
+            "summary": "Execute learner code from an editable Lab module through Host `ctx.shell` sandbox when available.",
+            "jsDoc": "/**\n * Execute learner code from an editable Lab module through Host `ctx.shell` sandbox when available.\n * @param request - target Session, file path, language, and code content.\n * @param signal - Client cancellation signal.\n * @returns captured stdout/stderr/exit code and runner kind.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "submitLabWork",
+            "signature": "@Remote({ resources: { session: request => request.sessionId } }) async submitLabWork(request: CourseSubmitLabRequest): Promise<CourseRemoteTransitionValue>",
+            "summary": "Submit learner lab code and optional run output back to the live Agent tutor for review.",
+            "jsDoc": "/**\n * Submit learner lab code and optional run output back to the live Agent tutor for review.\n * @param request - target Session, edited buffer, language, and optional run output/note.\n * @returns transition summary.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "submitWidgetAction",
+            "signature": "@Remote({ resources: { session: request => request.sessionId } }) async submitWidgetAction( request: CourseSubmitWidgetActionRequest, ): Promise<CourseSubmitWidgetActionValue>",
+            "summary": "Submit a learner's interactive Micro-Widget action (and optional whiteboard visual snapshot) back to the Host course state machine and live Agent tutor.",
+            "jsDoc": "/**\n * Submit a learner's interactive Micro-Widget action (and optional whiteboard visual snapshot)\n * back to the Host course state machine and live Agent tutor.\n * @param request - target Session, module id, widget type, action type, summary, payload, and optional snapshot image.\n * @returns transition summary and whether the snapshot was attached to the tutor vision channel.\n */"
           },
           {
             "kind": "method",
@@ -1520,6 +2998,104 @@ export const TYPERT = {
           },
           {
             "kind": "method",
+            "name": "setPedagogyMode",
+            "signature": "@Remote({ resources: { session: request => request.sessionId } }) async setPedagogyMode(request: CourseSetPedagogyModeRequest): Promise<CourseRemoteTransitionValue>",
+            "summary": "Switch the active teaching pedagogy mode (`lecture | socratic | workshop | feynman | roleplay | podcast | deep_read | drill`).",
+            "jsDoc": "/**\n * Switch the active teaching pedagogy mode (`lecture | socratic | workshop | feynman | roleplay | podcast | deep_read | drill`).\n * @param request - target Session and desired pedagogy mode.\n * @returns committed transition summary.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "steerCourse",
+            "signature": "@Remote({ resources: { session: request => request.sessionId } }) async steerCourse(request: CourseSteerRequest): Promise<CourseRemoteTransitionValue>",
+            "summary": "Send a mid-lesson ambient learner steering cue (`slower | faster | analogy | hands_on`).",
+            "jsDoc": "/**\n * Send a mid-lesson ambient learner steering cue (`slower | faster | analogy | hands_on`).\n * @param request - target Session, steering signal, and optional note.\n * @returns committed transition summary.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "exportCourse",
+            "signature": "@Remote({ resources: { session: request => request.sessionId } }) exportCourse(request: CourseExportRequest): Promise<CourseExportValue>",
+            "summary": "Export the Session's projected course content as Markdown notes, Anki CSV, or a self-contained offline HTML pack.",
+            "jsDoc": "/**\n * Export the Session's projected course content as Markdown notes, Anki CSV, or a self-contained offline HTML pack.\n * @param request - target Session and export format.\n * @returns filename, MIME type, and file content.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "followSttStatus",
+            "signature": "@Remote({ mode: 'stream' }) async *followSttStatus(signal: AbortSignal): AsyncIterable<CourseSttStatus>",
+            "summary": "Stream Host speech-to-text availability so the Course Client can enable voice input.",
+            "jsDoc": "/**\n * Stream Host speech-to-text availability so the Course Client can enable voice input.\n * @param signal - Client observation lifetime.\n * @returns current STT availability followed by distinct changes.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "transcribeVoice",
+            "signature": "@Remote('transcribeVoice') async transcribeVoice( request: CourseTranscribeVoiceRequest, signal: AbortSignal, ): Promise<CourseTranscribeVoiceValue>",
+            "summary": "Transcribe learner-recorded WAV audio through Host `ctx.speechToText`.",
+            "jsDoc": "/**\n * Transcribe learner-recorded WAV audio through Host `ctx.speechToText`.\n * @param request - base64 WAV audio payload and optional language hint.\n * @param signal - Client cancellation signal.\n * @returns transcribed text and timing metadata.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "synthesizeSample",
+            "signature": "@Remote({ mode: 'stream' }) async *synthesizeSample( request: CourseSynthesizeSampleRequest, signal: AbortSignal, ): AsyncIterable<CourseBeatAudioFrame>",
+            "summary": "Stream a short voice sample via Host `ctx.textToSpeech` for plugin settings auditioning.",
+            "jsDoc": "/**\n * Stream a short voice sample via Host `ctx.textToSpeech` for plugin settings auditioning.\n * @param request - requested voice id and optional preview phrase.\n * @param signal - Client cancellation signal.\n * @returns streamed 16-bit mono PCM audio frames.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "getBrainSnapshot",
+            "signature": "@Remote('getBrainSnapshot') getBrainSnapshot(): Promise<CourseBrainSnapshot>",
+            "summary": "Read the cross-session Personal Learning Brain snapshot (profile, mastery graph, course library, FSRS cards).",
+            "jsDoc": "/**\n * Read the cross-session Personal Learning Brain snapshot (profile, mastery graph, course library, FSRS cards).\n * @returns complete {@link CourseBrainSnapshot}.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "followBrain",
+            "signature": "@Remote({ mode: 'stream' }) async *followBrain(signal: AbortSignal): AsyncIterable<CourseBrainSnapshot>",
+            "summary": "Stream live Personal Learning Brain snapshots whenever courses, mastery nodes, profile, or FSRS reviews update so the left-sidebar badge and Learning Hub stay synchronized.",
+            "jsDoc": "/**\n * Stream live Personal Learning Brain snapshots whenever courses, mastery nodes, profile,\n * or FSRS reviews update so the left-sidebar badge and Learning Hub stay synchronized.\n * @param signal - Client observation lifetime.\n * @returns initial snapshot followed by every mutation snapshot.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "updateLearnerProfile",
+            "signature": "@Remote('updateLearnerProfile') async updateLearnerProfile(request: CourseUpdateProfileRequest): Promise<LearnerProfile>",
+            "summary": "Update persistent learner profile and personal analogy preferences in `course-brain`.",
+            "jsDoc": "/**\n * Update persistent learner profile and personal analogy preferences in `course-brain`.\n * @param request - partial profile fields.\n * @returns saved {@link LearnerProfile}.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "upsertMasteryNode",
+            "signature": "@Remote('upsertMasteryNode') async upsertMasteryNode(request: CourseUpsertMasteryRequest): Promise<MasteryNode>",
+            "summary": "Upsert a concept node (and optional prerequisite edges) in the cross-session Knowledge Star Map.",
+            "jsDoc": "/**\n * Upsert a concept node (and optional prerequisite edges) in the cross-session Knowledge Star Map.\n * @param request - concept details and mastery score.\n * @returns saved {@link MasteryNode}.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "reviewFlashcard",
+            "signature": "@Remote('reviewFlashcard') async reviewFlashcard(request: CourseReviewCardRequest): Promise<CourseReviewCardValue>",
+            "summary": "Grade one FSRS v4.5 flashcard review (`1=Again..4=Easy`) and persist its next due timestamp.",
+            "jsDoc": "/**\n * Grade one FSRS v4.5 flashcard review (`1=Again..4=Easy`) and persist its next due timestamp.\n * @param request - flashcard id and self-rating.\n * @returns updated card, interval, retrievability, and remaining due count.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "scheduleReview",
+            "signature": "@Remote('scheduleReview') async scheduleReview( request: CourseScheduleReviewRequest, signal: AbortSignal, ): Promise<CourseScheduleReviewValue>",
+            "summary": "Create a spaced-repetition review reminder via optional Host `ctx.schedule`.",
+            "jsDoc": "/**\n * Create a spaced-repetition review reminder via optional Host `ctx.schedule`.\n * @param request - timing (`scheduledAt` or `dailyTime` + `timeZone`) and optional source session.\n * @param signal - cancellation signal.\n * @returns schedule receipt or `schedule-unavailable`.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "getCoStudyStatus",
+            "signature": "@Remote({ resources: { session: request => request.sessionId } }) async getCoStudyStatus(request: CourseGetCoStudyStatusRequest): Promise<CourseCoStudyStatus>",
+            "summary": "Query optional LiveShare co-study availability and active classroom share links for one Session.",
+            "jsDoc": "/**\n * Query optional LiveShare co-study availability and active classroom share links for one Session.\n * @param request - target course Session id.\n * @returns co-study availability and active shares.\n */"
+          },
+          {
+            "kind": "method",
+            "name": "shareCoStudyClassroom",
+            "signature": "@Remote({ resources: { session: request => request.sessionId } }) async shareCoStudyClassroom(request: CourseShareCoStudyRequest): Promise<CourseCoStudyShareInfo>",
+            "summary": "Publish a LiveShare co-study classroom link (`allowsFork: true`, `sessionMode: 'view'`).",
+            "jsDoc": "/**\n * Publish a LiveShare co-study classroom link (`allowsFork: true`, `sessionMode: 'view'`).\n * @param request - target course Session id and optional title / TTL.\n * @returns created classroom share link metadata.\n */"
+          },
+          {
+            "kind": "method",
             "name": "followTtsStatus",
             "signature": "@Remote({ mode: 'stream' }) async *followTtsStatus(signal: AbortSignal): AsyncIterable<CourseTtsStatus>",
             "summary": "Stream Host speech-synthesis availability and voice metadata so the Client can indicate cloud readiness, missing DeepSeek credentials, or local fallback mode.",
@@ -1535,12 +3111,28 @@ export const TYPERT = {
         ],
         "types": [
           {
+            "name": "AnnotatedBlock",
+            "declaration": "export interface AnnotatedBlock {\n    readonly blockId: string;\n    readonly kind: CanvasBlockKind;\n    readonly title?: string | undefined;\n    readonly content: string;\n    readonly parallelContent?: string | undefined;\n    readonly parallelLabel?: string | undefined;\n    readonly badge?: string | undefined;\n    readonly imageUrl?: string | undefined;\n    readonly imageAlt?: string | undefined;\n    readonly annotations?: readonly AnnotatedTerm[] | undefined;\n}"
+          },
+          {
+            "name": "AnnotatedTerm",
+            "declaration": "export interface AnnotatedTerm {\n    readonly term: string;\n    readonly reading?: string | undefined;\n    readonly tag?: string | undefined;\n    readonly note: string;\n}"
+          },
+          {
+            "name": "BeatSpeaker",
+            "declaration": "export type BeatSpeaker = 'host' | 'cohost' | 'character_a' | 'character_b';"
+          },
+          {
             "name": "BeatSyncTarget",
-            "declaration": "export interface BeatSyncTarget {\n    readonly pane: CoursePane;\n    readonly mathStepId?: string | undefined;\n    readonly codeLines?: readonly number[] | undefined;\n    readonly simId?: string | undefined;\n}"
+            "declaration": "export interface BeatSyncTarget {\n    readonly pane: CoursePane;\n    readonly mathStepId?: string | undefined;\n    readonly codeLines?: readonly number[] | undefined;\n    readonly simId?: string | undefined;\n    readonly moduleId?: string | undefined;\n    readonly blockId?: string | undefined;\n}"
           },
           {
             "name": "Branded",
             "declaration": "export type Branded<B extends string> = string & { readonly [BRAND]: B; };"
+          },
+          {
+            "name": "CanvasBlockKind",
+            "declaration": "export type CanvasBlockKind = 'heading' | 'prose' | 'comparison' | 'callout' | 'quote' | 'media';"
           },
           {
             "name": "CheckpointAnchor",
@@ -1556,7 +3148,7 @@ export const TYPERT = {
           },
           {
             "name": "CodeApplyPatchPayload",
-            "declaration": "export interface CodeApplyPatchPayload {\n    readonly beatId: string;\n    readonly filePath: string;\n    readonly language: string;\n    readonly mode: 'replace' | 'hunks';\n    readonly baseRevision?: number;\n    readonly fullContent?: string;\n    readonly hunks?: readonly CodeHunk[];\n    readonly highlightLines?: readonly number[];\n    readonly runOutput?: CodeRunOutput;\n}"
+            "declaration": "export interface CodeApplyPatchPayload {\n    readonly beatId: string;\n    readonly filePath: string;\n    readonly language: string;\n    readonly mode: 'replace' | 'hunks';\n    readonly baseRevision?: number;\n    readonly fullContent?: string;\n    readonly hunks?: readonly CodeHunk[];\n    readonly highlightLines?: readonly number[];\n    readonly runOutput?: CodeRunOutput;\n    readonly labMode?: LabMode;\n    readonly previousContent?: string;\n    readonly starterContent?: string;\n    readonly runnable?: boolean;\n    readonly localPath?: string;\n}"
           },
           {
             "name": "CodeHunk",
@@ -1575,8 +3167,44 @@ export const TYPERT = {
             "declaration": "export interface CourseBeatAudioFrame {\n    readonly pcm: string;\n    readonly sampleRate: number;\n}"
           },
           {
+            "name": "CourseBrainSnapshot",
+            "declaration": "export interface CourseBrainSnapshot {\n    readonly profile: LearnerProfile;\n    readonly masteryNodes: readonly MasteryNode[];\n    readonly masteryEdges: readonly MasteryEdge[];\n    readonly courses: readonly CourseLibraryEntry[];\n    readonly cards: readonly FsrsCard[];\n    readonly dueCount: number;\n}"
+          },
+          {
+            "name": "CourseCoStudyShareInfo",
+            "declaration": "export interface CourseCoStudyShareInfo {\n    readonly shareId: string;\n    readonly link: string;\n    readonly sessionId: string;\n    readonly allowsFork: boolean;\n    readonly sessionMode: 'view' | 'write';\n    readonly online: boolean;\n}"
+          },
+          {
+            "name": "CourseCoStudyStatus",
+            "declaration": "export interface CourseCoStudyStatus {\n    readonly available: boolean;\n    readonly activeShares: readonly CourseCoStudyShareInfo[];\n}"
+          },
+          {
             "name": "CourseEvent",
-            "declaration": "export type CourseEvent = { readonly type: 'START_PLANNING'; readonly topic: string; readonly outlineGoal?: string; readonly targetLevel?: string; readonly plannedBeatsCount?: number; } | { readonly type: 'COMMIT_OUTLINE'; readonly courseId: string; readonly title: string; readonly beatsCount: number; readonly verifiedArtifacts?: readonly VerifiedArtifact[]; } | StageMutationEvent | { readonly type: 'SPEAK_BEAT'; readonly beatId: string; readonly spokenScript: string; readonly syncTarget?: BeatSyncTarget; readonly speechRate?: number; readonly pauseAfterMs?: number; readonly prefetchHint?: string; } | { readonly type: 'ENTER_CHECKPOINT'; readonly checkpointId: string; readonly beatId: string; readonly kind: CheckpointKind; readonly question: string; readonly spokenPrompt?: string; readonly options?: readonly CheckpointOption[]; readonly anchor?: CheckpointAnchor; readonly allowSkip?: boolean; } | { readonly type: 'SUBMIT_CHECKPOINT'; readonly checkpointId: string; readonly answer: string; readonly elapsedMs: number; } | { readonly type: 'SKIP_CHECKPOINT'; readonly checkpointId: string; readonly reason?: string; } | { readonly type: 'RAISE_HAND'; readonly qaSessionId: SessionId; readonly anchor: QaAnchor; readonly question?: string; readonly serializedContext?: string; readonly answerStatus?: QaAnswerStatus; readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>; readonly audioOffsetMs: number; } | { readonly type: 'UPDATE_QA_STATUS'; readonly qaSessionId: SessionId; readonly answerStatus: QaAnswerStatus; readonly answerText?: string; } | { readonly type: 'RESUME_FROM_QA'; readonly qaSessionId: SessionId; readonly summaryNote?: string; } | { readonly type: 'COMPLETE_COURSE'; readonly summary?: string; } | { readonly type: 'ABORT_COURSE'; readonly reason: string; };"
+            "declaration": "export type CourseEvent = { readonly type: 'START_PLANNING'; readonly topic: string; readonly outlineGoal?: string; readonly targetLevel?: string; readonly plannedBeatsCount?: number; readonly chapters?: readonly CourseOutlineChapter[]; readonly pedagogyMode?: PedagogyMode; } | { readonly type: 'START_INSTANT_TEACHING'; readonly topic: string; readonly courseId?: string; readonly title?: string; readonly outlineGoal?: string; readonly targetLevel?: string; readonly plannedBeatsCount?: number; readonly pedagogyMode?: PedagogyMode; } | { readonly type: 'PROPOSE_OUTLINE_CHAPTERS'; readonly chapters: readonly CourseOutlineChapter[]; } | { readonly type: 'UPDATE_OUTLINE_CHAPTERS'; readonly chapters: readonly CourseOutlineChapter[]; } | { readonly type: 'REPORT_PLANNING_PROGRESS'; readonly artifact: VerifiedArtifact; } | { readonly type: 'COMMIT_OUTLINE'; readonly courseId: string; readonly title: string; readonly beatsCount: number; readonly verifiedArtifacts?: readonly VerifiedArtifact[]; readonly chapters?: readonly CourseOutlineChapter[]; readonly pedagogyMode?: PedagogyMode; } | StageMutationEvent | { readonly type: 'SPEAK_BEAT'; readonly beatId: string; readonly spokenScript: string; readonly syncTarget?: BeatSyncTarget; readonly speechRate?: number; readonly pauseAfterMs?: number; readonly prefetchHint?: string; readonly speaker?: BeatSpeaker; } | { readonly type: 'ENTER_CHECKPOINT'; readonly checkpointId: string; readonly beatId: string; readonly kind: CheckpointKind; readonly question: string; readonly spokenPrompt?: string; readonly options?: readonly CheckpointOption[]; readonly anchor?: CheckpointAnchor; readonly allowSkip?: boolean; readonly hints?: readonly string[]; } | { readonly type: 'SUBMIT_CHECKPOINT'; readonly checkpointId: string; readonly answer: string; readonly elapsedMs: number; } | { readonly type: 'SKIP_CHECKPOINT'; readonly checkpointId: string; readonly reason?: string; } | { readonly type: 'RAISE_HAND'; readonly qaSessionId: SessionId; readonly anchor: QaAnchor; readonly question?: string; readonly serializedContext?: string; readonly answerStatus?: QaAnswerStatus; readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>; readonly audioOffsetMs: number; } | { readonly type: 'UPDATE_QA_STATUS'; readonly qaSessionId: SessionId; readonly answerStatus: QaAnswerStatus; readonly answerText?: string; } | { readonly type: 'RESUME_FROM_QA'; readonly qaSessionId: SessionId; readonly summaryNote?: string; } | { readonly type: 'WIDGET_USER_ACTION'; readonly moduleId: string; readonly actionType: WidgetActionType; readonly summary: string; readonly specPatch?: Readonly<Record<string, JsonValue>>; } | { readonly type: 'SET_PEDAGOGY_MODE'; readonly mode: PedagogyMode; } | { readonly type: 'STEER_COURSE'; readonly signal: CourseSteeringSignal; readonly note?: string; } | { readonly type: 'COMPLETE_COURSE'; readonly summary?: string; } | { readonly type: 'ABORT_COURSE'; readonly reason: string; };"
+          },
+          {
+            "name": "CourseExportFormat",
+            "declaration": "export type CourseExportFormat = 'markdown' | 'anki_csv' | 'offline_html';"
+          },
+          {
+            "name": "CourseExportRequest",
+            "declaration": "export interface CourseExportRequest {\n    readonly sessionId: SessionId;\n    readonly format: CourseExportFormat;\n}"
+          },
+          {
+            "name": "CourseExportValue",
+            "declaration": "export interface CourseExportValue {\n    readonly filename: string;\n    readonly mimeType: string;\n    readonly content: string;\n}"
+          },
+          {
+            "name": "CourseGetCoStudyStatusRequest",
+            "declaration": "export interface CourseGetCoStudyStatusRequest {\n    readonly sessionId: SessionId;\n}"
+          },
+          {
+            "name": "CourseLibraryEntry",
+            "declaration": "export interface CourseLibraryEntry {\n    readonly sessionId: string;\n    readonly courseId: string;\n    readonly title: string;\n    readonly topic: string;\n    readonly phase: CoursePhase;\n    readonly pedagogyMode?: PedagogyMode | undefined;\n    readonly beatsCompleted: number;\n    readonly totalBeats: number;\n    readonly summary?: string | undefined;\n    readonly errorNotes: readonly string[];\n    readonly updatedAt: string;\n}"
+          },
+          {
+            "name": "CourseOutlineChapter",
+            "declaration": "export interface CourseOutlineChapter {\n    readonly chapterId: string;\n    readonly title: string;\n    readonly summary?: string | undefined;\n    readonly estimatedBeats?: number | undefined;\n    readonly included: boolean;\n}"
           },
           {
             "name": "CoursePane",
@@ -1584,7 +3212,7 @@ export const TYPERT = {
           },
           {
             "name": "CoursePhase",
-            "declaration": "export type CoursePhase = 'IDLE' | 'PLANNING' | 'TEACHING' | 'PAUSED_QA' | 'CHECKPOINT';"
+            "declaration": "export type CoursePhase = 'IDLE' | 'PLANNING' | 'TEACHING' | 'PAUSED_QA' | 'CHECKPOINT' | 'COMPLETED';"
           },
           {
             "name": "CourseRaiseHandRequest",
@@ -1596,7 +3224,7 @@ export const TYPERT = {
           },
           {
             "name": "CourseRemoteQaAnchor",
-            "declaration": "export interface CourseRemoteQaAnchor {\n    readonly pane: CoursePane;\n    readonly refId?: string;\n    readonly excerpt?: string;\n    readonly lines?: readonly number[];\n}"
+            "declaration": "export interface CourseRemoteQaAnchor {\n    readonly pane: CoursePane;\n    readonly refId?: string;\n    readonly excerpt?: string;\n    readonly lines?: readonly number[];\n    readonly moduleId?: string;\n    readonly moduleKind?: StageModuleKind;\n}"
           },
           {
             "name": "CourseRemoteTransitionValue",
@@ -1607,20 +3235,92 @@ export const TYPERT = {
             "declaration": "export interface CourseResumeFromQaRequest {\n    readonly sessionId: SessionId;\n    readonly qaSessionId: SessionId;\n    readonly summaryNote?: string;\n}"
           },
           {
+            "name": "CourseReviewCardRequest",
+            "declaration": "export interface CourseReviewCardRequest {\n    readonly cardId: string;\n    readonly rating: FsrsRating;\n}"
+          },
+          {
+            "name": "CourseReviewCardValue",
+            "declaration": "export interface CourseReviewCardValue {\n    readonly card: FsrsCard;\n    readonly intervalDays: number;\n    readonly retrievability: number;\n    readonly dueCount: number;\n}"
+          },
+          {
+            "name": "CourseRunLabRequest",
+            "declaration": "export interface CourseRunLabRequest {\n    readonly sessionId: SessionId;\n    readonly filePath: string;\n    readonly language: string;\n    readonly content: string;\n    readonly moduleId?: string;\n}"
+          },
+          {
+            "name": "CourseRunLabValue",
+            "declaration": "export interface CourseRunLabValue {\n    readonly runOutput: CodeRunOutput;\n    readonly runner: 'host-shell' | 'unavailable';\n}"
+          },
+          {
+            "name": "CourseScheduleReviewRequest",
+            "declaration": "export interface CourseScheduleReviewRequest {\n    readonly title?: string;\n    readonly scheduledAt?: string;\n    readonly dailyTime?: string;\n    readonly timeZone?: string;\n    readonly sourceSessionId?: SessionId;\n}"
+          },
+          {
+            "name": "CourseScheduleReviewValue",
+            "declaration": "export interface CourseScheduleReviewValue {\n    readonly scheduled: boolean;\n    readonly scheduleId?: string;\n    readonly scheduledAt?: string;\n    readonly title: string;\n    readonly dueCardCount: number;\n    readonly reason?: 'schedule-unavailable';\n}"
+          },
+          {
+            "name": "CourseSetPedagogyModeRequest",
+            "declaration": "export interface CourseSetPedagogyModeRequest {\n    readonly sessionId: SessionId;\n    readonly mode: PedagogyMode;\n}"
+          },
+          {
+            "name": "CourseShareCoStudyRequest",
+            "declaration": "export interface CourseShareCoStudyRequest {\n    readonly sessionId: SessionId;\n    readonly title?: string;\n    readonly ttlMinutes?: number;\n}"
+          },
+          {
             "name": "CourseSkipCheckpointRequest",
             "declaration": "export interface CourseSkipCheckpointRequest {\n    readonly sessionId: SessionId;\n    readonly checkpointId: string;\n    readonly reason?: string;\n}"
           },
           {
+            "name": "CourseStartMode",
+            "declaration": "export type CourseStartMode = 'planned' | 'instant';"
+          },
+          {
             "name": "CourseStartRequest",
-            "declaration": "export interface CourseStartRequest {\n    readonly sessionId: SessionId;\n    readonly topic: string;\n    readonly outlineGoal?: string;\n    readonly targetLevel?: string;\n}"
+            "declaration": "export interface CourseStartRequest {\n    readonly sessionId: SessionId;\n    readonly topic: string;\n    readonly outlineGoal?: string;\n    readonly targetLevel?: string;\n    readonly startMode?: CourseStartMode;\n    readonly pedagogyMode?: PedagogyMode;\n}"
+          },
+          {
+            "name": "CourseSteeringSignal",
+            "declaration": "export type CourseSteeringSignal = 'slower' | 'faster' | 'analogy' | 'hands_on';"
+          },
+          {
+            "name": "CourseSteerRequest",
+            "declaration": "export interface CourseSteerRequest {\n    readonly sessionId: SessionId;\n    readonly signal: CourseSteeringSignal;\n    readonly note?: string;\n}"
+          },
+          {
+            "name": "CourseSttStatus",
+            "declaration": "export interface CourseSttStatus {\n    readonly available: boolean;\n    readonly languages: readonly string[];\n    readonly providerName?: string;\n}"
           },
           {
             "name": "CourseSubmitCheckpointRequest",
             "declaration": "export interface CourseSubmitCheckpointRequest {\n    readonly sessionId: SessionId;\n    readonly checkpointId: string;\n    readonly answer: string;\n    readonly elapsedMs: number;\n}"
           },
           {
+            "name": "CourseSubmitLabRequest",
+            "declaration": "export interface CourseSubmitLabRequest {\n    readonly sessionId: SessionId;\n    readonly filePath: string;\n    readonly language: string;\n    readonly content: string;\n    readonly moduleId?: string;\n    readonly runOutput?: CodeRunOutput;\n    readonly note?: string;\n}"
+          },
+          {
+            "name": "CourseSubmitWidgetActionRequest",
+            "declaration": "export interface CourseSubmitWidgetActionRequest {\n    readonly sessionId: SessionId;\n    readonly moduleId: string;\n    readonly widgetType: string;\n    readonly actionType: WidgetActionType;\n    readonly summary: string;\n    readonly payload?: Readonly<Record<string, JsonValue>>;\n    readonly snapshotImage?: WidgetSnapshotImage;\n}"
+          },
+          {
+            "name": "CourseSubmitWidgetActionValue",
+            "declaration": "export interface CourseSubmitWidgetActionValue {\n    readonly previousPhase: CoursePhase;\n    readonly nextPhase: CoursePhase;\n    readonly eventType: CourseEvent['type'];\n    readonly imageAttached: boolean;\n}"
+          },
+          {
             "name": "CourseSynthesizeBeatRequest",
             "declaration": "export interface CourseSynthesizeBeatRequest {\n    readonly sessionId: SessionId;\n    readonly beatId: string;\n    readonly voice?: string;\n    readonly speechRate?: number;\n}"
+          },
+          {
+            "name": "CourseSynthesizeSampleRequest",
+            "declaration": "export interface CourseSynthesizeSampleRequest {\n    readonly voice: string;\n    readonly text?: string;\n}"
+          },
+          {
+            "name": "CourseTranscribeVoiceRequest",
+            "declaration": "export interface CourseTranscribeVoiceRequest {\n    readonly audioBase64: string;\n    readonly language?: string;\n}"
+          },
+          {
+            "name": "CourseTranscribeVoiceValue",
+            "declaration": "export interface CourseTranscribeVoiceValue {\n    readonly text: string;\n    readonly audioSeconds: number;\n    readonly inferenceSeconds: number;\n}"
           },
           {
             "name": "CourseTtsStatus",
@@ -1631,12 +3331,60 @@ export const TYPERT = {
             "declaration": "export interface CourseTtsSynthesisFacts {\n    readonly voices: readonly string[];\n    readonly voice: string;\n    readonly sampleRate: number;\n}"
           },
           {
+            "name": "CourseUpdateOutlineChaptersRequest",
+            "declaration": "export interface CourseUpdateOutlineChaptersRequest {\n    readonly sessionId: SessionId;\n    readonly chapters: readonly CourseOutlineChapter[];\n    readonly confirm?: boolean;\n}"
+          },
+          {
+            "name": "CourseUpdateProfileRequest",
+            "declaration": "export interface CourseUpdateProfileRequest {\n    readonly displayName?: string;\n    readonly background?: string;\n    readonly preferredLanguage?: string;\n    readonly defaultPedagogyMode?: PedagogyMode;\n    readonly analogies?: readonly string[];\n}"
+          },
+          {
+            "name": "CourseUpsertMasteryRequest",
+            "declaration": "export interface CourseUpsertMasteryRequest {\n    readonly conceptId?: string;\n    readonly label: string;\n    readonly domain?: string;\n    readonly score: number;\n    readonly notes?: string;\n    readonly sourceSessionId?: string;\n    readonly prerequisiteIds?: readonly string[];\n}"
+          },
+          {
+            "name": "FsrsCard",
+            "declaration": "export interface FsrsCard {\n    readonly cardId: string;\n    readonly front: string;\n    readonly back: string;\n    readonly reading?: string | undefined;\n    readonly tags: readonly string[];\n    readonly sourceSessionId?: string | undefined;\n    readonly sourceCourseTitle?: string | undefined;\n    readonly state: FsrsCardState;\n    readonly stability: number;\n    readonly difficulty: number;\n    readonly reps: number;\n    readonly lapses: number;\n    readonly dueAt: string;\n    readonly lastReviewedAt?: string | undefined;\n}"
+          },
+          {
+            "name": "FsrsCardState",
+            "declaration": "export type FsrsCardState = 'new' | 'learning' | 'review' | 'relearning';"
+          },
+          {
+            "name": "FsrsRating",
+            "declaration": "export type FsrsRating = 1 | 2 | 3 | 4;"
+          },
+          {
+            "name": "JsonValue",
+            "declaration": "export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue; };"
+          },
+          {
+            "name": "LabMode",
+            "declaration": "export type LabMode = 'observe' | 'editable' | 'fill-blank' | 'diff';"
+          },
+          {
+            "name": "LearnerProfile",
+            "declaration": "export interface LearnerProfile {\n    readonly displayName: string;\n    readonly background: string;\n    readonly preferredLanguage: string;\n    readonly defaultPedagogyMode: PedagogyMode;\n    readonly analogies: readonly string[];\n    readonly updatedAt: string;\n}"
+          },
+          {
+            "name": "MasteryEdge",
+            "declaration": "export interface MasteryEdge {\n    readonly edgeId: string;\n    readonly fromConceptId: string;\n    readonly toConceptId: string;\n    readonly relation: 'prerequisite' | 'related' | 'part_of';\n}"
+          },
+          {
+            "name": "MasteryNode",
+            "declaration": "export interface MasteryNode {\n    readonly conceptId: string;\n    readonly label: string;\n    readonly domain: string;\n    readonly score: number;\n    readonly attempts: number;\n    readonly lastReviewedAt: string;\n    readonly notes?: string | undefined;\n    readonly sourceSessionId?: string | undefined;\n}"
+          },
+          {
             "name": "MathAppendStepPayload",
             "declaration": "export interface MathAppendStepPayload {\n    readonly beatId: string;\n    readonly stepId: string;\n    readonly latex: string;\n    readonly label?: string;\n    readonly displayMode?: boolean;\n    readonly highlight?: boolean;\n    readonly derivedFrom?: readonly string[];\n    readonly clearBoard?: boolean;\n}"
           },
           {
+            "name": "PedagogyMode",
+            "declaration": "export type PedagogyMode = 'lecture' | 'socratic' | 'workshop' | 'feynman' | 'roleplay' | 'podcast' | 'deep_read' | 'drill';"
+          },
+          {
             "name": "QaAnchor",
-            "declaration": "export interface QaAnchor {\n    readonly pane: CoursePane;\n    readonly refId?: string | undefined;\n    readonly excerpt?: string | undefined;\n    readonly lines?: readonly number[] | undefined;\n}"
+            "declaration": "export interface QaAnchor {\n    readonly pane: CoursePane;\n    readonly refId?: string | undefined;\n    readonly excerpt?: string | undefined;\n    readonly lines?: readonly number[] | undefined;\n    readonly moduleId?: string | undefined;\n    readonly moduleKind?: StageModuleKind | undefined;\n}"
           },
           {
             "name": "QaAnswerStatus",
@@ -1648,11 +3396,23 @@ export const TYPERT = {
           },
           {
             "name": "SimAspectRatio",
-            "declaration": "export type SimAspectRatio = '16:9' | '4:3' | '1:1';"
+            "declaration": "export type SimAspectRatio = '16:9' | '4:3' | '1:1' | 'auto' | 'full';"
           },
           {
             "name": "SimControl",
-            "declaration": "export type SimControl = SimControlSlider | SimControlToggle | SimControlSelect;"
+            "declaration": "export type SimControl = SimControlSlider | SimControlToggle | SimControlSelect | SimControlButton | SimControlPreset | SimControlXyPad | SimControlText | SimControlColor;"
+          },
+          {
+            "name": "SimControlButton",
+            "declaration": "export interface SimControlButton {\n    readonly kind: 'button';\n    readonly name: string;\n    readonly label: string;\n    readonly default_value: number;\n}"
+          },
+          {
+            "name": "SimControlColor",
+            "declaration": "export interface SimControlColor {\n    readonly kind: 'color';\n    readonly name: string;\n    readonly label: string;\n    readonly default_value: string;\n}"
+          },
+          {
+            "name": "SimControlPreset",
+            "declaration": "export interface SimControlPreset {\n    readonly kind: 'preset';\n    readonly name: string;\n    readonly label: string;\n    readonly presets: readonly SimPresetOption[];\n    readonly default_value: string;\n}"
           },
           {
             "name": "SimControlSelect",
@@ -1663,28 +3423,88 @@ export const TYPERT = {
             "declaration": "export interface SimControlSlider {\n    readonly kind: 'slider';\n    readonly name: string;\n    readonly label: string;\n    readonly unit?: string | undefined;\n    readonly min: number;\n    readonly max: number;\n    readonly step: number;\n    readonly default_value: number;\n}"
           },
           {
+            "name": "SimControlText",
+            "declaration": "export interface SimControlText {\n    readonly kind: 'text';\n    readonly name: string;\n    readonly label: string;\n    readonly placeholder?: string | undefined;\n    readonly max_length?: number | undefined;\n    readonly default_value: string;\n}"
+          },
+          {
             "name": "SimControlToggle",
             "declaration": "export interface SimControlToggle {\n    readonly kind: 'toggle';\n    readonly name: string;\n    readonly label: string;\n    readonly default_value: boolean;\n}"
+          },
+          {
+            "name": "SimControlXyPad",
+            "declaration": "export interface SimControlXyPad {\n    readonly kind: 'xy_pad';\n    readonly name: string;\n    readonly label: string;\n    readonly min_x: number;\n    readonly max_x: number;\n    readonly min_y: number;\n    readonly max_y: number;\n    readonly default_value: string;\n}"
           },
           {
             "name": "SimParamValue",
             "declaration": "export type SimParamValue = number | boolean | string;"
           },
           {
+            "name": "SimPresetOption",
+            "declaration": "export interface SimPresetOption {\n    readonly id: string;\n    readonly label: string;\n    readonly values: Readonly<Record<string, SimParamValue>>;\n}"
+          },
+          {
+            "name": "SimReferenceImage",
+            "declaration": "export interface SimReferenceImage {\n    readonly id: string;\n    readonly label: string;\n    readonly dataUrl: string;\n}"
+          },
+          {
             "name": "SimRenderer",
-            "declaration": "export type SimRenderer = 'canvas' | 'svg';"
+            "declaration": "export type SimRenderer = 'canvas' | 'svg' | 'html' | 'webgl' | 'audio';"
+          },
+          {
+            "name": "SourceKind",
+            "declaration": "export type SourceKind = 'document' | 'image' | 'web';"
+          },
+          {
+            "name": "StageLayout",
+            "declaration": "export type StageLayout = 'focus' | 'split-horizontal' | 'split-vertical' | 'gallery';"
+          },
+          {
+            "name": "StageLayoutPayload",
+            "declaration": "export interface StageLayoutPayload {\n    readonly layout: StageLayout;\n    readonly activeModuleIds?: readonly string[];\n}"
+          },
+          {
+            "name": "StageModuleKind",
+            "declaration": "export type StageModuleKind = 'canvas' | 'lab' | 'widget' | 'studio' | 'source';"
           },
           {
             "name": "StageMountSimPayload",
-            "declaration": "export interface StageMountSimPayload {\n    readonly beatId: string;\n    readonly simId: string;\n    readonly title: string;\n    readonly renderer: SimRenderer;\n    readonly htmlBundle: string;\n    readonly controls: readonly SimControl[];\n    readonly autoPlay?: boolean;\n    readonly aspectRatio?: SimAspectRatio;\n}"
+            "declaration": "export interface StageMountSimPayload {\n    readonly beatId: string;\n    readonly simId: string;\n    readonly title: string;\n    readonly renderer: SimRenderer;\n    readonly htmlBundle: string;\n    readonly controls: readonly SimControl[];\n    readonly autoPlay?: boolean;\n    readonly aspectRatio?: SimAspectRatio;\n    readonly scrollable?: boolean;\n    readonly referenceImages?: readonly SimReferenceImage[];\n}"
           },
           {
             "name": "StageMutationEvent",
-            "declaration": "export type StageMutationEvent = { readonly type: 'STAGE_MUTATION'; readonly tool: 'math_append_step'; readonly payload: MathAppendStepPayload; } | { readonly type: 'STAGE_MUTATION'; readonly tool: 'code_apply_patch'; readonly payload: CodeApplyPatchPayload; } | { readonly type: 'STAGE_MUTATION'; readonly tool: 'stage_mount_sim'; readonly payload: StageMountSimPayload; };"
+            "declaration": "export type StageMutationEvent = { readonly type: 'STAGE_MUTATION'; readonly tool: 'math_append_step'; readonly payload: MathAppendStepPayload; } | { readonly type: 'STAGE_MUTATION'; readonly tool: 'code_apply_patch'; readonly payload: CodeApplyPatchPayload; } | { readonly type: 'STAGE_MUTATION'; readonly tool: 'stage_mount_sim'; readonly payload: StageMountSimPayload; } | { readonly type: 'STAGE_MUTATION'; readonly tool: 'stage_present'; readonly payload: StagePresentPayload; } | { readonly type: 'STAGE_MUTATION'; readonly tool: 'stage_patch'; readonly payload: StagePatchPayload; } | { readonly type: 'STAGE_MUTATION'; readonly tool: 'stage_layout'; readonly payload: StageLayoutPayload; };"
+          },
+          {
+            "name": "StagePatchPayload",
+            "declaration": "export interface StagePatchPayload {\n    readonly beatId: string;\n    readonly moduleId: string;\n    readonly title?: string;\n    readonly markdown?: string;\n    readonly appendBlocks?: readonly AnnotatedBlock[];\n    readonly replaceBlocks?: readonly AnnotatedBlock[];\n    readonly updateBlock?: AnnotatedBlock;\n    readonly highlightedBlockId?: string | null;\n    readonly filePath?: string;\n    readonly language?: string;\n    readonly patchMode?: 'replace' | 'hunks';\n    readonly baseRevision?: number;\n    readonly fullContent?: string;\n    readonly hunks?: readonly CodeHunk[];\n    readonly highlightLines?: readonly number[];\n    readonly runOutput?: CodeRunOutput;\n    readonly labMode?: LabMode;\n    readonly previousContent?: string;\n    readonly starterContent?: string;\n    readonly runnable?: boolean;\n    readonly localPath?: string;\n    readonly params?: Readonly<Record<string, SimParamValue>>;\n    readonly referenceImages?: readonly SimReferenceImage[];\n    readonly page?: number;\n    readonly totalPages?: number;\n    readonly excerpt?: string;\n    readonly caption?: string;\n    readonly previewImageUrl?: string;\n    readonly specPatch?: Readonly<Record<string, JsonValue>>;\n}"
+          },
+          {
+            "name": "StagePresentPayload",
+            "declaration": "export interface StagePresentPayload {\n    readonly beatId: string;\n    readonly moduleId: string;\n    readonly kind: StageModuleKind;\n    readonly title: string;\n    readonly layout?: StageLayout;\n    readonly keepExisting?: boolean;\n    readonly subtitle?: string;\n    readonly markdown?: string;\n    readonly blocks?: readonly AnnotatedBlock[];\n    readonly highlightedBlockId?: string | null;\n    readonly filePath?: string;\n    readonly language?: string;\n    readonly content?: string;\n    readonly previousContent?: string;\n    readonly starterContent?: string;\n    readonly labMode?: LabMode;\n    readonly highlightLines?: readonly number[];\n    readonly runOutput?: CodeRunOutput;\n    readonly runnable?: boolean;\n    readonly localPath?: string;\n    readonly renderer?: SimRenderer;\n    readonly htmlBundle?: string;\n    readonly controls?: readonly SimControl[];\n    readonly autoPlay?: boolean;\n    readonly aspectRatio?: SimAspectRatio;\n    readonly scrollable?: boolean;\n    readonly referenceImages?: readonly SimReferenceImage[];\n    readonly sourceKind?: SourceKind;\n    readonly uri?: string;\n    readonly previewImageUrl?: string;\n    readonly page?: number;\n    readonly totalPages?: number;\n    readonly excerpt?: string;\n    readonly caption?: string;\n    readonly widgetType?: string;\n    readonly spec?: Readonly<Record<string, JsonValue>>;\n}"
           },
           {
             "name": "VerifiedArtifact",
-            "declaration": "export interface VerifiedArtifact {\n    readonly kind: 'math' | 'code' | 'sim';\n    readonly label: string;\n    readonly summary?: string | undefined;\n}"
+            "declaration": "export interface VerifiedArtifact {\n    readonly kind: VerifiedArtifactKind;\n    readonly label: string;\n    readonly summary?: string | undefined;\n}"
+          },
+          {
+            "name": "VerifiedArtifactKind",
+            "declaration": "export type VerifiedArtifactKind = 'math' | 'code' | 'sim' | 'canvas' | 'lab' | 'studio' | 'source' | 'widget' | 'general';"
+          },
+          {
+            "name": "WidgetActionType",
+            "declaration": "export type WidgetActionType = 'whiteboard_submit_snapshot' | 'mindmap_select_node' | 'mindmap_fill_node' | 'timeline_submit_order' | 'practice_submit_result' | 'roleplay_send_reply' | 'widget_custom_action';"
+          },
+          {
+            "name": "WidgetSnapshotImage",
+            "declaration": "export interface WidgetSnapshotImage {\n    readonly mediaType: WidgetSnapshotMediaType;\n    readonly dataBase64: string;\n    readonly name?: string | undefined;\n    readonly region?: WidgetSnapshotRegion | undefined;\n}"
+          },
+          {
+            "name": "WidgetSnapshotMediaType",
+            "declaration": "export type WidgetSnapshotMediaType = 'image/png' | 'image/jpeg' | 'image/webp';"
+          },
+          {
+            "name": "WidgetSnapshotRegion",
+            "declaration": "export interface WidgetSnapshotRegion {\n    readonly x: number;\n    readonly y: number;\n    readonly width: number;\n    readonly height: number;\n}"
           }
         ]
       }

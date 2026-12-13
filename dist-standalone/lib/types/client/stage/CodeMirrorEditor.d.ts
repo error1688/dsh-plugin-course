@@ -13,6 +13,9 @@ export interface CodeMirrorEditorProps {
     readonly activeFile: CodeFileState;
     readonly latestPatch: LatestCodePatchEffect | null;
     readonly selectedLineNumber?: number | null | undefined;
+    readonly editable?: boolean | undefined;
+    readonly value?: string | undefined;
+    readonly onChange?: ((nextContent: string) => void) | undefined;
     readonly onSelectLine: (selection: {
         readonly line: number;
         readonly text: string;
@@ -25,4 +28,4 @@ export interface CodeMirrorEditorProps {
  * @param props - active file state, latest incremental patch, selected line, and callback.
  * @returns CodeMirror host container element.
  */
-export default function CodeMirrorEditor({ activeFile, latestPatch, selectedLineNumber, onSelectLine, }: CodeMirrorEditorProps): ReactNode;
+export default function CodeMirrorEditor({ activeFile, latestPatch, selectedLineNumber, editable, value, onChange, onSelectLine, }: CodeMirrorEditorProps): ReactNode;

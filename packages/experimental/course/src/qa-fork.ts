@@ -111,6 +111,7 @@ export function serializeHostQaContext(
       activeCodeFile: state.code.activeFilePath,
       sim: state.sim,
       simParams: simParamsSnapshot ?? state.sim?.params ?? {},
+      ...(state.stage === undefined ? {} : { stageModules: state.stage.modules }),
       beatId: latestBeat?.beatId ?? null,
       spokenScript: latestBeat?.spokenScript,
     },

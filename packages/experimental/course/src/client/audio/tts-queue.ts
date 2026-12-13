@@ -78,6 +78,10 @@ export interface TtsQueueOptions {
   readonly callbacks?: TtsQueueCallbacks | undefined
   /** Maximum characters enforced by the spoken-script guard (default 600). */
   readonly maxSpokenChars?: number | undefined
+  /** User playback speed multiplier applied on top of per-beat speechRate (default 1). */
+  readonly playbackRate?: number | undefined
+  /** Default voice preference passed to TTS backend when a beat does not specify one (e.g. `'dual' | 'stella' | 'tide'`). */
+  readonly defaultVoice?: string | undefined
 }
 
 interface PrefetchEntry {
@@ -112,6 +116,8 @@ export class TtsQueue {
 
   private status: TtsQueueStatus = 'idle'
   private voiceEnabled: boolean
+  private playbackRate: number
+  private defaultVoice: string | undefined
   private currentIndex = -1
   private prefetchedIndex: number | null = null
   private prefetchStatus: TtsPrefetchStatus = 'idle'
@@ -134,6 +140,8 @@ export class TtsQueue {
     this.player = options.player ?? createBrowserAudioPlayer()
     this.callbacks = options.callbacks ?? {}
     this.voiceEnabled = options.voiceEnabled ?? true
+    this.playbackRate = clampSpeechRate(options.playbackRate)
+    this.defaultVoice = options.defaultVoice
     this.maxSpokenChars = options.maxSpokenChars ?? 600
   }
 
@@ -230,6 +238,38 @@ export class TtsQueue {
       this.ensurePrefetch(this.currentIndex + 1)
     }
     this.emit()
+  }
+
+  /** Update user playback speed multiplier (WSOLA pitch-preserved); invalidates pending lookahead prefetches. */
+  setPlaybackRate(rate: number): void {
+    if (this.disposed) return
+    const next = clampSpeechRate(rate)
+    if (Math.abs(this.playbackRate - next) < 1e-3) return
+    this.playbackRate = next
+    for (const [index, entry] of [...this.prefetches.entries()]) {
+      if (index !== this.currentIndex) {
+        entry.controller.abort()
+        this.prefetches.delete(index)
+      }
+    }
+    if (this.status === 'playing' && this.currentIndex >= 0 && this.currentIndex + 1 < this.beats.length) {
+      this.ensurePrefetch(this.currentIndex + 1)
+    }
+  }
+
+  /** Update default voice preference (`dual | stella | tide`); invalidates pending lookahead prefetches. */
+  setDefaultVoice(voice: string | undefined): void {
+    if (this.disposed || this.defaultVoice === voice) return
+    this.defaultVoice = voice
+    for (const [index, entry] of [...this.prefetches.entries()]) {
+      if (index !== this.currentIndex) {
+        entry.controller.abort()
+        this.prefetches.delete(index)
+      }
+    }
+    if (this.status === 'playing' && this.currentIndex >= 0 && this.currentIndex + 1 < this.beats.length) {
+      this.ensurePrefetch(this.currentIndex + 1)
+    }
   }
 
   /** Start sequential playback from beat `index` (prefetching `index + 1` immediately). */
@@ -430,7 +470,7 @@ export class TtsQueue {
     voiceEnabled: boolean,
     signal: AbortSignal,
   ): Promise<{ readonly audio: TtsPreparedAudio; readonly degraded: boolean; readonly warning: string | null }> {
-    const speechRate = clampSpeechRate(beat.speechRate)
+    const speechRate = clampSpeechRate((beat.speechRate ?? 1) * this.playbackRate)
 
     // Always enforce the pure spoken-script invariant before calling any TTS backend.
     const guard = checkPureSpokenScript(beat.spokenScript, this.maxSpokenChars)
@@ -446,11 +486,12 @@ export class TtsQueue {
       }
     }
 
+    const effectiveVoice = beat.voice ?? this.defaultVoice
     const request: TtsSynthesizeRequest = {
       beatId: beat.beatId,
       text: guard.text,
       speechRate,
-      ...(beat.voice === undefined ? {} : { voice: beat.voice }),
+      ...(effectiveVoice === undefined ? {} : { voice: effectiveVoice }),
     }
 
     if (!voiceEnabled) {

@@ -12,7 +12,8 @@ import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField } fr
 import type { Extension } from '@codemirror/state'
 import { Decoration, EditorView, lineNumbers } from '@codemirror/view'
 import type { DecorationSet } from '@codemirror/view'
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { HighlightStyle, LanguageDescription, syntaxHighlighting } from '@codemirror/language'
+import { languages } from '@codemirror/language-data'
 import { tags } from '@lezer/highlight'
 import { python } from '@codemirror/lang-python'
 import { javascript } from '@codemirror/lang-javascript'
@@ -25,6 +26,9 @@ export interface CodeMirrorEditorProps {
   readonly activeFile: CodeFileState
   readonly latestPatch: LatestCodePatchEffect | null
   readonly selectedLineNumber?: number | null | undefined
+  readonly editable?: boolean | undefined
+  readonly value?: string | undefined
+  readonly onChange?: ((nextContent: string) => void) | undefined
   readonly onSelectLine: (selection: { readonly line: number; readonly text: string }) => void
 }
 
@@ -89,25 +93,58 @@ function normalizeLanguageKey(language: string): string {
   if (normalized === 'py') return 'python'
   if (normalized === 'ts') return 'typescript'
   if (normalized === 'js') return 'javascript'
+  if (normalized === 'rs') return 'rust'
+  if (normalized === 'sh' || normalized === 'zsh' || normalized === 'bash') return 'shell'
   return normalized
 }
 
-function languageExtensionFor(languageKey: string): Extension {
+function syncLanguageExtensionFor(languageKey: string): Extension | null {
   const cached = languageCache.get(languageKey)
   if (cached !== undefined) return cached
 
-  let ext: Extension = []
   if (languageKey === 'python') {
-    ext = python()
-  } else if (languageKey === 'typescript') {
-    ext = javascript({ typescript: true })
-  } else if (languageKey === 'tsx') {
-    ext = javascript({ typescript: true, jsx: true })
-  } else if (languageKey === 'javascript' || languageKey === 'jsx') {
-    ext = javascript({ jsx: languageKey === 'jsx' })
+    const ext = python()
+    languageCache.set(languageKey, ext)
+    return ext
   }
-  languageCache.set(languageKey, ext)
-  return ext
+  if (languageKey === 'typescript') {
+    const ext = javascript({ typescript: true })
+    languageCache.set(languageKey, ext)
+    return ext
+  }
+  if (languageKey === 'tsx') {
+    const ext = javascript({ typescript: true, jsx: true })
+    languageCache.set(languageKey, ext)
+    return ext
+  }
+  if (languageKey === 'javascript' || languageKey === 'jsx') {
+    const ext = javascript({ jsx: languageKey === 'jsx' })
+    languageCache.set(languageKey, ext)
+    return ext
+  }
+  return null
+}
+
+async function resolveAsyncLanguageExtension(
+  languageKey: string,
+  filePath: string,
+): Promise<Extension> {
+  const syncExt = syncLanguageExtensionFor(languageKey)
+  if (syncExt !== null) return syncExt
+
+  const desc = LanguageDescription.matchLanguageName(languages, languageKey, true)
+    ?? LanguageDescription.matchFilename(languages, filePath)
+  if (desc === null) {
+    languageCache.set(languageKey, [])
+    return []
+  }
+  try {
+    const support = await desc.load()
+    languageCache.set(languageKey, support)
+    return support
+  } catch {
+    return []
+  }
 }
 
 /** Syntax highlight rules bound directly to ui-theme's `--shiki-token-*` variables. */
@@ -220,15 +257,23 @@ export default function CodeMirrorEditor({
   activeFile,
   latestPatch,
   selectedLineNumber = null,
+  editable = false,
+  value,
+  onChange,
   onSelectLine,
 }: CodeMirrorEditorProps): ReactNode {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const viewRef = useRef<EditorView | null>(null)
   const languageCompartmentRef = useRef(new Compartment())
+  const editableCompartmentRef = useRef(new Compartment())
   const mountedFileRef = useRef<{ path: string; revision: number } | null>(null)
   const appliedLanguageRef = useRef<string | null>(null)
+  const applyingExternalRef = useRef(false)
   const onSelectLineRef = useRef(onSelectLine)
   onSelectLineRef.current = onSelectLine
+  const onChangeRef = useRef(onChange)
+  onChangeRef.current = onChange
+  const effectiveContent = value ?? activeFile.content
 
   // Mount CodeMirror 6 once; dispose cleanly on unmount.
   useEffect(() => {
@@ -236,18 +281,25 @@ export default function CodeMirrorEditor({
     if (container === null || viewRef.current !== null) return
 
     const initialLangKey = normalizeLanguageKey(activeFile.language)
-    const initialLang = languageExtensionFor(initialLangKey)
+    const initialLang = syncLanguageExtensionFor(initialLangKey) ?? []
     const state = EditorState.create({
-      doc: activeFile.content,
+      doc: effectiveContent,
       extensions: [
-        EditorState.readOnly.of(true),
-        EditorView.editable.of(false),
+        editableCompartmentRef.current.of([
+          EditorState.readOnly.of(!editable),
+          EditorView.editable.of(editable),
+        ]),
         lineNumbers(),
         syntaxHighlighting(shikiHighlightStyle, { fallback: true }),
         languageCompartmentRef.current.of(initialLang),
         highlightedLinesField,
         selectedLineField,
         editorTheme,
+        EditorView.updateListener.of((update) => {
+          if (update.docChanged && !applyingExternalRef.current) {
+            onChangeRef.current?.(update.state.doc.toString())
+          }
+        }),
         EditorView.domEventHandlers({
           click(event, view) {
             const pos = view.posAtCoords({ x: event.clientX, y: event.clientY })
@@ -269,7 +321,7 @@ export default function CodeMirrorEditor({
     })
     viewRef.current = view
     mountedFileRef.current = { path: activeFile.filePath, revision: activeFile.revision }
-    appliedLanguageRef.current = initialLangKey
+    appliedLanguageRef.current = syncLanguageExtensionFor(initialLangKey) !== null ? initialLangKey : null
 
     return () => {
       view.destroy()
@@ -279,6 +331,18 @@ export default function CodeMirrorEditor({
     }
   }, [])
 
+  // Dynamically toggle read-only vs editable mode without recreating CodeMirror.
+  useEffect(() => {
+    const view = viewRef.current
+    if (view === null) return
+    view.dispatch({
+      effects: editableCompartmentRef.current.reconfigure([
+        EditorState.readOnly.of(!editable),
+        EditorView.editable.of(editable),
+      ]),
+    })
+  }, [editable])
+
   // Synchronize document content incrementally (via ChangeSpecs when revision advances by +1)
   // and update line highlight decorations.
   useEffect(() => {
@@ -287,6 +351,7 @@ export default function CodeMirrorEditor({
 
     const prev = mountedFileRef.current
     const canApplyIncremental =
+      value === undefined &&
       prev !== null &&
       prev.path === activeFile.filePath &&
       latestPatch !== null &&
@@ -295,22 +360,27 @@ export default function CodeMirrorEditor({
       prev.revision + 1 === activeFile.revision
 
     const highlightEffect = setHighlightedLinesEffect.of(activeFile.highlightLines)
-    if (canApplyIncremental) {
-      view.dispatch({
-        changes: latestPatch.changes.map(c => ({ from: c.from, to: c.to, insert: c.insert })),
-        effects: [highlightEffect],
-      })
-    } else if (view.state.doc.toString() !== activeFile.content) {
-      view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: activeFile.content },
-        effects: [highlightEffect],
-      })
-    } else {
-      view.dispatch({ effects: [highlightEffect] })
+    applyingExternalRef.current = true
+    try {
+      if (canApplyIncremental) {
+        view.dispatch({
+          changes: latestPatch.changes.map(c => ({ from: c.from, to: c.to, insert: c.insert })),
+          effects: [highlightEffect],
+        })
+      } else if (view.state.doc.toString() !== effectiveContent) {
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: effectiveContent },
+          effects: [highlightEffect],
+        })
+      } else {
+        view.dispatch({ effects: [highlightEffect] })
+      }
+    } finally {
+      applyingExternalRef.current = false
     }
 
     mountedFileRef.current = { path: activeFile.filePath, revision: activeFile.revision }
-  }, [activeFile, latestPatch])
+  }, [activeFile, latestPatch, effectiveContent, value])
 
   // Sync learner-clicked line highlight independently from teacher highlight lines.
   useEffect(() => {
@@ -319,14 +389,25 @@ export default function CodeMirrorEditor({
     view.dispatch({ effects: setSelectedLineEffect.of(selectedLineNumber) })
   }, [selectedLineNumber])
 
-  // Reconfigure language grammar ONLY when the normalized language actually changes.
+  // Load any language grammar via `@codemirror/language-data` asynchronously when needed.
   const langKey = normalizeLanguageKey(activeFile.language)
   useEffect(() => {
     const view = viewRef.current
     if (view === null || appliedLanguageRef.current === langKey) return
-    view.dispatch({ effects: languageCompartmentRef.current.reconfigure(languageExtensionFor(langKey)) })
-    appliedLanguageRef.current = langKey
-  }, [langKey])
+    const syncExt = syncLanguageExtensionFor(langKey)
+    if (syncExt !== null) {
+      view.dispatch({ effects: languageCompartmentRef.current.reconfigure(syncExt) })
+      appliedLanguageRef.current = langKey
+      return
+    }
+    let cancelled = false
+    void resolveAsyncLanguageExtension(langKey, activeFile.filePath).then((ext) => {
+      if (cancelled || viewRef.current !== view) return
+      view.dispatch({ effects: languageCompartmentRef.current.reconfigure(ext) })
+      appliedLanguageRef.current = langKey
+    })
+    return () => { cancelled = true }
+  }, [langKey, activeFile.filePath])
 
   return <div ref={hostRef} className={css.editorHost} data-testid="course-codemirror-host" />
 }

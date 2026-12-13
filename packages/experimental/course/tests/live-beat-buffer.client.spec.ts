@@ -18,7 +18,9 @@ import { SessionId } from '@deepseek-ai/dsh-session/types'
 import { TtsQueue } from '../src/client/audio/tts-queue.ts'
 import type { TtsPlaybackEngine, TtsPlaybackHandle } from '../src/client/audio/tts-backends.ts'
 import {
+  createLiveBeatBufferState,
   LiveBeatBufferController,
+  seekLiveBeatBufferTo,
   sliceProjectionToBeatFrame,
 } from '../src/client/live-beat-buffer.ts'
 import { en, type NS } from '../src/client/locales.ts'
@@ -26,6 +28,9 @@ import { CourseStageView } from '../src/client/stage/CourseStage.tsx'
 import { createInitialCourseState, transitionCourseState } from '../src/state-machine.ts'
 import type { TtsBackend, TtsPreparedAudio, TtsSynthesizeRequest } from '../src/tts-types.ts'
 import type { CourseState } from '../src/types.ts'
+import { installJsdomResizeObserverFallback } from './dom-test-helpers.ts'
+
+installJsdomResizeObserverFallback()
 
 afterEach(cleanup)
 
@@ -542,5 +547,116 @@ describe('CourseStageView integration with live ordered beat buffering', () => {
     expect(view.queryByTestId('course-live-buffered-badge')).toBeNull()
     expect(view.queryByTestId('course-jump-to-latest')).toBeNull()
     expect(view.getByTestId('course-checkpoint-card')).toBeDefined()
+
+    // Live beat scrubbing: step backward via prev button and jump directly via progress segment
+    fireEvent.click(view.getByTestId('course-live-prev-beat'))
+    await waitFor(() => {
+      expect(view.getByTestId('course-live-beat-progress').textContent).toBe('Beat 3 / 4')
+    })
+    expect(view.queryByTestId('course-checkpoint-card')).toBeNull()
+
+    fireEvent.click(view.getByTestId('course-live-beat-segment-1'))
+    await waitFor(() => {
+      expect(view.getByTestId('course-live-beat-progress').textContent).toBe('Beat 1 / 4')
+    })
+    expect(view.container.textContent).toContain('restoring torque equation')
+
+    fireEvent.click(view.getByTestId('course-live-next-beat'))
+    await waitFor(() => {
+      expect(view.getByTestId('course-live-beat-progress').textContent).toBe('Beat 2 / 4')
+    })
+
+    // Searchable transcript drawer: filter and jump straight to Beat 4
+    fireEvent.click(view.getByTestId('course-transcript-toggle'))
+    expect(view.getByTestId('course-transcript-drawer')).toBeDefined()
+    const searchInput = view.getByTestId('course-transcript-search')
+    fireEvent.change(searchInput, { target: { value: 'gravity' } })
+    const matchingButtons = view.getByTestId('course-transcript-drawer').querySelectorAll('button[data-beat-index]')
+    expect(matchingButtons).toHaveLength(1)
+    fireEvent.click(matchingButtons[0]!)
+    await waitFor(() => {
+      expect(view.getByTestId('course-live-beat-progress').textContent).toBe('Beat 4 / 4')
+    })
+
+    // No-match search and Escape close
+    fireEvent.change(searchInput, { target: { value: 'zzzz-no-such-phrase' } })
+    expect(view.getByTestId('course-transcript-drawer').textContent).toContain(en['stage.transcriptNoMatch'])
+    fireEvent.keyDown(view.getByTestId('course-transcript-drawer'), { key: 'Escape' })
+    expect(view.queryByTestId('course-transcript-drawer')).toBeNull()
+  })
+
+  it('supports pure seekLiveBeatBufferTo, controller prev/next/seek scrubbing, QA lock, and COMPLETED tail-idle preservation', async () => {
+    // Empty state is a no-op
+    const emptyState = createLiveBeatBufferState()
+    expect(seekLiveBeatBufferTo(emptyState, 0)).toBe(emptyState)
+
+    const { afterBeat4WithCheckpoint } = buildFourBeatTurnStates()
+    const settled = transitionCourseState(afterBeat4WithCheckpoint, {
+      type: 'SKIP_CHECKPOINT',
+      checkpointId: 'cp-4',
+    }).state
+    const completed = transitionCourseState(settled, {
+      type: 'COMPLETE_COURSE',
+      summary: 'Pendulum mastered.',
+    }).state
+
+    const { player } = createControlledPlayback()
+    const { backend } = createInstantTtsBackend()
+    let controller: LiveBeatBufferController | null = null
+    const queue = new TtsQueue({
+      primaryBackend: backend,
+      player,
+      voiceEnabled: true,
+      callbacks: {
+        onBeatStart: index => controller?.handleQueueBeatStart(index),
+        onQueueComplete: () => controller?.handleQueueComplete(),
+      },
+    })
+    controller = new LiveBeatBufferController(queue, { skipHistoricalOnAttach: false })
+
+    // Ingesting a COMPLETED course lands cleanly at the latest frame in tail-idle without auto-playing
+    controller.ingestProjection(completed)
+    await flushMicrotasks()
+    expect(controller.getSnapshot().displayIndex).toBe(3)
+    expect(controller.getSnapshot().state.atTailIdle).toBe(true)
+
+    // Stepping backward while tail-idle pauses in review mode at Beat 3 (index 2) without blasting audio
+    controller.stepPrevious()
+    expect(controller.getSnapshot().displayIndex).toBe(2)
+    expect(controller.getSnapshot().paused).toBe(true)
+    expect(controller.getSnapshot().pauseReason).toBe('manual')
+    expect(controller.getSnapshot().effectiveProjection?.activePane).toBe('sim')
+
+    // Stepping forward advances to Beat 4 (index 3); stepping past tail or before 0 is a no-op
+    controller.stepNext()
+    expect(controller.getSnapshot().displayIndex).toBe(3)
+    controller.stepNext()
+    expect(controller.getSnapshot().displayIndex).toBe(3)
+
+    controller.seekToBeat(0)
+    expect(controller.getSnapshot().displayIndex).toBe(0)
+    controller.stepPrevious()
+    expect(controller.getSnapshot().displayIndex).toBe(0)
+
+    // Explicit `{ play: true }` starts playing immediately from the sought beat
+    controller.seekToBeat(1, { play: true })
+    await flushMicrotasks()
+    expect(controller.getSnapshot().displayIndex).toBe(1)
+    expect(controller.getSnapshot().paused).toBe(false)
+
+    // Scrubbing is ignored while paused for Q&A
+    controller.pauseForQa()
+    controller.seekToBeat(3)
+    expect(controller.getSnapshot().displayIndex).toBe(1)
+    controller.resumeFromQa()
+
+    // Re-ingesting COMPLETED while already tail-idle keeps state stable
+    controller.handleQueueComplete()
+    controller.ingestProjection(completed)
+    expect(controller.getSnapshot().state.atTailIdle).toBe(true)
+
+    controller.dispose()
+    controller.seekToBeat(0)
+    queue.dispose()
   })
 })

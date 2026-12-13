@@ -14,6 +14,10 @@
     "src/validators.ts",
     "src/state-machine.ts",
     "src/sim-protocol.ts",
+    "src/widget-protocol.ts",
+    "src/widget-schemas.ts",
+    "src/export.ts",
+    "src/fsrs.ts",
     "src/tts-types.ts",
     "src/qa-context.ts"
   ],
@@ -31,13 +35,25 @@
       "path": "../../client/locale/tsconfig.client.json"
     },
     {
+      "path": "../../client/shortcuts/tsconfig.client.json"
+    },
+    {
       "path": "../../client/store"
+    },
+    {
+      "path": "../../client/ui-chat/tsconfig.client.json"
     },
     {
       "path": "../../client/ui-commands"
     },
     {
       "path": "../../client/ui-conversation/tsconfig.client.json"
+    },
+    {
+      "path": "../../client/ui-layout"
+    },
+    {
+      "path": "../../client/ui-plugin-manager/tsconfig.client.json"
     },
     {
       "path": "../../client/ui-primitives"
@@ -49,6 +65,9 @@
       "path": "../../client/ui-session"
     },
     {
+      "path": "../../client/ui-sidebar"
+    },
+    {
       "path": "../../client/ui-sidebar-right"
     },
     {
@@ -58,16 +77,25 @@
       "path": "../../client/ui-theme/tsconfig.client.json"
     },
     {
+      "path": "../../client/ui-tool/tsconfig.client.json"
+    },
+    {
       "path": "../../core/session"
     },
     {
       "path": "../../llm/llm"
     },
     {
+      "path": "../../session/message-quotes"
+    },
+    {
       "path": "../../session/session-projection"
     },
     {
       "path": "../../typert/protocol"
+    },
+    {
+      "path": "../../util/values"
     },
     {
       "path": "../text-to-speech"

@@ -7,7 +7,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import { pcmFrames } from './tts-host.ts';
-import type { CourseAbortRequest, CourseBeatAudioFrame, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseResumeFromQaRequest, CourseSkipCheckpointRequest, CourseStartRequest, CourseSubmitCheckpointRequest, CourseSynthesizeBeatRequest, CourseTtsStatus } from './types.ts';
+import type { CourseAbortRequest, CourseBeatAudioFrame, CourseBrainSnapshot, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseExportRequest, CourseExportValue, CourseGetCoStudyStatusRequest, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseResumeFromQaRequest, CourseReviewCardRequest, CourseReviewCardValue, CourseRunLabRequest, CourseRunLabValue, CourseScheduleReviewRequest, CourseScheduleReviewValue, CourseSetPedagogyModeRequest, CourseShareCoStudyRequest, CourseSkipCheckpointRequest, CourseStartRequest, CourseSteerRequest, CourseSttStatus, CourseSubmitCheckpointRequest, CourseSubmitLabRequest, CourseSubmitWidgetActionRequest, CourseSubmitWidgetActionValue, CourseSynthesizeBeatRequest, CourseSynthesizeSampleRequest, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTtsStatus, CourseUpdateOutlineChaptersRequest, CourseUpdateProfileRequest, CourseUpsertMasteryRequest, LearnerProfile, MasteryNode } from './types.ts';
 export { pcmFrames };
 declare module '@deepseek-ai/cordis' {
     interface Context {
@@ -27,11 +27,37 @@ export declare class CourseRemoteController extends TypertRemoteService {
     /** @param ctx - Host Cordis context carrying `course` and `sessions`. */
     constructor(ctx: Context);
     /**
-     * Enter `PLANNING` from `IDLE` for a live Session.
+     * Start a new course from `IDLE` or `COMPLETED` in either `PLANNING` or instant `TEACHING` mode.
      * @param request - target Session and course topic metadata.
      * @returns committed transition summary.
      */
     startCourse(request: CourseStartRequest): Promise<CourseRemoteTransitionValue>;
+    /**
+     * Update learner-selected syllabus chapters during `PLANNING` and optionally confirm them to start teaching.
+     * @param request - target Session, edited chapters, and optional confirm flag.
+     * @returns committed transition summary.
+     */
+    updateOutlineChapters(request: CourseUpdateOutlineChaptersRequest): Promise<CourseRemoteTransitionValue>;
+    /**
+     * Execute learner code from an editable Lab module through Host `ctx.shell` sandbox when available.
+     * @param request - target Session, file path, language, and code content.
+     * @param signal - Client cancellation signal.
+     * @returns captured stdout/stderr/exit code and runner kind.
+     */
+    runLabCode(request: CourseRunLabRequest, signal: AbortSignal): Promise<CourseRunLabValue>;
+    /**
+     * Submit learner lab code and optional run output back to the live Agent tutor for review.
+     * @param request - target Session, edited buffer, language, and optional run output/note.
+     * @returns transition summary.
+     */
+    submitLabWork(request: CourseSubmitLabRequest): Promise<CourseRemoteTransitionValue>;
+    /**
+     * Submit a learner's interactive Micro-Widget action (and optional whiteboard visual snapshot)
+     * back to the Host course state machine and live Agent tutor.
+     * @param request - target Session, module id, widget type, action type, summary, payload, and optional snapshot image.
+     * @returns transition summary and whether the snapshot was attached to the tutor vision channel.
+     */
+    submitWidgetAction(request: CourseSubmitWidgetActionRequest): Promise<CourseSubmitWidgetActionValue>;
     /**
      * Abort an active course from `PLANNING`, `TEACHING`, `CHECKPOINT`, or `PAUSED_QA` back to `IDLE`.
      * @param request - target Session and abort reason.
@@ -65,6 +91,93 @@ export declare class CourseRemoteController extends TypertRemoteService {
      * @returns committed transition summary.
      */
     resumeFromQa(request: CourseResumeFromQaRequest): Promise<CourseRemoteTransitionValue>;
+    /**
+     * Switch the active teaching pedagogy mode (`lecture | socratic | workshop | feynman | roleplay | podcast | deep_read | drill`).
+     * @param request - target Session and desired pedagogy mode.
+     * @returns committed transition summary.
+     */
+    setPedagogyMode(request: CourseSetPedagogyModeRequest): Promise<CourseRemoteTransitionValue>;
+    /**
+     * Send a mid-lesson ambient learner steering cue (`slower | faster | analogy | hands_on`).
+     * @param request - target Session, steering signal, and optional note.
+     * @returns committed transition summary.
+     */
+    steerCourse(request: CourseSteerRequest): Promise<CourseRemoteTransitionValue>;
+    /**
+     * Export the Session's projected course content as Markdown notes, Anki CSV, or a self-contained offline HTML pack.
+     * @param request - target Session and export format.
+     * @returns filename, MIME type, and file content.
+     */
+    exportCourse(request: CourseExportRequest): Promise<CourseExportValue>;
+    /**
+     * Stream Host speech-to-text availability so the Course Client can enable voice input.
+     * @param signal - Client observation lifetime.
+     * @returns current STT availability followed by distinct changes.
+     */
+    followSttStatus(signal: AbortSignal): AsyncIterable<CourseSttStatus>;
+    /**
+     * Transcribe learner-recorded WAV audio through Host `ctx.speechToText`.
+     * @param request - base64 WAV audio payload and optional language hint.
+     * @param signal - Client cancellation signal.
+     * @returns transcribed text and timing metadata.
+     */
+    transcribeVoice(request: CourseTranscribeVoiceRequest, signal: AbortSignal): Promise<CourseTranscribeVoiceValue>;
+    /**
+     * Stream a short voice sample via Host `ctx.textToSpeech` for plugin settings auditioning.
+     * @param request - requested voice id and optional preview phrase.
+     * @param signal - Client cancellation signal.
+     * @returns streamed 16-bit mono PCM audio frames.
+     */
+    synthesizeSample(request: CourseSynthesizeSampleRequest, signal: AbortSignal): AsyncIterable<CourseBeatAudioFrame>;
+    /**
+     * Read the cross-session Personal Learning Brain snapshot (profile, mastery graph, course library, FSRS cards).
+     * @returns complete {@link CourseBrainSnapshot}.
+     */
+    getBrainSnapshot(): Promise<CourseBrainSnapshot>;
+    /**
+     * Stream live Personal Learning Brain snapshots whenever courses, mastery nodes, profile,
+     * or FSRS reviews update so the left-sidebar badge and Learning Hub stay synchronized.
+     * @param signal - Client observation lifetime.
+     * @returns initial snapshot followed by every mutation snapshot.
+     */
+    followBrain(signal: AbortSignal): AsyncIterable<CourseBrainSnapshot>;
+    /**
+     * Update persistent learner profile and personal analogy preferences in `course-brain`.
+     * @param request - partial profile fields.
+     * @returns saved {@link LearnerProfile}.
+     */
+    updateLearnerProfile(request: CourseUpdateProfileRequest): Promise<LearnerProfile>;
+    /**
+     * Upsert a concept node (and optional prerequisite edges) in the cross-session Knowledge Star Map.
+     * @param request - concept details and mastery score.
+     * @returns saved {@link MasteryNode}.
+     */
+    upsertMasteryNode(request: CourseUpsertMasteryRequest): Promise<MasteryNode>;
+    /**
+     * Grade one FSRS v4.5 flashcard review (`1=Again..4=Easy`) and persist its next due timestamp.
+     * @param request - flashcard id and self-rating.
+     * @returns updated card, interval, retrievability, and remaining due count.
+     */
+    reviewFlashcard(request: CourseReviewCardRequest): Promise<CourseReviewCardValue>;
+    /**
+     * Create a spaced-repetition review reminder via optional Host `ctx.schedule`.
+     * @param request - timing (`scheduledAt` or `dailyTime` + `timeZone`) and optional source session.
+     * @param signal - cancellation signal.
+     * @returns schedule receipt or `schedule-unavailable`.
+     */
+    scheduleReview(request: CourseScheduleReviewRequest, signal: AbortSignal): Promise<CourseScheduleReviewValue>;
+    /**
+     * Query optional LiveShare co-study availability and active classroom share links for one Session.
+     * @param request - target course Session id.
+     * @returns co-study availability and active shares.
+     */
+    getCoStudyStatus(request: CourseGetCoStudyStatusRequest): Promise<CourseCoStudyStatus>;
+    /**
+     * Publish a LiveShare co-study classroom link (`allowsFork: true`, `sessionMode: 'view'`).
+     * @param request - target course Session id and optional title / TTL.
+     * @returns created classroom share link metadata.
+     */
+    shareCoStudyClassroom(request: CourseShareCoStudyRequest): Promise<CourseCoStudyShareInfo>;
     /**
      * Stream Host speech-synthesis availability and voice metadata so the Client can
      * indicate cloud readiness, missing DeepSeek credentials, or local fallback mode.

@@ -4,7 +4,7 @@
  * Zero Node/DOM/Cordis dependencies.
  * @module @deepseek-ai/dsh-course/qa-context
  */
-import type { CodeFileState, CoursePane, MathStep, QaAnchor, SimParamValue, SimStageState } from './types.ts';
+import type { CodeFileState, CoursePane, MathStep, QaAnchor, SimParamValue, SimStageState, StageModule } from './types.ts';
 /** Stage snapshot inputs consumed by {@link serializeQaAnchorContext}. */
 export interface QaContextStageSnapshot {
     readonly mathSteps: readonly MathStep[];
@@ -13,6 +13,7 @@ export interface QaContextStageSnapshot {
     readonly activeCodeFile: string | null;
     readonly sim: SimStageState | null;
     readonly simParams: Readonly<Record<string, SimParamValue>>;
+    readonly stageModules?: Readonly<Record<string, StageModule>> | undefined;
     readonly beatId: string | null;
     readonly spokenScript?: string | undefined;
 }

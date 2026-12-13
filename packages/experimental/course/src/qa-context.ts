@@ -6,6 +6,7 @@
  */
 
 import { assertNever } from './assert-never.ts'
+import { summarizeWidgetForQa } from './widget-protocol.ts'
 import type {
   CodeFileState,
   CoursePane,
@@ -13,6 +14,7 @@ import type {
   QaAnchor,
   SimParamValue,
   SimStageState,
+  StageModule,
 } from './types.ts'
 
 /** Stage snapshot inputs consumed by {@link serializeQaAnchorContext}. */
@@ -23,6 +25,7 @@ export interface QaContextStageSnapshot {
   readonly activeCodeFile: string | null
   readonly sim: SimStageState | null
   readonly simParams: Readonly<Record<string, SimParamValue>>
+  readonly stageModules?: Readonly<Record<string, StageModule>> | undefined
   readonly beatId: string | null
   readonly spokenScript?: string | undefined
 }
@@ -50,8 +53,145 @@ export function serializeQaAnchorContext(
   anchor: QaAnchor,
   customQuestion?: string,
 ): SerializedQaContext {
-  const beatLine = stage.beatId !== null ? `当前节拍：${stage.beatId}` : '当前节拍：未开始'
-  const narrationLine = stage.spokenScript ? `当前讲稿：${stage.spokenScript}` : undefined
+  const beatLine = stage.beatId !== null ? `Beat: ${stage.beatId}` : 'Beat: not started'
+  const narrationLine = stage.spokenScript ? `Narration: ${stage.spokenScript}` : undefined
+
+  if (anchor.moduleId !== undefined && stage.stageModules !== undefined) {
+    const mod = stage.stageModules[anchor.moduleId]
+    if (mod !== undefined) {
+      switch (mod.kind) {
+        case 'canvas': {
+          const block = anchor.refId === undefined
+            ? mod.blocks.find(item => item.blockId === mod.highlightedBlockId)
+            : mod.blocks.find(item => item.blockId === anchor.refId)
+          const focusLabel = block?.title ?? block?.blockId ?? mod.title
+          const excerptText = anchor.excerpt ?? block?.content ?? mod.markdown ?? mod.title
+          const defaultQuestion = customQuestion?.trim()
+            || `Explain "${focusLabel}" in "${mod.title}" in more detail.`
+          const lines = [
+            '[Course Q&A Context · Annotated Canvas]',
+            beatLine,
+            `Module: ${mod.title} (moduleId=${mod.moduleId})`,
+            ...(block === undefined ? [] : [`Block: ${block.blockId} (${block.kind})`]),
+            `Passage: ${excerptText}`,
+            ...(block?.parallelContent ? [`Parallel note: ${block.parallelContent}`] : []),
+            ...(narrationLine ? [narrationLine] : []),
+            `Learner question: ${defaultQuestion}`,
+          ]
+          return {
+            pane: anchor.pane,
+            title: `${mod.title} · ${focusLabel}`,
+            summary: excerptText.slice(0, 140),
+            defaultQuestion,
+            promptBlock: lines.join('\n'),
+          }
+        }
+        case 'lab': {
+          const filePath = anchor.refId ?? mod.activeFilePath ?? 'unknown-file'
+          const file = mod.files[filePath]
+          const rawLines = file ? file.content.replace(/\r\n/g, '\n').split('\n') : []
+          const requestedLines = anchor.lines && anchor.lines.length > 0
+            ? [...new Set(anchor.lines)].sort((a, b) => a - b)
+            : (file?.highlightLines && file.highlightLines.length > 0 ? [...file.highlightLines] : [])
+          const rangeLabel = requestedLines.length === 1
+            ? `L${requestedLines[0]}`
+            : requestedLines.length > 1
+              ? `L${requestedLines[0]}-L${requestedLines[requestedLines.length - 1]}`
+              : 'entire file'
+          const snippet = rawLines.length > 0 && requestedLines.length > 0
+            ? requestedLines.map(ln => `> ${ln} | ${rawLines[ln - 1] ?? ''}`)
+            : (anchor.excerpt ? [`> ${anchor.excerpt}`] : [])
+          const defaultQuestion = customQuestion?.trim()
+            || `Explain ${filePath} (${rangeLabel}) in "${mod.title}".`
+          const lines = [
+            '[Course Q&A Context · Interactive Lab]',
+            beatLine,
+            `Module: ${mod.title} (moduleId=${mod.moduleId}, mode=${mod.mode})`,
+            `File: ${filePath} (language=${file?.language ?? 'text'})`,
+            `Lines: ${rangeLabel}`,
+            ...(snippet.length > 0 ? ['Code snippet:', ...snippet] : []),
+            ...(narrationLine ? [narrationLine] : []),
+            `Learner question: ${defaultQuestion}`,
+          ]
+          return {
+            pane: anchor.pane,
+            title: `${filePath} · ${rangeLabel}`,
+            summary: `${mod.title} (${filePath} ${rangeLabel})`,
+            defaultQuestion,
+            promptBlock: lines.join('\n'),
+          }
+        }
+        case 'studio': {
+          const params = Object.keys(stage.simParams).length > 0 ? stage.simParams : mod.sim.params
+          const paramText = Object.entries(params).map(([k, v]) => `${k}=${String(v)}`).join(', ') || 'default parameters'
+          const defaultQuestion = customQuestion?.trim()
+            || `Explain what is happening in "${mod.title}" under (${paramText}).`
+          const lines = [
+            '[Course Q&A Context · Creative Studio]',
+            beatLine,
+            `Module: ${mod.title} (moduleId=${mod.moduleId}, renderer=${mod.sim.renderer})`,
+            `Parameters: ${paramText}`,
+            ...(anchor.excerpt ? [`Readouts / excerpt: ${anchor.excerpt}`] : []),
+            ...(narrationLine ? [narrationLine] : []),
+            `Learner question: ${defaultQuestion}`,
+          ]
+          return {
+            pane: anchor.pane,
+            title: `${mod.title} · snapshot`,
+            summary: `${mod.title} | ${paramText}`,
+            defaultQuestion,
+            promptBlock: lines.join('\n'),
+          }
+        }
+        case 'source': {
+          const pageLabel = mod.page === undefined
+            ? ''
+            : mod.totalPages === undefined
+              ? ` (page ${mod.page})`
+              : ` (page ${mod.page}/${mod.totalPages})`
+          const excerptText = anchor.excerpt ?? mod.excerpt ?? mod.caption ?? mod.uri
+          const defaultQuestion = customQuestion?.trim()
+            || `Explain this part of source "${mod.title}"${pageLabel}.`
+          const lines = [
+            '[Course Q&A Context · Grounded Source]',
+            beatLine,
+            `Source: ${mod.title}${pageLabel} (${mod.sourceKind}, uri=${mod.uri})`,
+            ...(excerptText ? [`Excerpt: ${excerptText}`] : []),
+            ...(narrationLine ? [narrationLine] : []),
+            `Learner question: ${defaultQuestion}`,
+          ]
+          return {
+            pane: anchor.pane,
+            title: `${mod.title}${pageLabel}`,
+            summary: excerptText.slice(0, 140),
+            defaultQuestion,
+            promptBlock: lines.join('\n'),
+          }
+        }
+        case 'widget': {
+          const widgetLines = summarizeWidgetForQa(mod.widgetType, mod.spec, anchor.refId)
+          const defaultQuestion = customQuestion?.trim()
+            || `Explain the "${mod.title}" interactive view.`
+          const lines = [
+            '[Course Q&A Context · Interactive Widget]',
+            beatLine,
+            `Widget: ${mod.title} (type=${mod.widgetType}, moduleId=${mod.moduleId})`,
+            ...widgetLines,
+            ...(anchor.excerpt ? [`Excerpt: ${anchor.excerpt}`] : []),
+            ...(narrationLine ? [narrationLine] : []),
+            `Learner question: ${defaultQuestion}`,
+          ]
+          return {
+            pane: anchor.pane,
+            title: mod.title,
+            summary: anchor.excerpt ?? mod.title,
+            defaultQuestion,
+            promptBlock: lines.join('\n'),
+          }
+        }
+      }
+    }
+  }
 
   switch (anchor.pane) {
     case 'math': {
@@ -63,22 +203,22 @@ export function serializeQaAnchorContext(
       const label = step?.label ?? anchor.excerpt ?? stepId
       const latex = step?.latex ?? anchor.excerpt ?? ''
       const derived = step && step.derivedFrom.length > 0
-        ? `推导来源：${step.derivedFrom.join(', ')}`
+        ? `Derived from: ${step.derivedFrom.join(', ')}`
         : undefined
-      const defaultQuestion = customQuestion?.trim() || `请详细解释公式步骤「${label}」是如何推导出来的？`
+      const defaultQuestion = customQuestion?.trim() || `Explain how step "${label}" works and why it follows.`
       const lines = [
-        '[举手答疑上下文 · Math Board 公式步骤]',
+        '[Course Q&A Context · Math Board]',
         beatLine,
-        `步骤 ID：${stepId}`,
-        `步骤标题：${label}`,
-        `LaTeX：${latex}`,
+        `Step ID: ${stepId}`,
+        `Step label: ${label}`,
+        `LaTeX: ${latex}`,
         ...(derived ? [derived] : []),
         ...(narrationLine ? [narrationLine] : []),
-        `学生问题：${defaultQuestion}`,
+        `Learner question: ${defaultQuestion}`,
       ]
       return {
         pane: 'math',
-        title: `公式步骤 ${stepId} · ${label}`,
+        title: `${stepId} · ${label}`,
         summary: latex.length > 0 ? `${label} (${latex})` : label,
         defaultQuestion,
         promptBlock: lines.join('\n'),
@@ -92,11 +232,12 @@ export function serializeQaAnchorContext(
       const requestedLines = anchor.lines && anchor.lines.length > 0
         ? [...new Set(anchor.lines)].sort((a, b) => a - b)
         : (file?.highlightLines && file.highlightLines.length > 0 ? [...file.highlightLines] : [])
-      const rangeLabel = requestedLines.length > 0
-        ? (requestedLines.length === 1
-          ? `L${requestedLines[0]}`
-          : `L${requestedLines[0]}-L${requestedLines[requestedLines.length - 1]}`)
-        : '整段代码'
+      let rangeLabel = 'entire file'
+      if (requestedLines.length === 1) {
+        rangeLabel = `L${requestedLines[0]}`
+      } else if (requestedLines.length > 1) {
+        rangeLabel = `L${requestedLines[0]}-L${requestedLines[requestedLines.length - 1]}`
+      }
 
       const snippetLines: string[] = []
       if (rawLines.length > 0 && requestedLines.length > 0) {
@@ -113,19 +254,19 @@ export function serializeQaAnchorContext(
       }
 
       const defaultQuestion = customQuestion?.trim()
-        || `请解释 ${filePath}（${rangeLabel}）这一段代码的作用和实现细节。`
+        || `Explain what ${filePath} (${rangeLabel}) does and why it is written this way.`
       const outputLine = file?.runOutput
-        ? `最近运行输出（exit=${file.runOutput.exit_code}）：${file.runOutput.stdout.trim() || file.runOutput.stderr.trim()}`
+        ? `Last run output (exit=${file.runOutput.exit_code}): ${file.runOutput.stdout.trim() || file.runOutput.stderr.trim()}`
         : undefined
       const lines = [
-        '[举手答疑上下文 · Code Stage 代码选区]',
+        '[Course Q&A Context · Code Stage]',
         beatLine,
-        `文件：${filePath}（language=${file?.language ?? 'text'}，revision=r${file?.revision ?? 0}）`,
-        `行范围：${rangeLabel}`,
-        ...(snippetLines.length > 0 ? ['代码片段：', ...snippetLines] : []),
+        `File: ${filePath} (language=${file?.language ?? 'text'}, revision=r${file?.revision ?? 0})`,
+        `Line range: ${rangeLabel}`,
+        ...(snippetLines.length > 0 ? ['Code snippet:', ...snippetLines] : []),
         ...(outputLine ? [outputLine] : []),
         ...(narrationLine ? [narrationLine] : []),
-        `学生问题：${defaultQuestion}`,
+        `Learner question: ${defaultQuestion}`,
       ]
       return {
         pane: 'code',
@@ -146,22 +287,22 @@ export function serializeQaAnchorContext(
           const ctrl = sim?.controls.find(c => c.name === key)
           const unit = ctrl?.kind === 'slider' && ctrl.unit ? ctrl.unit : ''
           return `${ctrl?.label ?? key}(${key})=${String(val)}${unit}`
-        }).join('，')
-        : '默认参数'
+        }).join(', ')
+        : 'default parameters'
       const defaultQuestion = customQuestion?.trim()
-        || `在当前仿真参数（${paramText}）下，为什么会出现画面中的物理现象？`
+        || `Under the current parameters (${paramText}), explain what is happening in "${simTitle}" and why.`
       const lines = [
-        '[举手答疑上下文 · Interactive Sim 仿真快照]',
+        '[Course Q&A Context · Interactive Stage]',
         beatLine,
-        `仿真：${simTitle}（simId=${simId}，renderer=${sim?.renderer ?? 'canvas'}）`,
-        `参数快照：${paramText}`,
-        ...(anchor.excerpt ? [`实时读数 / 摘要：${anchor.excerpt}`] : []),
+        `View: ${simTitle} (simId=${simId}, renderer=${sim?.renderer ?? 'canvas'})`,
+        `Parameters: ${paramText}`,
+        ...(anchor.excerpt ? [`Readouts / excerpt: ${anchor.excerpt}`] : []),
         ...(narrationLine ? [narrationLine] : []),
-        `学生问题：${defaultQuestion}`,
+        `Learner question: ${defaultQuestion}`,
       ]
       return {
         pane: 'sim',
-        title: `${simTitle} · 参数快照`,
+        title: `${simTitle} · snapshot`,
         summary: `${simTitle} | ${paramText}`,
         defaultQuestion,
         promptBlock: lines.join('\n'),

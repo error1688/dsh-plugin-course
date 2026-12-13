@@ -82,7 +82,7 @@ export type SpokenScriptCheckResult = {
  */
 export declare function checkPureSpokenScript(raw: string, maxChars?: number): SpokenScriptCheckResult;
 /**
- * Clamp a relative speech rate multiplier into the valid `[0.7, 1.5]` range.
+ * Clamp a relative speech rate multiplier into the valid `[0.7, 1.75]` range.
  * @param rate - requested relative speech rate, or `undefined`.
  * @returns bounded finite rate defaulting to `1`.
  */

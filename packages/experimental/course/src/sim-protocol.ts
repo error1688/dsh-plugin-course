@@ -6,7 +6,32 @@
 
 import { z } from 'zod'
 import { assertNever } from './assert-never.ts'
-import type { SimControl, SimParamValue, SimRenderer } from './types.ts'
+import type { SimControl, SimParamValue, SimReferenceImage, SimRenderer } from './types.ts'
+
+const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/
+
+/**
+ * Parse a canonical `"x,y"` coordinate string used by `xy_pad` controls.
+ * @param raw - raw string value.
+ * @returns parsed finite coordinate pair, or `null` when malformed.
+ */
+export function parseXyPadValue(raw: string): { readonly x: number; readonly y: number } | null {
+  const parts = raw.split(',')
+  if (parts.length !== 2) return null
+  const x = Number(parts[0]?.trim())
+  const y = Number(parts[1]?.trim())
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null
+  return { x: x === 0 ? 0 : x, y: y === 0 ? 0 : y }
+}
+
+/**
+ * Validate a strict `#rrggbb` hex color string.
+ * @param value - candidate color string.
+ * @returns whether `value` matches `#rrggbb`.
+ */
+export function isValidHexColor(value: string): boolean {
+  return HEX_COLOR_PATTERN.test(value)
+}
 
 /** Wire protocol identifier carried on every simulation message. */
 export const SIM_PROTOCOL = 'dsh-course-sim/v1' as const
@@ -65,6 +90,7 @@ export const SIM_CSP_POLICY = [
   "script-src 'unsafe-inline'",
   "style-src 'unsafe-inline'",
   'img-src data: blob:',
+  'media-src data: blob:',
   'font-src data:',
   "connect-src 'none'",
   "object-src 'none'",
@@ -103,7 +129,7 @@ export const incomingSimMessageSchema = z.discriminatedUnion('type', [
     ...baseEnvelopeShape,
     type: z.literal('SIM_READY'),
     capabilities: z.object({
-      renderer: z.enum(['canvas', 'svg']),
+      renderer: z.enum(['canvas', 'svg', 'html', 'webgl', 'audio']),
       supportsStep: z.boolean(),
     }),
   }),
@@ -160,6 +186,7 @@ export type OutgoingSimMessage =
     readonly theme: SimThemePayload
     readonly locale: string
     readonly autoPlay: boolean
+    readonly referenceImages?: readonly SimReferenceImage[] | undefined
   }
   | {
     readonly protocol: typeof SIM_PROTOCOL
@@ -290,6 +317,55 @@ export function validateSimParamMap(
         validated[key] = value
         break
       }
+      case 'button': {
+        if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+          return { ok: false, detail: `button "${key}" requires a non-negative integer trigger counter` }
+        }
+        validated[key] = value
+        break
+      }
+      case 'preset': {
+        if (typeof value !== 'string' || !control.presets.some(option => option.id === value)) {
+          return { ok: false, detail: `preset "${key}" value "${String(value)}" is not a declared preset` }
+        }
+        validated[key] = value
+        break
+      }
+      case 'xy_pad': {
+        if (typeof value !== 'string') {
+          return { ok: false, detail: `xy_pad "${key}" requires a canonical "x,y" string` }
+        }
+        const coords = parseXyPadValue(value)
+        if (
+          coords === null
+          || coords.x < control.min_x || coords.x > control.max_x
+          || coords.y < control.min_y || coords.y > control.max_y
+        ) {
+          return {
+            ok: false,
+            detail: `xy_pad "${key}" value "${value}" out of bounds [${control.min_x}..${control.max_x}, ${control.min_y}..${control.max_y}]`,
+          }
+        }
+        validated[key] = `${coords.x},${coords.y}`
+        break
+      }
+      case 'text': {
+        if (typeof value !== 'string') {
+          return { ok: false, detail: `text "${key}" requires a string` }
+        }
+        if (control.max_length !== undefined && value.length > control.max_length) {
+          return { ok: false, detail: `text "${key}" exceeds max_length ${control.max_length}` }
+        }
+        validated[key] = value
+        break
+      }
+      case 'color': {
+        if (typeof value !== 'string' || !isValidHexColor(value)) {
+          return { ok: false, detail: `color "${key}" requires a #rrggbb hex string` }
+        }
+        validated[key] = value.toLowerCase()
+        break
+      }
       /* v8 ignore next 2 -- exhaustive switch; TypeScript narrows all SimControl variants */
       default:
         assertNever(control)
@@ -404,6 +480,7 @@ export interface BuildSimDocumentInput {
   readonly renderer: SimRenderer
   readonly htmlBundle: string
   readonly locale?: string | undefined
+  readonly scrollable?: boolean | undefined
 }
 
 /**
@@ -552,7 +629,8 @@ export function buildSandboxedSimDocument(input: BuildSimDocumentInput): string 
       params: Object.assign({}, latestParams),
       theme: msg.theme,
       locale: msg.locale,
-      autoPlay: !!msg.autoPlay
+      autoPlay: !!msg.autoPlay,
+      referenceImages: Array.isArray(msg.referenceImages) ? msg.referenceImages : []
     };
     for (var i = 0; i < handlers.init.length; i += 1) {
       handlers.init[i](initPayload);
@@ -593,6 +671,11 @@ export function buildSandboxedSimDocument(input: BuildSimDocumentInput): string 
     onTheme: function (fn) { handlers.theme.push(fn); },
     onSnapshotRequest: function (fn) { handlers.snapshotRequest.push(fn); },
     getParams: function () { return Object.assign({}, latestParams); },
+    getReferenceImages: function () {
+      return initPayload && Array.isArray(initPayload.referenceImages)
+        ? initPayload.referenceImages.slice()
+        : [];
+    },
     emitParamChange: function (params) {
       if (applyingHostParam || !params || typeof params !== 'object') return;
       latestParams = Object.assign({}, latestParams, params);
@@ -630,6 +713,8 @@ export function buildSandboxedSimDocument(input: BuildSimDocumentInput): string 
 </script>`
 
   const docLang = (input.locale ?? 'en').replace(/[^A-Za-z0-9-]/g, '') || 'en'
+  const allowScroll = input.scrollable ?? input.renderer === 'html'
+  const overflowRule = allowScroll ? 'auto' : 'hidden'
   return `<!DOCTYPE html>
 <html lang="${docLang}">
 <head>
@@ -642,7 +727,8 @@ export function buildSandboxedSimDocument(input: BuildSimDocumentInput): string 
     padding: 0;
     width: 100%;
     height: 100%;
-    overflow: hidden;
+    overflow: ${overflowRule};
+    box-sizing: border-box;
     background: var(--dsw-alias-bg-base, var(--dsw-surface-base, #ffffff));
     color: var(--dsw-alias-label-primary, var(--dsw-ink-primary, #111827));
     font-family: var(--dsw-font-family, var(--dsw-font-sans, system-ui, -apple-system, sans-serif));

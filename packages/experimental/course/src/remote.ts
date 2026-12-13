@@ -13,23 +13,53 @@ import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typer
 import { CourseError } from './errors.ts'
 import type {} from './index.ts'
 import {
+  followHostSttStatus,
   followHostTtsStatus,
   pcmFrames,
+  resolveVoiceForBeatSpeaker,
   streamHostBeatPcmFrames,
+  streamHostSamplePcmFrames,
 } from './tts-host.ts'
 import type {
   CourseAbortRequest,
   CourseBeatAudioFrame,
+  CourseBrainSnapshot,
+  CourseCoStudyShareInfo,
+  CourseCoStudyStatus,
+  CourseExportRequest,
+  CourseExportValue,
+  CourseGetCoStudyStatusRequest,
   CourseRaiseHandRequest,
   CourseRaiseHandValue,
   CourseRemoteTransitionValue,
   CourseResumeFromQaRequest,
+  CourseReviewCardRequest,
+  CourseReviewCardValue,
+  CourseRunLabRequest,
+  CourseRunLabValue,
+  CourseScheduleReviewRequest,
+  CourseScheduleReviewValue,
+  CourseSetPedagogyModeRequest,
+  CourseShareCoStudyRequest,
   CourseSkipCheckpointRequest,
   CourseStartRequest,
+  CourseSteerRequest,
+  CourseSttStatus,
   CourseSubmitCheckpointRequest,
+  CourseSubmitLabRequest,
+  CourseSubmitWidgetActionRequest,
+  CourseSubmitWidgetActionValue,
   CourseSynthesizeBeatRequest,
+  CourseSynthesizeSampleRequest,
+  CourseTranscribeVoiceRequest,
+  CourseTranscribeVoiceValue,
   CourseTransitionResult,
   CourseTtsStatus,
+  CourseUpdateOutlineChaptersRequest,
+  CourseUpdateProfileRequest,
+  CourseUpsertMasteryRequest,
+  LearnerProfile,
+  MasteryNode,
 } from './types.ts'
 
 export { pcmFrames }
@@ -99,7 +129,7 @@ export class CourseRemoteController extends TypertRemoteService {
   }
 
   /**
-   * Enter `PLANNING` from `IDLE` for a live Session.
+   * Start a new course from `IDLE` or `COMPLETED` in either `PLANNING` or instant `TEACHING` mode.
    * @param request - target Session and course topic metadata.
    * @returns committed transition summary.
    */
@@ -108,17 +138,35 @@ export class CourseRemoteController extends TypertRemoteService {
     return Promise.resolve().then(() => {
       const session = this.requireSession(request.sessionId)
       try {
-        const result = this.requireCourse().startPlanning(session, {
-          topic: request.topic,
-          ...(request.outlineGoal === undefined ? {} : { outlineGoal: request.outlineGoal }),
-          ...(request.targetLevel === undefined ? {} : { targetLevel: request.targetLevel }),
-        })
+        const course = this.requireCourse()
+        const isInstant = request.startMode === 'instant'
+        const result = isInstant
+          ? course.startInstantTeaching(session, {
+            topic: request.topic,
+            ...(request.outlineGoal === undefined ? {} : { outlineGoal: request.outlineGoal }),
+            ...(request.targetLevel === undefined ? {} : { targetLevel: request.targetLevel }),
+            ...(request.pedagogyMode === undefined ? {} : { pedagogyMode: request.pedagogyMode }),
+          })
+          : course.startPlanning(session, {
+            topic: request.topic,
+            ...(request.outlineGoal === undefined ? {} : { outlineGoal: request.outlineGoal }),
+            ...(request.targetLevel === undefined ? {} : { targetLevel: request.targetLevel }),
+            ...(request.pedagogyMode === undefined ? {} : { pedagogyMode: request.pedagogyMode }),
+          })
         const agent = this.ctx.get('agents')?.get(session.id)
         if (agent !== undefined && agent.status === 'idle') {
+          const modeCue = isInstant
+            ? ' (instant fast-launch: already in TEACHING; present the opening visual and speak beat 1 immediately)'
+            : ''
+          const detailParts = [
+            request.targetLevel ? `Target level: ${request.targetLevel}` : '',
+            request.outlineGoal ? `Goal / preferences: ${request.outlineGoal}` : '',
+          ].filter(part => part.length > 0)
+          const suffix = detailParts.length > 0 ? `\n${detailParts.join('\n')}` : ''
           agent.followup(createUserMessage({
             content: [{
               type: 'text',
-              text: `[Course requested] Prepare and teach an interactive course on: ${request.topic.trim()}`,
+              text: `[Course requested${modeCue}] Prepare and teach an interactive course on: ${request.topic.trim()}${suffix}`,
             }],
             source: { kind: 'course', reason: 'course-start' },
           }))
@@ -128,6 +176,99 @@ export class CourseRemoteController extends TypertRemoteService {
         mapCourseFailure(error)
       }
     })
+  }
+
+  /**
+   * Update learner-selected syllabus chapters during `PLANNING` and optionally confirm them to start teaching.
+   * @param request - target Session, edited chapters, and optional confirm flag.
+   * @returns committed transition summary.
+   */
+  @Remote({ resources: { session: request => request.sessionId } })
+  async updateOutlineChapters(
+    request: CourseUpdateOutlineChaptersRequest,
+  ): Promise<CourseRemoteTransitionValue> {
+    const session = this.requireSession(request.sessionId)
+    try {
+      const result = await this.requireCourse().updateOutlineChapters(
+        session,
+        request.chapters,
+        request.confirm ?? false,
+      )
+      return transitionSummary(result)
+    } catch (error) {
+      mapCourseFailure(error)
+    }
+  }
+
+  /**
+   * Execute learner code from an editable Lab module through Host `ctx.shell` sandbox when available.
+   * @param request - target Session, file path, language, and code content.
+   * @param signal - Client cancellation signal.
+   * @returns captured stdout/stderr/exit code and runner kind.
+   */
+  @Remote({ resources: { session: request => request.sessionId } })
+  async runLabCode(request: CourseRunLabRequest, signal: AbortSignal): Promise<CourseRunLabValue> {
+    signal.throwIfAborted()
+    const session = this.requireSession(request.sessionId)
+    try {
+      return await this.requireCourse().runLabCode(session, {
+        filePath: request.filePath,
+        language: request.language,
+        content: request.content,
+        ...(request.moduleId === undefined ? {} : { moduleId: request.moduleId }),
+        signal,
+      })
+    } catch (error) {
+      mapCourseFailure(error)
+    }
+  }
+
+  /**
+   * Submit learner lab code and optional run output back to the live Agent tutor for review.
+   * @param request - target Session, edited buffer, language, and optional run output/note.
+   * @returns transition summary.
+   */
+  @Remote({ resources: { session: request => request.sessionId } })
+  async submitLabWork(request: CourseSubmitLabRequest): Promise<CourseRemoteTransitionValue> {
+    const session = this.requireSession(request.sessionId)
+    try {
+      const result = await this.requireCourse().submitLabWork(session, {
+        filePath: request.filePath,
+        language: request.language,
+        content: request.content,
+        ...(request.moduleId === undefined ? {} : { moduleId: request.moduleId }),
+        ...(request.runOutput === undefined ? {} : { runOutput: request.runOutput }),
+        ...(request.note === undefined ? {} : { note: request.note }),
+      })
+      return transitionSummary(result)
+    } catch (error) {
+      mapCourseFailure(error)
+    }
+  }
+
+  /**
+   * Submit a learner's interactive Micro-Widget action (and optional whiteboard visual snapshot)
+   * back to the Host course state machine and live Agent tutor.
+   * @param request - target Session, module id, widget type, action type, summary, payload, and optional snapshot image.
+   * @returns transition summary and whether the snapshot was attached to the tutor vision channel.
+   */
+  @Remote({ resources: { session: request => request.sessionId } })
+  async submitWidgetAction(
+    request: CourseSubmitWidgetActionRequest,
+  ): Promise<CourseSubmitWidgetActionValue> {
+    const session = this.requireSession(request.sessionId)
+    try {
+      return await this.requireCourse().submitWidgetAction(session, {
+        moduleId: request.moduleId,
+        widgetType: request.widgetType,
+        actionType: request.actionType,
+        summary: request.summary,
+        ...(request.payload === undefined ? {} : { payload: request.payload }),
+        ...(request.snapshotImage === undefined ? {} : { snapshotImage: request.snapshotImage }),
+      })
+    } catch (error) {
+      mapCourseFailure(error)
+    }
   }
 
   /**
@@ -242,6 +383,250 @@ export class CourseRemoteController extends TypertRemoteService {
   }
 
   /**
+   * Switch the active teaching pedagogy mode (`lecture | socratic | workshop | feynman | roleplay | podcast | deep_read | drill`).
+   * @param request - target Session and desired pedagogy mode.
+   * @returns committed transition summary.
+   */
+  @Remote({ resources: { session: request => request.sessionId } })
+  async setPedagogyMode(request: CourseSetPedagogyModeRequest): Promise<CourseRemoteTransitionValue> {
+    const session = this.requireSession(request.sessionId)
+    try {
+      const result = await this.requireCourse().setPedagogyMode(session, request.mode)
+      return transitionSummary(result)
+    } catch (error) {
+      mapCourseFailure(error)
+    }
+  }
+
+  /**
+   * Send a mid-lesson ambient learner steering cue (`slower | faster | analogy | hands_on`).
+   * @param request - target Session, steering signal, and optional note.
+   * @returns committed transition summary.
+   */
+  @Remote({ resources: { session: request => request.sessionId } })
+  async steerCourse(request: CourseSteerRequest): Promise<CourseRemoteTransitionValue> {
+    const session = this.requireSession(request.sessionId)
+    try {
+      const result = await this.requireCourse().steerCourse(session, request.signal, request.note)
+      return transitionSummary(result)
+    } catch (error) {
+      mapCourseFailure(error)
+    }
+  }
+
+  /**
+   * Export the Session's projected course content as Markdown notes, Anki CSV, or a self-contained offline HTML pack.
+   * @param request - target Session and export format.
+   * @returns filename, MIME type, and file content.
+   */
+  @Remote({ resources: { session: request => request.sessionId } })
+  exportCourse(request: CourseExportRequest): Promise<CourseExportValue> {
+    return Promise.resolve().then(() => {
+      const session = this.requireSession(request.sessionId)
+      try {
+        return this.requireCourse().exportCourse(session, request.format)
+      } catch (error) {
+        mapCourseFailure(error)
+      }
+    })
+  }
+
+  /**
+   * Stream Host speech-to-text availability so the Course Client can enable voice input.
+   * @param signal - Client observation lifetime.
+   * @returns current STT availability followed by distinct changes.
+   */
+  @Remote({ mode: 'stream' })
+  async *followSttStatus(signal: AbortSignal): AsyncIterable<CourseSttStatus> {
+    yield* followHostSttStatus(this.ownerCtx, signal)
+  }
+
+  /**
+   * Transcribe learner-recorded WAV audio through Host `ctx.speechToText`.
+   * @param request - base64 WAV audio payload and optional language hint.
+   * @param signal - Client cancellation signal.
+   * @returns transcribed text and timing metadata.
+   */
+  @Remote('transcribeVoice')
+  async transcribeVoice(
+    request: CourseTranscribeVoiceRequest,
+    signal: AbortSignal,
+  ): Promise<CourseTranscribeVoiceValue> {
+    signal.throwIfAborted()
+    try {
+      return await this.requireCourse().transcribeVoice(request, signal)
+    } catch (error) {
+      mapCourseFailure(error)
+    }
+  }
+
+  /**
+   * Stream a short voice sample via Host `ctx.textToSpeech` for plugin settings auditioning.
+   * @param request - requested voice id and optional preview phrase.
+   * @param signal - Client cancellation signal.
+   * @returns streamed 16-bit mono PCM audio frames.
+   */
+  @Remote({ mode: 'stream' })
+  async *synthesizeSample(
+    request: CourseSynthesizeSampleRequest,
+    signal: AbortSignal,
+  ): AsyncIterable<CourseBeatAudioFrame> {
+    signal.throwIfAborted()
+    try {
+      yield* streamHostSamplePcmFrames(this.ownerCtx, request, signal)
+    } catch (error) {
+      signal.throwIfAborted()
+      if (error instanceof CourseError) {
+        mapCourseFailure(error)
+      }
+      throw synthesisFailure(error)
+    }
+  }
+
+  /**
+   * Read the cross-session Personal Learning Brain snapshot (profile, mastery graph, course library, FSRS cards).
+   * @returns complete {@link CourseBrainSnapshot}.
+   */
+  @Remote('getBrainSnapshot')
+  getBrainSnapshot(): Promise<CourseBrainSnapshot> {
+    return Promise.resolve().then(() => {
+      try {
+        return this.requireCourse().getBrainSnapshot()
+      } catch (error) {
+        mapCourseFailure(error)
+      }
+    })
+  }
+
+  /**
+   * Stream live Personal Learning Brain snapshots whenever courses, mastery nodes, profile,
+   * or FSRS reviews update so the left-sidebar badge and Learning Hub stay synchronized.
+   * @param signal - Client observation lifetime.
+   * @returns initial snapshot followed by every mutation snapshot.
+   */
+  @Remote({ mode: 'stream' })
+  async *followBrain(signal: AbortSignal): AsyncIterable<CourseBrainSnapshot> {
+    signal.throwIfAborted()
+    const course = this.requireCourse()
+    let wake = Promise.withResolvers<void>()
+    let dirty = true
+    const notify = (): void => {
+      dirty = true
+      wake.resolve()
+    }
+    const unsub = course.brain.subscribe(notify)
+    signal.addEventListener('abort', notify, { once: true })
+    try {
+      while (!signal.aborted) {
+        if (!dirty) {
+          await wake.promise
+          continue
+        }
+        dirty = false
+        wake = Promise.withResolvers<void>()
+        yield course.getBrainSnapshot()
+      }
+    } finally {
+      unsub()
+      signal.removeEventListener('abort', notify)
+    }
+  }
+
+  /**
+   * Update persistent learner profile and personal analogy preferences in `course-brain`.
+   * @param request - partial profile fields.
+   * @returns saved {@link LearnerProfile}.
+   */
+  @Remote('updateLearnerProfile')
+  async updateLearnerProfile(request: CourseUpdateProfileRequest): Promise<LearnerProfile> {
+    try {
+      return await this.requireCourse().updateLearnerProfile(request)
+    } catch (error) {
+      mapCourseFailure(error)
+    }
+  }
+
+  /**
+   * Upsert a concept node (and optional prerequisite edges) in the cross-session Knowledge Star Map.
+   * @param request - concept details and mastery score.
+   * @returns saved {@link MasteryNode}.
+   */
+  @Remote('upsertMasteryNode')
+  async upsertMasteryNode(request: CourseUpsertMasteryRequest): Promise<MasteryNode> {
+    try {
+      return await this.requireCourse().upsertMasteryNode(request)
+    } catch (error) {
+      mapCourseFailure(error)
+    }
+  }
+
+  /**
+   * Grade one FSRS v4.5 flashcard review (`1=Again..4=Easy`) and persist its next due timestamp.
+   * @param request - flashcard id and self-rating.
+   * @returns updated card, interval, retrievability, and remaining due count.
+   */
+  @Remote('reviewFlashcard')
+  async reviewFlashcard(request: CourseReviewCardRequest): Promise<CourseReviewCardValue> {
+    try {
+      return await this.requireCourse().reviewFlashcard(request)
+    } catch (error) {
+      mapCourseFailure(error)
+    }
+  }
+
+  /**
+   * Create a spaced-repetition review reminder via optional Host `ctx.schedule`.
+   * @param request - timing (`scheduledAt` or `dailyTime` + `timeZone`) and optional source session.
+   * @param signal - cancellation signal.
+   * @returns schedule receipt or `schedule-unavailable`.
+   */
+  @Remote('scheduleReview')
+  async scheduleReview(
+    request: CourseScheduleReviewRequest,
+    signal: AbortSignal,
+  ): Promise<CourseScheduleReviewValue> {
+    signal.throwIfAborted()
+    try {
+      return await this.requireCourse().scheduleReview(request, signal)
+    } catch (error) {
+      mapCourseFailure(error)
+    }
+  }
+
+  /**
+   * Query optional LiveShare co-study availability and active classroom share links for one Session.
+   * @param request - target course Session id.
+   * @returns co-study availability and active shares.
+   */
+  @Remote({ resources: { session: request => request.sessionId } })
+  async getCoStudyStatus(request: CourseGetCoStudyStatusRequest): Promise<CourseCoStudyStatus> {
+    const session = this.requireSession(request.sessionId)
+    try {
+      return await this.requireCourse().getCoStudyStatus(session)
+    } catch (error) {
+      mapCourseFailure(error)
+    }
+  }
+
+  /**
+   * Publish a LiveShare co-study classroom link (`allowsFork: true`, `sessionMode: 'view'`).
+   * @param request - target course Session id and optional title / TTL.
+   * @returns created classroom share link metadata.
+   */
+  @Remote({ resources: { session: request => request.sessionId } })
+  async shareCoStudyClassroom(request: CourseShareCoStudyRequest): Promise<CourseCoStudyShareInfo> {
+    const session = this.requireSession(request.sessionId)
+    try {
+      return await this.requireCourse().shareCoStudyClassroom(session, {
+        ...(request.title === undefined ? {} : { title: request.title }),
+        ...(request.ttlMinutes === undefined ? {} : { ttlMinutes: request.ttlMinutes }),
+      })
+    } catch (error) {
+      mapCourseFailure(error)
+    }
+  }
+
+  /**
    * Stream Host speech-synthesis availability and voice metadata so the Client can
    * indicate cloud readiness, missing DeepSeek credentials, or local fallback mode.
    * @param signal - Client observation lifetime.
@@ -278,11 +663,19 @@ export class CourseRemoteController extends TypertRemoteService {
     }
 
     try {
+      const tts = this.ownerCtx.get('textToSpeech')
+      const snapshot = tts?.snapshot()
+      const selectedProvider = snapshot?.providers.find(provider => provider.id === snapshot.selected)
+      const resolvedVoice = resolveVoiceForBeatSpeaker(
+        beat.speaker,
+        request.voice,
+        selectedProvider?.voices,
+      )
       yield* streamHostBeatPcmFrames(
         this.ownerCtx,
         {
           text: beat.spokenScript,
-          ...(request.voice === undefined ? {} : { voice: request.voice }),
+          ...(resolvedVoice === undefined ? {} : { voice: resolvedVoice }),
         },
         signal,
       )

@@ -7,6 +7,7 @@
  */
 import type { SidebarRightTabDefinition } from '@deepseek-ai/dsh-client-ui-sidebar-right/client';
 import type { TranslateNS } from '@deepseek-ai/dsh-client-locale/client';
+import type { CoursePane } from '../types.ts';
 import type { NS } from './locales.ts';
 /** Tab kind discriminator opened via `ctx.sidebarRight.openTabIn(sessionId, COURSE_STAGE_KIND)`. */
 export declare const COURSE_STAGE_KIND = "course-stage";
@@ -14,6 +15,23 @@ export declare const COURSE_STAGE_KIND = "course-stage";
 export declare const COURSE_STAGE_ID = "@deepseek-ai/dsh-course";
 /** Canonical demo resource address recognized by the Course Stage tab type. */
 export declare const COURSE_STAGE_DEMO_ADDRESS = "dsh-resource://course-stage/demo";
+/** Navigation parameters accepted when opening or revealing the `course-stage` tab. */
+export interface CourseStageTabParams {
+    /** Optional delivered beat id to seek the live stage buffer to. */
+    readonly beatId?: string | undefined;
+    /** Optional stage pane (`math`, `code`, or `sim`) to focus on arrival. */
+    readonly pane?: CoursePane | undefined;
+    /** Optional universal stage module id to focus on arrival. */
+    readonly moduleId?: string | undefined;
+    /** Optional highlighted chat excerpt used to seed a raise-hand prompt or idle topic. */
+    readonly pendingSelectionExcerpt?: string | undefined;
+}
+declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
+    interface SidebarRightTabParamsMap {
+        /** Navigation parameters carried when jumping into the interactive course stage tab. */
+        'course-stage': CourseStageTabParams;
+    }
+}
 /**
  * Create the static right-Sidebar tab definition for `@deepseek-ai/dsh-course`.
  * @param t - namespace-bound translator, called lazily so locale changes update titles automatically.

@@ -4,7 +4,22 @@
  * @module @deepseek-ai/dsh-course/sim-protocol
  */
 import { z } from 'zod';
-import type { SimControl, SimParamValue, SimRenderer } from './types.ts';
+import type { SimControl, SimParamValue, SimReferenceImage, SimRenderer } from './types.ts';
+/**
+ * Parse a canonical `"x,y"` coordinate string used by `xy_pad` controls.
+ * @param raw - raw string value.
+ * @returns parsed finite coordinate pair, or `null` when malformed.
+ */
+export declare function parseXyPadValue(raw: string): {
+    readonly x: number;
+    readonly y: number;
+} | null;
+/**
+ * Validate a strict `#rrggbb` hex color string.
+ * @param value - candidate color string.
+ * @returns whether `value` matches `#rrggbb`.
+ */
+export declare function isValidHexColor(value: string): boolean;
 /** Wire protocol identifier carried on every simulation message. */
 export declare const SIM_PROTOCOL: 'dsh-course-sim/v1';
 /** Required protocol markers verified on Host `stage_mount_sim.html_bundle` inputs. */
@@ -42,8 +57,11 @@ export declare const incomingSimMessageSchema: z.ZodDiscriminatedUnion<[z.ZodObj
     type: z.ZodLiteral<"SIM_READY">;
     capabilities: z.ZodObject<{
         renderer: z.ZodEnum<{
+            audio: "audio";
             canvas: "canvas";
+            html: "html";
             svg: "svg";
+            webgl: "webgl";
         }>;
         supportsStep: z.ZodBoolean;
     }, z.core.$strip>;
@@ -109,6 +127,7 @@ export type OutgoingSimMessage = {
     readonly theme: SimThemePayload;
     readonly locale: string;
     readonly autoPlay: boolean;
+    readonly referenceImages?: readonly SimReferenceImage[] | undefined;
 } | {
     readonly protocol: typeof SIM_PROTOCOL;
     readonly simId: string;
@@ -212,6 +231,7 @@ export interface BuildSimDocumentInput {
     readonly renderer: SimRenderer;
     readonly htmlBundle: string;
     readonly locale?: string | undefined;
+    readonly scrollable?: boolean | undefined;
 }
 /**
  * Wrap a self-contained simulation HTML bundle with the mandatory CSP `<meta>` tag

@@ -10,9 +10,83 @@ const _deepseek_ai_dsh_course_course_abortCourse_parameter_0$schema = () => (_de
 }))
 let _deepseek_ai_dsh_course_course_abortCourse_result$schema$value
 const _deepseek_ai_dsh_course_course_abortCourse_result$schema = () => (_deepseek_ai_dsh_course_course_abortCourse_result$schema$value ??= z.object({
-  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT")]).readonly(),
-  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT")]).readonly(),
-  'eventType': z.union([z.literal("START_PLANNING"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'eventType': z.union([z.literal("START_PLANNING"), z.literal("START_INSTANT_TEACHING"), z.literal("PROPOSE_OUTLINE_CHAPTERS"), z.literal("UPDATE_OUTLINE_CHAPTERS"), z.literal("REPORT_PLANNING_PROGRESS"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("WIDGET_USER_ACTION"), z.literal("SET_PEDAGOGY_MODE"), z.literal("STEER_COURSE"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_exportCourse_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_exportCourse_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_exportCourse_parameter_0$schema$value ??= z.object({
+  'sessionId': z.string().readonly(),
+  'format': z.union([z.literal("markdown"), z.literal("anki_csv"), z.literal("offline_html")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_exportCourse_result$schema$value
+const _deepseek_ai_dsh_course_course_exportCourse_result$schema = () => (_deepseek_ai_dsh_course_course_exportCourse_result$schema$value ??= z.object({
+  'filename': z.string().readonly(),
+  'mimeType': z.string().readonly(),
+  'content': z.string().readonly(),
+}))
+let _deepseek_ai_dsh_course_course_followBrain_result$schema$value
+const _deepseek_ai_dsh_course_course_followBrain_result$schema = () => (_deepseek_ai_dsh_course_course_followBrain_result$schema$value ??= z.object({
+  'profile': z.object({
+  'displayName': z.string().readonly(),
+  'background': z.string().readonly(),
+  'preferredLanguage': z.string().readonly(),
+  'defaultPedagogyMode': z.union([z.literal("lecture"), z.literal("socratic"), z.literal("workshop"), z.literal("feynman"), z.literal("roleplay"), z.literal("podcast"), z.literal("deep_read"), z.literal("drill")]).readonly(),
+  'analogies': z.array(z.string()).readonly(),
+  'updatedAt': z.string().readonly(),
+}).readonly(),
+  'masteryNodes': z.array(z.object({
+  'conceptId': z.string().readonly(),
+  'label': z.string().readonly(),
+  'domain': z.string().readonly(),
+  'score': z.number().readonly().describe('Estimated mastery score in `[0, 1]`.'),
+  'attempts': z.number().readonly(),
+  'lastReviewedAt': z.string().readonly(),
+  'notes': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'sourceSessionId': z.union([z.undefined(), z.string()]).readonly().optional(),
+})).readonly(),
+  'masteryEdges': z.array(z.object({
+  'edgeId': z.string().readonly(),
+  'fromConceptId': z.string().readonly(),
+  'toConceptId': z.string().readonly(),
+  'relation': z.union([z.literal("prerequisite"), z.literal("related"), z.literal("part_of")]).readonly(),
+})).readonly(),
+  'courses': z.array(z.object({
+  'sessionId': z.string().readonly(),
+  'courseId': z.string().readonly(),
+  'title': z.string().readonly(),
+  'topic': z.string().readonly(),
+  'phase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'pedagogyMode': z.union([z.undefined(), z.literal("lecture"), z.literal("socratic"), z.literal("workshop"), z.literal("feynman"), z.literal("roleplay"), z.literal("podcast"), z.literal("deep_read"), z.literal("drill")]).readonly().optional(),
+  'beatsCompleted': z.number().readonly(),
+  'totalBeats': z.number().readonly(),
+  'summary': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'errorNotes': z.array(z.string()).readonly(),
+  'updatedAt': z.string().readonly(),
+})).readonly(),
+  'cards': z.array(z.object({
+  'cardId': z.string().readonly(),
+  'front': z.string().readonly(),
+  'back': z.string().readonly(),
+  'reading': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'tags': z.array(z.string()).readonly(),
+  'sourceSessionId': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'sourceCourseTitle': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'state': z.union([z.literal("new"), z.literal("learning"), z.literal("review"), z.literal("relearning")]).readonly(),
+  'stability': z.number().readonly().describe('Memory stability in days (time for retrievability to decay to 90%).'),
+  'difficulty': z.number().readonly().describe('Intrinsic card difficulty in `[1, 10]`.'),
+  'reps': z.number().readonly(),
+  'lapses': z.number().readonly(),
+  'dueAt': z.string().readonly().describe('RFC 3339 UTC timestamp when this card is next due for review.'),
+  'lastReviewedAt': z.union([z.undefined(), z.string()]).readonly().optional().describe('RFC 3339 UTC timestamp of the most recent review, if reviewed.'),
+})).readonly(),
+  'dueCount': z.number().readonly(),
+}))
+let _deepseek_ai_dsh_course_course_followSttStatus_result$schema$value
+const _deepseek_ai_dsh_course_course_followSttStatus_result$schema = () => (_deepseek_ai_dsh_course_course_followSttStatus_result$schema$value ??= z.object({
+  'available': z.boolean().readonly(),
+  'languages': z.array(z.string()).readonly(),
+  'providerName': z.string().readonly().optional(),
 }))
 let _deepseek_ai_dsh_course_course_followTtsStatus_result$schema$value
 const _deepseek_ai_dsh_course_course_followTtsStatus_result$schema = () => (_deepseek_ai_dsh_course_course_followTtsStatus_result$schema$value ??= z.object({
@@ -23,6 +97,79 @@ const _deepseek_ai_dsh_course_course_followTtsStatus_result$schema = () => (_dee
   'sampleRate': z.number().readonly(),
 }).readonly().optional(),
 }))
+let _deepseek_ai_dsh_course_course_getBrainSnapshot_result$schema$value
+const _deepseek_ai_dsh_course_course_getBrainSnapshot_result$schema = () => (_deepseek_ai_dsh_course_course_getBrainSnapshot_result$schema$value ??= z.object({
+  'profile': z.object({
+  'displayName': z.string().readonly(),
+  'background': z.string().readonly(),
+  'preferredLanguage': z.string().readonly(),
+  'defaultPedagogyMode': z.union([z.literal("lecture"), z.literal("socratic"), z.literal("workshop"), z.literal("feynman"), z.literal("roleplay"), z.literal("podcast"), z.literal("deep_read"), z.literal("drill")]).readonly(),
+  'analogies': z.array(z.string()).readonly(),
+  'updatedAt': z.string().readonly(),
+}).readonly(),
+  'masteryNodes': z.array(z.object({
+  'conceptId': z.string().readonly(),
+  'label': z.string().readonly(),
+  'domain': z.string().readonly(),
+  'score': z.number().readonly().describe('Estimated mastery score in `[0, 1]`.'),
+  'attempts': z.number().readonly(),
+  'lastReviewedAt': z.string().readonly(),
+  'notes': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'sourceSessionId': z.union([z.undefined(), z.string()]).readonly().optional(),
+})).readonly(),
+  'masteryEdges': z.array(z.object({
+  'edgeId': z.string().readonly(),
+  'fromConceptId': z.string().readonly(),
+  'toConceptId': z.string().readonly(),
+  'relation': z.union([z.literal("prerequisite"), z.literal("related"), z.literal("part_of")]).readonly(),
+})).readonly(),
+  'courses': z.array(z.object({
+  'sessionId': z.string().readonly(),
+  'courseId': z.string().readonly(),
+  'title': z.string().readonly(),
+  'topic': z.string().readonly(),
+  'phase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'pedagogyMode': z.union([z.undefined(), z.literal("lecture"), z.literal("socratic"), z.literal("workshop"), z.literal("feynman"), z.literal("roleplay"), z.literal("podcast"), z.literal("deep_read"), z.literal("drill")]).readonly().optional(),
+  'beatsCompleted': z.number().readonly(),
+  'totalBeats': z.number().readonly(),
+  'summary': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'errorNotes': z.array(z.string()).readonly(),
+  'updatedAt': z.string().readonly(),
+})).readonly(),
+  'cards': z.array(z.object({
+  'cardId': z.string().readonly(),
+  'front': z.string().readonly(),
+  'back': z.string().readonly(),
+  'reading': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'tags': z.array(z.string()).readonly(),
+  'sourceSessionId': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'sourceCourseTitle': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'state': z.union([z.literal("new"), z.literal("learning"), z.literal("review"), z.literal("relearning")]).readonly(),
+  'stability': z.number().readonly().describe('Memory stability in days (time for retrievability to decay to 90%).'),
+  'difficulty': z.number().readonly().describe('Intrinsic card difficulty in `[1, 10]`.'),
+  'reps': z.number().readonly(),
+  'lapses': z.number().readonly(),
+  'dueAt': z.string().readonly().describe('RFC 3339 UTC timestamp when this card is next due for review.'),
+  'lastReviewedAt': z.union([z.undefined(), z.string()]).readonly().optional().describe('RFC 3339 UTC timestamp of the most recent review, if reviewed.'),
+})).readonly(),
+  'dueCount': z.number().readonly(),
+}))
+let _deepseek_ai_dsh_course_course_getCoStudyStatus_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_getCoStudyStatus_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_getCoStudyStatus_parameter_0$schema$value ??= z.object({
+  'sessionId': z.string().readonly(),
+}))
+let _deepseek_ai_dsh_course_course_getCoStudyStatus_result$schema$value
+const _deepseek_ai_dsh_course_course_getCoStudyStatus_result$schema = () => (_deepseek_ai_dsh_course_course_getCoStudyStatus_result$schema$value ??= z.object({
+  'available': z.boolean().readonly(),
+  'activeShares': z.array(z.object({
+  'shareId': z.string().readonly(),
+  'link': z.string().readonly(),
+  'sessionId': z.string().readonly(),
+  'allowsFork': z.boolean().readonly(),
+  'sessionMode': z.union([z.literal("write"), z.literal("view")]).readonly(),
+  'online': z.boolean().readonly(),
+})).readonly(),
+}))
 let _deepseek_ai_dsh_course_course_raiseHand_parameter_0$schema$value
 const _deepseek_ai_dsh_course_course_raiseHand_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_raiseHand_parameter_0$schema$value ??= z.object({
   'sessionId': z.string().readonly(),
@@ -31,6 +178,8 @@ const _deepseek_ai_dsh_course_course_raiseHand_parameter_0$schema = () => (_deep
   'refId': z.string().readonly().optional(),
   'excerpt': z.string().readonly().optional(),
   'lines': z.array(z.number()).readonly().optional(),
+  'moduleId': z.string().readonly().optional(),
+  'moduleKind': z.union([z.literal("source"), z.literal("canvas"), z.literal("lab"), z.literal("studio"), z.literal("widget")]).readonly().optional(),
 }).readonly(),
   'question': z.string().readonly().optional(),
   'simParamsSnapshot': z.record(z.string(), z.union([z.string(), z.number(), z.literal(false), z.literal(true)])).readonly().readonly().optional(),
@@ -39,7 +188,7 @@ const _deepseek_ai_dsh_course_course_raiseHand_parameter_0$schema = () => (_deep
 let _deepseek_ai_dsh_course_course_raiseHand_result$schema$value
 const _deepseek_ai_dsh_course_course_raiseHand_result$schema = () => (_deepseek_ai_dsh_course_course_raiseHand_result$schema$value ??= z.object({
   'qaSessionId': z.string().readonly(),
-  'phase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT")]).readonly(),
+  'phase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
   'serializedContext': z.string().readonly(),
 }))
 let _deepseek_ai_dsh_course_course_resumeFromQa_parameter_0$schema$value
@@ -50,9 +199,97 @@ const _deepseek_ai_dsh_course_course_resumeFromQa_parameter_0$schema = () => (_d
 }))
 let _deepseek_ai_dsh_course_course_resumeFromQa_result$schema$value
 const _deepseek_ai_dsh_course_course_resumeFromQa_result$schema = () => (_deepseek_ai_dsh_course_course_resumeFromQa_result$schema$value ??= z.object({
-  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT")]).readonly(),
-  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT")]).readonly(),
-  'eventType': z.union([z.literal("START_PLANNING"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'eventType': z.union([z.literal("START_PLANNING"), z.literal("START_INSTANT_TEACHING"), z.literal("PROPOSE_OUTLINE_CHAPTERS"), z.literal("UPDATE_OUTLINE_CHAPTERS"), z.literal("REPORT_PLANNING_PROGRESS"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("WIDGET_USER_ACTION"), z.literal("SET_PEDAGOGY_MODE"), z.literal("STEER_COURSE"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_reviewFlashcard_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_reviewFlashcard_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_reviewFlashcard_parameter_0$schema$value ??= z.object({
+  'cardId': z.string().readonly(),
+  'rating': z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(3)]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_reviewFlashcard_result$schema$value
+const _deepseek_ai_dsh_course_course_reviewFlashcard_result$schema = () => (_deepseek_ai_dsh_course_course_reviewFlashcard_result$schema$value ??= z.object({
+  'card': z.object({
+  'cardId': z.string().readonly(),
+  'front': z.string().readonly(),
+  'back': z.string().readonly(),
+  'reading': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'tags': z.array(z.string()).readonly(),
+  'sourceSessionId': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'sourceCourseTitle': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'state': z.union([z.literal("new"), z.literal("learning"), z.literal("review"), z.literal("relearning")]).readonly(),
+  'stability': z.number().readonly().describe('Memory stability in days (time for retrievability to decay to 90%).'),
+  'difficulty': z.number().readonly().describe('Intrinsic card difficulty in `[1, 10]`.'),
+  'reps': z.number().readonly(),
+  'lapses': z.number().readonly(),
+  'dueAt': z.string().readonly().describe('RFC 3339 UTC timestamp when this card is next due for review.'),
+  'lastReviewedAt': z.union([z.undefined(), z.string()]).readonly().optional().describe('RFC 3339 UTC timestamp of the most recent review, if reviewed.'),
+}).readonly(),
+  'intervalDays': z.number().readonly(),
+  'retrievability': z.number().readonly(),
+  'dueCount': z.number().readonly(),
+}))
+let _deepseek_ai_dsh_course_course_runLabCode_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_runLabCode_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_runLabCode_parameter_0$schema$value ??= z.object({
+  'sessionId': z.string().readonly(),
+  'filePath': z.string().readonly(),
+  'language': z.string().readonly(),
+  'content': z.string().readonly(),
+  'moduleId': z.string().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_runLabCode_result$schema$value
+const _deepseek_ai_dsh_course_course_runLabCode_result$schema = () => (_deepseek_ai_dsh_course_course_runLabCode_result$schema$value ??= z.object({
+  'runOutput': z.object({
+  'command': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'stdout': z.string().readonly(),
+  'stderr': z.string().readonly(),
+  'exit_code': z.number().readonly(),
+}).readonly(),
+  'runner': z.union([z.literal("unavailable"), z.literal("host-shell")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_scheduleReview_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_scheduleReview_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_scheduleReview_parameter_0$schema$value ??= z.object({
+  'title': z.string().readonly().optional().describe('Optional custom reminder title.'),
+  'scheduledAt': z.string().readonly().optional().describe('Optional explicit RFC 3339 UTC timestamp for a one-shot review; omits to use next due card or +24h.'),
+  'dailyTime': z.string().readonly().optional().describe('Optional daily local time (`HH:mm`, e.g. `"20:00"`) for a recurring daily review habit.'),
+  'timeZone': z.string().readonly().optional().describe('IANA timezone (e.g. `"Asia/Shanghai"` or `"UTC"`) paired with `dailyTime`.'),
+  'sourceSessionId': z.string().readonly().optional().describe('Optional source course SessionId whose context & error notes should be attached.'),
+}))
+let _deepseek_ai_dsh_course_course_scheduleReview_result$schema$value
+const _deepseek_ai_dsh_course_course_scheduleReview_result$schema = () => (_deepseek_ai_dsh_course_course_scheduleReview_result$schema$value ??= z.object({
+  'scheduled': z.boolean().readonly(),
+  'scheduleId': z.string().readonly().optional(),
+  'scheduledAt': z.string().readonly().optional(),
+  'title': z.string().readonly(),
+  'dueCardCount': z.number().readonly(),
+  'reason': z.literal("schedule-unavailable").readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_setPedagogyMode_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_setPedagogyMode_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_setPedagogyMode_parameter_0$schema$value ??= z.object({
+  'sessionId': z.string().readonly(),
+  'mode': z.union([z.literal("lecture"), z.literal("socratic"), z.literal("workshop"), z.literal("feynman"), z.literal("roleplay"), z.literal("podcast"), z.literal("deep_read"), z.literal("drill")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_setPedagogyMode_result$schema$value
+const _deepseek_ai_dsh_course_course_setPedagogyMode_result$schema = () => (_deepseek_ai_dsh_course_course_setPedagogyMode_result$schema$value ??= z.object({
+  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'eventType': z.union([z.literal("START_PLANNING"), z.literal("START_INSTANT_TEACHING"), z.literal("PROPOSE_OUTLINE_CHAPTERS"), z.literal("UPDATE_OUTLINE_CHAPTERS"), z.literal("REPORT_PLANNING_PROGRESS"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("WIDGET_USER_ACTION"), z.literal("SET_PEDAGOGY_MODE"), z.literal("STEER_COURSE"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_shareCoStudyClassroom_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_shareCoStudyClassroom_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_shareCoStudyClassroom_parameter_0$schema$value ??= z.object({
+  'sessionId': z.string().readonly(),
+  'title': z.string().readonly().optional(),
+  'ttlMinutes': z.number().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_shareCoStudyClassroom_result$schema$value
+const _deepseek_ai_dsh_course_course_shareCoStudyClassroom_result$schema = () => (_deepseek_ai_dsh_course_course_shareCoStudyClassroom_result$schema$value ??= z.object({
+  'shareId': z.string().readonly(),
+  'link': z.string().readonly(),
+  'sessionId': z.string().readonly(),
+  'allowsFork': z.boolean().readonly(),
+  'sessionMode': z.union([z.literal("write"), z.literal("view")]).readonly(),
+  'online': z.boolean().readonly(),
 }))
 let _deepseek_ai_dsh_course_course_skipCheckpoint_parameter_0$schema$value
 const _deepseek_ai_dsh_course_course_skipCheckpoint_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_skipCheckpoint_parameter_0$schema$value ??= z.object({
@@ -62,9 +299,9 @@ const _deepseek_ai_dsh_course_course_skipCheckpoint_parameter_0$schema = () => (
 }))
 let _deepseek_ai_dsh_course_course_skipCheckpoint_result$schema$value
 const _deepseek_ai_dsh_course_course_skipCheckpoint_result$schema = () => (_deepseek_ai_dsh_course_course_skipCheckpoint_result$schema$value ??= z.object({
-  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT")]).readonly(),
-  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT")]).readonly(),
-  'eventType': z.union([z.literal("START_PLANNING"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'eventType': z.union([z.literal("START_PLANNING"), z.literal("START_INSTANT_TEACHING"), z.literal("PROPOSE_OUTLINE_CHAPTERS"), z.literal("UPDATE_OUTLINE_CHAPTERS"), z.literal("REPORT_PLANNING_PROGRESS"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("WIDGET_USER_ACTION"), z.literal("SET_PEDAGOGY_MODE"), z.literal("STEER_COURSE"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
 }))
 let _deepseek_ai_dsh_course_course_startCourse_parameter_0$schema$value
 const _deepseek_ai_dsh_course_course_startCourse_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_startCourse_parameter_0$schema$value ??= z.object({
@@ -72,12 +309,26 @@ const _deepseek_ai_dsh_course_course_startCourse_parameter_0$schema = () => (_de
   'topic': z.string().readonly(),
   'outlineGoal': z.string().readonly().optional(),
   'targetLevel': z.string().readonly().optional(),
+  'startMode': z.union([z.literal("planned"), z.literal("instant")]).readonly().optional(),
+  'pedagogyMode': z.union([z.literal("lecture"), z.literal("socratic"), z.literal("workshop"), z.literal("feynman"), z.literal("roleplay"), z.literal("podcast"), z.literal("deep_read"), z.literal("drill")]).readonly().optional(),
 }))
 let _deepseek_ai_dsh_course_course_startCourse_result$schema$value
 const _deepseek_ai_dsh_course_course_startCourse_result$schema = () => (_deepseek_ai_dsh_course_course_startCourse_result$schema$value ??= z.object({
-  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT")]).readonly(),
-  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT")]).readonly(),
-  'eventType': z.union([z.literal("START_PLANNING"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'eventType': z.union([z.literal("START_PLANNING"), z.literal("START_INSTANT_TEACHING"), z.literal("PROPOSE_OUTLINE_CHAPTERS"), z.literal("UPDATE_OUTLINE_CHAPTERS"), z.literal("REPORT_PLANNING_PROGRESS"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("WIDGET_USER_ACTION"), z.literal("SET_PEDAGOGY_MODE"), z.literal("STEER_COURSE"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_steerCourse_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_steerCourse_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_steerCourse_parameter_0$schema$value ??= z.object({
+  'sessionId': z.string().readonly(),
+  'signal': z.union([z.literal("slower"), z.literal("faster"), z.literal("analogy"), z.literal("hands_on")]).readonly(),
+  'note': z.string().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_steerCourse_result$schema$value
+const _deepseek_ai_dsh_course_course_steerCourse_result$schema = () => (_deepseek_ai_dsh_course_course_steerCourse_result$schema$value ??= z.object({
+  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'eventType': z.union([z.literal("START_PLANNING"), z.literal("START_INSTANT_TEACHING"), z.literal("PROPOSE_OUTLINE_CHAPTERS"), z.literal("UPDATE_OUTLINE_CHAPTERS"), z.literal("REPORT_PLANNING_PROGRESS"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("WIDGET_USER_ACTION"), z.literal("SET_PEDAGOGY_MODE"), z.literal("STEER_COURSE"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
 }))
 let _deepseek_ai_dsh_course_course_submitCheckpoint_parameter_0$schema$value
 const _deepseek_ai_dsh_course_course_submitCheckpoint_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_submitCheckpoint_parameter_0$schema$value ??= z.object({
@@ -88,9 +339,57 @@ const _deepseek_ai_dsh_course_course_submitCheckpoint_parameter_0$schema = () =>
 }))
 let _deepseek_ai_dsh_course_course_submitCheckpoint_result$schema$value
 const _deepseek_ai_dsh_course_course_submitCheckpoint_result$schema = () => (_deepseek_ai_dsh_course_course_submitCheckpoint_result$schema$value ??= z.object({
-  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT")]).readonly(),
-  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT")]).readonly(),
-  'eventType': z.union([z.literal("START_PLANNING"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'eventType': z.union([z.literal("START_PLANNING"), z.literal("START_INSTANT_TEACHING"), z.literal("PROPOSE_OUTLINE_CHAPTERS"), z.literal("UPDATE_OUTLINE_CHAPTERS"), z.literal("REPORT_PLANNING_PROGRESS"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("WIDGET_USER_ACTION"), z.literal("SET_PEDAGOGY_MODE"), z.literal("STEER_COURSE"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_submitLabWork_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_submitLabWork_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_submitLabWork_parameter_0$schema$value ??= z.object({
+  'sessionId': z.string().readonly(),
+  'filePath': z.string().readonly(),
+  'language': z.string().readonly(),
+  'content': z.string().readonly(),
+  'moduleId': z.string().readonly().optional(),
+  'runOutput': z.object({
+  'command': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'stdout': z.string().readonly(),
+  'stderr': z.string().readonly(),
+  'exit_code': z.number().readonly(),
+}).readonly().optional(),
+  'note': z.string().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_submitLabWork_result$schema$value
+const _deepseek_ai_dsh_course_course_submitLabWork_result$schema = () => (_deepseek_ai_dsh_course_course_submitLabWork_result$schema$value ??= z.object({
+  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'eventType': z.union([z.literal("START_PLANNING"), z.literal("START_INSTANT_TEACHING"), z.literal("PROPOSE_OUTLINE_CHAPTERS"), z.literal("UPDATE_OUTLINE_CHAPTERS"), z.literal("REPORT_PLANNING_PROGRESS"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("WIDGET_USER_ACTION"), z.literal("SET_PEDAGOGY_MODE"), z.literal("STEER_COURSE"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_submitWidgetAction_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_submitWidgetAction_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_submitWidgetAction_parameter_0$schema$value ??= z.object({
+  'sessionId': z.string().readonly(),
+  'moduleId': z.string().readonly(),
+  'widgetType': z.string().readonly(),
+  'actionType': z.union([z.literal("whiteboard_submit_snapshot"), z.literal("mindmap_select_node"), z.literal("mindmap_fill_node"), z.literal("timeline_submit_order"), z.literal("practice_submit_result"), z.literal("roleplay_send_reply"), z.literal("widget_custom_action")]).readonly(),
+  'summary': z.string().readonly(),
+  'payload': z.record(z.string(), z.json()).readonly().readonly().optional(),
+  'snapshotImage': z.object({
+  'mediaType': z.union([z.literal("image/png"), z.literal("image/jpeg"), z.literal("image/webp")]).readonly(),
+  'dataBase64': z.string().readonly(),
+  'name': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'region': z.union([z.undefined(), z.object({
+  'x': z.number().readonly(),
+  'y': z.number().readonly(),
+  'width': z.number().readonly(),
+  'height': z.number().readonly(),
+})]).readonly().optional(),
+}).readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_submitWidgetAction_result$schema$value
+const _deepseek_ai_dsh_course_course_submitWidgetAction_result$schema = () => (_deepseek_ai_dsh_course_course_submitWidgetAction_result$schema$value ??= z.object({
+  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'eventType': z.union([z.literal("START_PLANNING"), z.literal("START_INSTANT_TEACHING"), z.literal("PROPOSE_OUTLINE_CHAPTERS"), z.literal("UPDATE_OUTLINE_CHAPTERS"), z.literal("REPORT_PLANNING_PROGRESS"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("WIDGET_USER_ACTION"), z.literal("SET_PEDAGOGY_MODE"), z.literal("STEER_COURSE"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+  'imageAttached': z.boolean().readonly(),
 }))
 let _deepseek_ai_dsh_course_course_synthesizeBeat_parameter_0$schema$value
 const _deepseek_ai_dsh_course_course_synthesizeBeat_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_synthesizeBeat_parameter_0$schema$value ??= z.object({
@@ -104,10 +403,96 @@ const _deepseek_ai_dsh_course_course_synthesizeBeat_result$schema = () => (_deep
   'pcm': z.string().readonly().describe('Base64-encoded 16-bit signed little-endian mono PCM samples.'),
   'sampleRate': z.number().readonly().describe('Samples per second of the encoded PCM frame.'),
 }))
+let _deepseek_ai_dsh_course_course_synthesizeSample_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_synthesizeSample_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_synthesizeSample_parameter_0$schema$value ??= z.object({
+  'voice': z.string().readonly(),
+  'text': z.string().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_synthesizeSample_result$schema$value
+const _deepseek_ai_dsh_course_course_synthesizeSample_result$schema = () => (_deepseek_ai_dsh_course_course_synthesizeSample_result$schema$value ??= z.object({
+  'pcm': z.string().readonly().describe('Base64-encoded 16-bit signed little-endian mono PCM samples.'),
+  'sampleRate': z.number().readonly().describe('Samples per second of the encoded PCM frame.'),
+}))
+let _deepseek_ai_dsh_course_course_transcribeVoice_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_transcribeVoice_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_transcribeVoice_parameter_0$schema$value ??= z.object({
+  'audioBase64': z.string().readonly().describe('Base64-encoded 16-bit mono WAV bytes.'),
+  'language': z.string().readonly().optional().describe('Optional language hint (`auto`, `zh`, `en`, `ja`, `ko`, `yue`, etc.).'),
+}))
+let _deepseek_ai_dsh_course_course_transcribeVoice_result$schema$value
+const _deepseek_ai_dsh_course_course_transcribeVoice_result$schema = () => (_deepseek_ai_dsh_course_course_transcribeVoice_result$schema$value ??= z.object({
+  'text': z.string().readonly(),
+  'audioSeconds': z.number().readonly(),
+  'inferenceSeconds': z.number().readonly(),
+}))
+let _deepseek_ai_dsh_course_course_updateLearnerProfile_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_updateLearnerProfile_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_updateLearnerProfile_parameter_0$schema$value ??= z.object({
+  'displayName': z.string().readonly().optional(),
+  'background': z.string().readonly().optional(),
+  'preferredLanguage': z.string().readonly().optional(),
+  'defaultPedagogyMode': z.union([z.literal("lecture"), z.literal("socratic"), z.literal("workshop"), z.literal("feynman"), z.literal("roleplay"), z.literal("podcast"), z.literal("deep_read"), z.literal("drill")]).readonly().optional(),
+  'analogies': z.array(z.string()).readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_updateLearnerProfile_result$schema$value
+const _deepseek_ai_dsh_course_course_updateLearnerProfile_result$schema = () => (_deepseek_ai_dsh_course_course_updateLearnerProfile_result$schema$value ??= z.object({
+  'displayName': z.string().readonly(),
+  'background': z.string().readonly(),
+  'preferredLanguage': z.string().readonly(),
+  'defaultPedagogyMode': z.union([z.literal("lecture"), z.literal("socratic"), z.literal("workshop"), z.literal("feynman"), z.literal("roleplay"), z.literal("podcast"), z.literal("deep_read"), z.literal("drill")]).readonly(),
+  'analogies': z.array(z.string()).readonly(),
+  'updatedAt': z.string().readonly(),
+}))
+let _deepseek_ai_dsh_course_course_updateOutlineChapters_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_updateOutlineChapters_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_updateOutlineChapters_parameter_0$schema$value ??= z.object({
+  'sessionId': z.string().readonly(),
+  'chapters': z.array(z.object({
+  'chapterId': z.string().readonly(),
+  'title': z.string().readonly(),
+  'summary': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'estimatedBeats': z.union([z.undefined(), z.number()]).readonly().optional(),
+  'included': z.boolean().readonly(),
+})).readonly(),
+  'confirm': z.boolean().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_updateOutlineChapters_result$schema$value
+const _deepseek_ai_dsh_course_course_updateOutlineChapters_result$schema = () => (_deepseek_ai_dsh_course_course_updateOutlineChapters_result$schema$value ??= z.object({
+  'previousPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'nextPhase': z.union([z.literal("IDLE"), z.literal("PLANNING"), z.literal("TEACHING"), z.literal("PAUSED_QA"), z.literal("CHECKPOINT"), z.literal("COMPLETED")]).readonly(),
+  'eventType': z.union([z.literal("START_PLANNING"), z.literal("START_INSTANT_TEACHING"), z.literal("PROPOSE_OUTLINE_CHAPTERS"), z.literal("UPDATE_OUTLINE_CHAPTERS"), z.literal("REPORT_PLANNING_PROGRESS"), z.literal("COMMIT_OUTLINE"), z.literal("STAGE_MUTATION"), z.literal("SPEAK_BEAT"), z.literal("ENTER_CHECKPOINT"), z.literal("SUBMIT_CHECKPOINT"), z.literal("SKIP_CHECKPOINT"), z.literal("RAISE_HAND"), z.literal("UPDATE_QA_STATUS"), z.literal("RESUME_FROM_QA"), z.literal("WIDGET_USER_ACTION"), z.literal("SET_PEDAGOGY_MODE"), z.literal("STEER_COURSE"), z.literal("COMPLETE_COURSE"), z.literal("ABORT_COURSE")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_upsertMasteryNode_parameter_0$schema$value
+const _deepseek_ai_dsh_course_course_upsertMasteryNode_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_upsertMasteryNode_parameter_0$schema$value ??= z.object({
+  'conceptId': z.string().readonly().optional(),
+  'label': z.string().readonly(),
+  'domain': z.string().readonly().optional(),
+  'score': z.number().readonly(),
+  'notes': z.string().readonly().optional(),
+  'sourceSessionId': z.string().readonly().optional(),
+  'prerequisiteIds': z.array(z.string()).readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_upsertMasteryNode_result$schema$value
+const _deepseek_ai_dsh_course_course_upsertMasteryNode_result$schema = () => (_deepseek_ai_dsh_course_course_upsertMasteryNode_result$schema$value ??= z.object({
+  'conceptId': z.string().readonly(),
+  'label': z.string().readonly(),
+  'domain': z.string().readonly(),
+  'score': z.number().readonly().describe('Estimated mastery score in `[0, 1]`.'),
+  'attempts': z.number().readonly(),
+  'lastReviewedAt': z.string().readonly(),
+  'notes': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'sourceSessionId': z.union([z.undefined(), z.string()]).readonly().optional(),
+}))
 let _deepseek_ai_dsh_course_course_abortCourse_parameter_0_strict$schema$value
 const _deepseek_ai_dsh_course_course_abortCourse_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_abortCourse_parameter_0_strict$schema$value ??= z.strictObject({
   'sessionId': z.string().readonly(),
   'reason': z.string().readonly(),
+}))
+let _deepseek_ai_dsh_course_course_exportCourse_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_exportCourse_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_exportCourse_parameter_0_strict$schema$value ??= z.strictObject({
+  'sessionId': z.string().readonly(),
+  'format': z.union([z.literal("markdown"), z.literal("anki_csv"), z.literal("offline_html")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_getCoStudyStatus_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_getCoStudyStatus_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_getCoStudyStatus_parameter_0_strict$schema$value ??= z.strictObject({
+  'sessionId': z.string().readonly(),
 }))
 let _deepseek_ai_dsh_course_course_raiseHand_parameter_0_strict$schema$value
 const _deepseek_ai_dsh_course_course_raiseHand_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_raiseHand_parameter_0_strict$schema$value ??= z.strictObject({
@@ -117,6 +502,8 @@ const _deepseek_ai_dsh_course_course_raiseHand_parameter_0_strict$schema = () =>
   'refId': z.string().readonly().optional(),
   'excerpt': z.string().readonly().optional(),
   'lines': z.array(z.number()).readonly().optional(),
+  'moduleId': z.string().readonly().optional(),
+  'moduleKind': z.union([z.literal("source"), z.literal("canvas"), z.literal("lab"), z.literal("studio"), z.literal("widget")]).readonly().optional(),
 }).readonly(),
   'question': z.string().readonly().optional(),
   'simParamsSnapshot': z.record(z.string(), z.union([z.string(), z.number(), z.literal(false), z.literal(true)])).readonly().readonly().optional(),
@@ -127,6 +514,38 @@ const _deepseek_ai_dsh_course_course_resumeFromQa_parameter_0_strict$schema = ()
   'sessionId': z.string().readonly(),
   'qaSessionId': z.string().readonly(),
   'summaryNote': z.string().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_reviewFlashcard_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_reviewFlashcard_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_reviewFlashcard_parameter_0_strict$schema$value ??= z.strictObject({
+  'cardId': z.string().readonly(),
+  'rating': z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(3)]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_runLabCode_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_runLabCode_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_runLabCode_parameter_0_strict$schema$value ??= z.strictObject({
+  'sessionId': z.string().readonly(),
+  'filePath': z.string().readonly(),
+  'language': z.string().readonly(),
+  'content': z.string().readonly(),
+  'moduleId': z.string().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_scheduleReview_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_scheduleReview_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_scheduleReview_parameter_0_strict$schema$value ??= z.strictObject({
+  'title': z.string().readonly().optional().describe('Optional custom reminder title.'),
+  'scheduledAt': z.string().readonly().optional().describe('Optional explicit RFC 3339 UTC timestamp for a one-shot review; omits to use next due card or +24h.'),
+  'dailyTime': z.string().readonly().optional().describe('Optional daily local time (`HH:mm`, e.g. `"20:00"`) for a recurring daily review habit.'),
+  'timeZone': z.string().readonly().optional().describe('IANA timezone (e.g. `"Asia/Shanghai"` or `"UTC"`) paired with `dailyTime`.'),
+  'sourceSessionId': z.string().readonly().optional().describe('Optional source course SessionId whose context & error notes should be attached.'),
+}))
+let _deepseek_ai_dsh_course_course_setPedagogyMode_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_setPedagogyMode_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_setPedagogyMode_parameter_0_strict$schema$value ??= z.strictObject({
+  'sessionId': z.string().readonly(),
+  'mode': z.union([z.literal("lecture"), z.literal("socratic"), z.literal("workshop"), z.literal("feynman"), z.literal("roleplay"), z.literal("podcast"), z.literal("deep_read"), z.literal("drill")]).readonly(),
+}))
+let _deepseek_ai_dsh_course_course_shareCoStudyClassroom_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_shareCoStudyClassroom_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_shareCoStudyClassroom_parameter_0_strict$schema$value ??= z.strictObject({
+  'sessionId': z.string().readonly(),
+  'title': z.string().readonly().optional(),
+  'ttlMinutes': z.number().readonly().optional(),
 }))
 let _deepseek_ai_dsh_course_course_skipCheckpoint_parameter_0_strict$schema$value
 const _deepseek_ai_dsh_course_course_skipCheckpoint_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_skipCheckpoint_parameter_0_strict$schema$value ??= z.strictObject({
@@ -140,6 +559,14 @@ const _deepseek_ai_dsh_course_course_startCourse_parameter_0_strict$schema = () 
   'topic': z.string().readonly(),
   'outlineGoal': z.string().readonly().optional(),
   'targetLevel': z.string().readonly().optional(),
+  'startMode': z.union([z.literal("planned"), z.literal("instant")]).readonly().optional(),
+  'pedagogyMode': z.union([z.literal("lecture"), z.literal("socratic"), z.literal("workshop"), z.literal("feynman"), z.literal("roleplay"), z.literal("podcast"), z.literal("deep_read"), z.literal("drill")]).readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_steerCourse_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_steerCourse_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_steerCourse_parameter_0_strict$schema$value ??= z.strictObject({
+  'sessionId': z.string().readonly(),
+  'signal': z.union([z.literal("slower"), z.literal("faster"), z.literal("analogy"), z.literal("hands_on")]).readonly(),
+  'note': z.string().readonly().optional(),
 }))
 let _deepseek_ai_dsh_course_course_submitCheckpoint_parameter_0_strict$schema$value
 const _deepseek_ai_dsh_course_course_submitCheckpoint_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_submitCheckpoint_parameter_0_strict$schema$value ??= z.strictObject({
@@ -148,12 +575,87 @@ const _deepseek_ai_dsh_course_course_submitCheckpoint_parameter_0_strict$schema 
   'answer': z.string().readonly(),
   'elapsedMs': z.number().readonly(),
 }))
+let _deepseek_ai_dsh_course_course_submitLabWork_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_submitLabWork_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_submitLabWork_parameter_0_strict$schema$value ??= z.strictObject({
+  'sessionId': z.string().readonly(),
+  'filePath': z.string().readonly(),
+  'language': z.string().readonly(),
+  'content': z.string().readonly(),
+  'moduleId': z.string().readonly().optional(),
+  'runOutput': z.strictObject({
+  'command': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'stdout': z.string().readonly(),
+  'stderr': z.string().readonly(),
+  'exit_code': z.number().readonly(),
+}).readonly().optional(),
+  'note': z.string().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_submitWidgetAction_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_submitWidgetAction_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_submitWidgetAction_parameter_0_strict$schema$value ??= z.strictObject({
+  'sessionId': z.string().readonly(),
+  'moduleId': z.string().readonly(),
+  'widgetType': z.string().readonly(),
+  'actionType': z.union([z.literal("whiteboard_submit_snapshot"), z.literal("mindmap_select_node"), z.literal("mindmap_fill_node"), z.literal("timeline_submit_order"), z.literal("practice_submit_result"), z.literal("roleplay_send_reply"), z.literal("widget_custom_action")]).readonly(),
+  'summary': z.string().readonly(),
+  'payload': z.record(z.string(), z.json()).readonly().readonly().optional(),
+  'snapshotImage': z.strictObject({
+  'mediaType': z.union([z.literal("image/png"), z.literal("image/jpeg"), z.literal("image/webp")]).readonly(),
+  'dataBase64': z.string().readonly(),
+  'name': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'region': z.union([z.undefined(), z.strictObject({
+  'x': z.number().readonly(),
+  'y': z.number().readonly(),
+  'width': z.number().readonly(),
+  'height': z.number().readonly(),
+})]).readonly().optional(),
+}).readonly().optional(),
+}))
 let _deepseek_ai_dsh_course_course_synthesizeBeat_parameter_0_strict$schema$value
 const _deepseek_ai_dsh_course_course_synthesizeBeat_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_synthesizeBeat_parameter_0_strict$schema$value ??= z.strictObject({
   'sessionId': z.string().readonly(),
   'beatId': z.string().readonly(),
   'voice': z.string().readonly().optional(),
   'speechRate': z.number().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_synthesizeSample_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_synthesizeSample_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_synthesizeSample_parameter_0_strict$schema$value ??= z.strictObject({
+  'voice': z.string().readonly(),
+  'text': z.string().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_transcribeVoice_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_transcribeVoice_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_transcribeVoice_parameter_0_strict$schema$value ??= z.strictObject({
+  'audioBase64': z.string().readonly().describe('Base64-encoded 16-bit mono WAV bytes.'),
+  'language': z.string().readonly().optional().describe('Optional language hint (`auto`, `zh`, `en`, `ja`, `ko`, `yue`, etc.).'),
+}))
+let _deepseek_ai_dsh_course_course_updateLearnerProfile_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_updateLearnerProfile_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_updateLearnerProfile_parameter_0_strict$schema$value ??= z.strictObject({
+  'displayName': z.string().readonly().optional(),
+  'background': z.string().readonly().optional(),
+  'preferredLanguage': z.string().readonly().optional(),
+  'defaultPedagogyMode': z.union([z.literal("lecture"), z.literal("socratic"), z.literal("workshop"), z.literal("feynman"), z.literal("roleplay"), z.literal("podcast"), z.literal("deep_read"), z.literal("drill")]).readonly().optional(),
+  'analogies': z.array(z.string()).readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_updateOutlineChapters_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_updateOutlineChapters_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_updateOutlineChapters_parameter_0_strict$schema$value ??= z.strictObject({
+  'sessionId': z.string().readonly(),
+  'chapters': z.array(z.strictObject({
+  'chapterId': z.string().readonly(),
+  'title': z.string().readonly(),
+  'summary': z.union([z.undefined(), z.string()]).readonly().optional(),
+  'estimatedBeats': z.union([z.undefined(), z.number()]).readonly().optional(),
+  'included': z.boolean().readonly(),
+})).readonly(),
+  'confirm': z.boolean().readonly().optional(),
+}))
+let _deepseek_ai_dsh_course_course_upsertMasteryNode_parameter_0_strict$schema$value
+const _deepseek_ai_dsh_course_course_upsertMasteryNode_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_upsertMasteryNode_parameter_0_strict$schema$value ??= z.strictObject({
+  'conceptId': z.string().readonly().optional(),
+  'label': z.string().readonly(),
+  'domain': z.string().readonly().optional(),
+  'score': z.number().readonly(),
+  'notes': z.string().readonly().optional(),
+  'sourceSessionId': z.string().readonly().optional(),
+  'prerequisiteIds': z.array(z.string()).readonly().optional(),
 }))
 
 export const TYPERT_REMOTE = createTypertRemoteInfo({
@@ -187,9 +689,75 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         typeSymbol: '@deepseek-ai/dsh-course/types#CourseRemoteTransitionValue',
         create: _deepseek_ai_dsh_course_course_abortCourse_result$schema,
         description: 'committed transition summary.',
-        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":137,"column":3},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":280,"column":3},
+    },
+    'course/exportCourse': {
+      service: 'courseRemote',
+      description: 'Export the Session\'s projected course content as Markdown notes, Anki CSV, or a self-contained offline HTML pack.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'target Session and export format.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseExportRequest',
+            create: _deepseek_ai_dsh_course_course_exportCourse_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"format":{"type":"string","enum":["markdown","anki_csv","offline_html"]}},"required":["sessionId","format"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseExportRequest',
+            create: _deepseek_ai_dsh_course_course_exportCourse_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"format":{"type":"string","enum":["markdown","anki_csv","offline_html"]}},"required":["sessionId","format"],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseExportValue',
+        create: _deepseek_ai_dsh_course_course_exportCourse_result$schema,
+        description: 'filename, MIME type, and file content.',
+        jsonSchema: {"type":"object","properties":{"filename":{"type":"string"},"mimeType":{"type":"string"},"content":{"type":"string"}},"required":["filename","mimeType","content"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":423,"column":3},
+    },
+    'course/followBrain': {
+      service: 'courseRemote',
+      description: 'Stream live Personal Learning Brain snapshots whenever courses, mastery nodes, profile, or FSRS reviews update so the left-sidebar badge and Learning Hub stay synchronized.',
+      mode: 'stream',
+      invocation: { kind: 'direct' },
+      parameters: [
+      ],
+      cancellation: { parameter: 'signal' },
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseBrainSnapshot',
+        create: _deepseek_ai_dsh_course_course_followBrain_result$schema,
+        description: 'initial snapshot followed by every mutation snapshot.',
+        jsonSchema: {"type":"object","properties":{"profile":{"type":"object","properties":{"displayName":{"type":"string"},"background":{"type":"string"},"preferredLanguage":{"type":"string"},"defaultPedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"analogies":{"type":"array","items":{"type":"string"}},"updatedAt":{"type":"string"}},"required":["displayName","background","preferredLanguage","defaultPedagogyMode","analogies","updatedAt"],"additionalProperties":true},"masteryNodes":{"type":"array","items":{"type":"object","properties":{"conceptId":{"type":"string"},"label":{"type":"string"},"domain":{"type":"string"},"score":{"type":"number","description":"Estimated mastery score in `[0, 1]`."},"attempts":{"type":"number"},"lastReviewedAt":{"type":"string"},"notes":{"type":"string"},"sourceSessionId":{"type":"string"}},"required":["conceptId","label","domain","score","attempts","lastReviewedAt"],"additionalProperties":true}},"masteryEdges":{"type":"array","items":{"type":"object","properties":{"edgeId":{"type":"string"},"fromConceptId":{"type":"string"},"toConceptId":{"type":"string"},"relation":{"type":"string","enum":["prerequisite","related","part_of"]}},"required":["edgeId","fromConceptId","toConceptId","relation"],"additionalProperties":true}},"courses":{"type":"array","items":{"type":"object","properties":{"sessionId":{"type":"string"},"courseId":{"type":"string"},"title":{"type":"string"},"topic":{"type":"string"},"phase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"pedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"beatsCompleted":{"type":"number"},"totalBeats":{"type":"number"},"summary":{"type":"string"},"errorNotes":{"type":"array","items":{"type":"string"}},"updatedAt":{"type":"string"}},"required":["sessionId","courseId","title","topic","phase","beatsCompleted","totalBeats","errorNotes","updatedAt"],"additionalProperties":true}},"cards":{"type":"array","items":{"type":"object","properties":{"cardId":{"type":"string"},"front":{"type":"string"},"back":{"type":"string"},"reading":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},"sourceSessionId":{"type":"string"},"sourceCourseTitle":{"type":"string"},"state":{"type":"string","enum":["new","learning","review","relearning"]},"stability":{"type":"number","description":"Memory stability in days (time for retrievability to decay to 90%)."},"difficulty":{"type":"number","description":"Intrinsic card difficulty in `[1, 10]`."},"reps":{"type":"number"},"lapses":{"type":"number"},"dueAt":{"type":"string","description":"RFC 3339 UTC timestamp when this card is next due for review."},"lastReviewedAt":{"type":"string","description":"RFC 3339 UTC timestamp of the most recent review, if reviewed."}},"required":["cardId","front","back","tags","state","stability","difficulty","reps","lapses","dueAt"],"additionalProperties":true}},"dueCount":{"type":"number"}},"required":["profile","masteryNodes","masteryEdges","courses","cards","dueCount"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":508,"column":10},
+    },
+    'course/followSttStatus': {
+      service: 'courseRemote',
+      description: 'Stream Host speech-to-text availability so the Course Client can enable voice input.',
+      mode: 'stream',
+      invocation: { kind: 'direct' },
+      parameters: [
+      ],
+      cancellation: { parameter: 'signal' },
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseSttStatus',
+        create: _deepseek_ai_dsh_course_course_followSttStatus_result$schema,
+        description: 'current STT availability followed by distinct changes.',
+        jsonSchema: {"type":"object","properties":{"available":{"type":"boolean"},"languages":{"type":"array","items":{"type":"string"}},"providerName":{"type":"string"}},"required":["available","languages"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":440,"column":10},
     },
     'course/followTtsStatus': {
       service: 'courseRemote',
@@ -206,7 +774,54 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'current status followed by each distinct change.',
         jsonSchema: {"type":"object","properties":{"state":{"type":"string","enum":["unavailable","ready","sign-in-required"]},"synthesis":{"type":"object","properties":{"voices":{"type":"array","items":{"type":"string"}},"voice":{"type":"string"},"sampleRate":{"type":"number"}},"required":["voices","voice","sampleRate"],"additionalProperties":true}},"required":["state"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":249,"column":10},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":634,"column":10},
+    },
+    'course/getBrainSnapshot': {
+      service: 'courseRemote',
+      description: 'Read the cross-session Personal Learning Brain snapshot (profile, mastery graph, course library, FSRS cards).',
+      invocation: { kind: 'direct' },
+      parameters: [
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseBrainSnapshot',
+        create: _deepseek_ai_dsh_course_course_getBrainSnapshot_result$schema,
+        description: 'complete {@link CourseBrainSnapshot}.',
+        jsonSchema: {"type":"object","properties":{"profile":{"type":"object","properties":{"displayName":{"type":"string"},"background":{"type":"string"},"preferredLanguage":{"type":"string"},"defaultPedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"analogies":{"type":"array","items":{"type":"string"}},"updatedAt":{"type":"string"}},"required":["displayName","background","preferredLanguage","defaultPedagogyMode","analogies","updatedAt"],"additionalProperties":true},"masteryNodes":{"type":"array","items":{"type":"object","properties":{"conceptId":{"type":"string"},"label":{"type":"string"},"domain":{"type":"string"},"score":{"type":"number","description":"Estimated mastery score in `[0, 1]`."},"attempts":{"type":"number"},"lastReviewedAt":{"type":"string"},"notes":{"type":"string"},"sourceSessionId":{"type":"string"}},"required":["conceptId","label","domain","score","attempts","lastReviewedAt"],"additionalProperties":true}},"masteryEdges":{"type":"array","items":{"type":"object","properties":{"edgeId":{"type":"string"},"fromConceptId":{"type":"string"},"toConceptId":{"type":"string"},"relation":{"type":"string","enum":["prerequisite","related","part_of"]}},"required":["edgeId","fromConceptId","toConceptId","relation"],"additionalProperties":true}},"courses":{"type":"array","items":{"type":"object","properties":{"sessionId":{"type":"string"},"courseId":{"type":"string"},"title":{"type":"string"},"topic":{"type":"string"},"phase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"pedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"beatsCompleted":{"type":"number"},"totalBeats":{"type":"number"},"summary":{"type":"string"},"errorNotes":{"type":"array","items":{"type":"string"}},"updatedAt":{"type":"string"}},"required":["sessionId","courseId","title","topic","phase","beatsCompleted","totalBeats","errorNotes","updatedAt"],"additionalProperties":true}},"cards":{"type":"array","items":{"type":"object","properties":{"cardId":{"type":"string"},"front":{"type":"string"},"back":{"type":"string"},"reading":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},"sourceSessionId":{"type":"string"},"sourceCourseTitle":{"type":"string"},"state":{"type":"string","enum":["new","learning","review","relearning"]},"stability":{"type":"number","description":"Memory stability in days (time for retrievability to decay to 90%)."},"difficulty":{"type":"number","description":"Intrinsic card difficulty in `[1, 10]`."},"reps":{"type":"number"},"lapses":{"type":"number"},"dueAt":{"type":"string","description":"RFC 3339 UTC timestamp when this card is next due for review."},"lastReviewedAt":{"type":"string","description":"RFC 3339 UTC timestamp of the most recent review, if reviewed."}},"required":["cardId","front","back","tags","state","stability","difficulty","reps","lapses","dueAt"],"additionalProperties":true}},"dueCount":{"type":"number"}},"required":["profile","masteryNodes","masteryEdges","courses","cards","dueCount"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":491,"column":3},
+    },
+    'course/getCoStudyStatus': {
+      service: 'courseRemote',
+      description: 'Query optional LiveShare co-study availability and active classroom share links for one Session.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'target course Session id.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseGetCoStudyStatusRequest',
+            create: _deepseek_ai_dsh_course_course_getCoStudyStatus_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"}},"required":["sessionId"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseGetCoStudyStatusRequest',
+            create: _deepseek_ai_dsh_course_course_getCoStudyStatus_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"}},"required":["sessionId"],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseCoStudyStatus',
+        create: _deepseek_ai_dsh_course_course_getCoStudyStatus_result$schema,
+        description: 'co-study availability and active shares.',
+        jsonSchema: {"type":"object","properties":{"available":{"type":"boolean"},"activeShares":{"type":"array","items":{"type":"object","properties":{"shareId":{"type":"string"},"link":{"type":"string"},"sessionId":{"type":"string"},"allowsFork":{"type":"boolean"},"sessionMode":{"type":"string","enum":["write","view"]},"online":{"type":"boolean"}},"required":["shareId","link","sessionId","allowsFork","sessionMode","online"],"additionalProperties":true}}},"required":["available","activeShares"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":600,"column":9},
     },
     'course/raiseHand': {
       service: 'courseRemote',
@@ -237,9 +852,9 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         typeSymbol: '@deepseek-ai/dsh-course/types#CourseRaiseHandValue',
         create: _deepseek_ai_dsh_course_course_raiseHand_result$schema,
         description: 'forked Q&A child Session id, committed phase, and serialized context.',
-        jsonSchema: {"type":"object","properties":{"qaSessionId":{"type":"string"},"phase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"serializedContext":{"type":"string"}},"required":["qaSessionId","phase","serializedContext"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"qaSessionId":{"type":"string"},"phase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"serializedContext":{"type":"string"}},"required":["qaSessionId","phase","serializedContext"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":195,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":338,"column":9},
     },
     'course/resumeFromQa': {
       service: 'courseRemote',
@@ -269,9 +884,171 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         typeSymbol: '@deepseek-ai/dsh-course/types#CourseRemoteTransitionValue',
         create: _deepseek_ai_dsh_course_course_resumeFromQa_result$schema,
         description: 'committed transition summary.',
-        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":229,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":372,"column":9},
+    },
+    'course/reviewFlashcard': {
+      service: 'courseRemote',
+      description: 'Grade one FSRS v4.5 flashcard review (`1=Again..4=Easy`) and persist its next due timestamp.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'flashcard id and self-rating.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseReviewCardRequest',
+            create: _deepseek_ai_dsh_course_course_reviewFlashcard_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"cardId":{"type":"string"},"rating":{"type":"number","enum":[1,2,4,3]}},"required":["cardId","rating"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseReviewCardRequest',
+            create: _deepseek_ai_dsh_course_course_reviewFlashcard_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"cardId":{"type":"string"},"rating":{"type":"number","enum":[1,2,4,3]}},"required":["cardId","rating"],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseReviewCardValue',
+        create: _deepseek_ai_dsh_course_course_reviewFlashcard_result$schema,
+        description: 'updated card, interval, retrievability, and remaining due count.',
+        jsonSchema: {"type":"object","properties":{"card":{"type":"object","properties":{"cardId":{"type":"string"},"front":{"type":"string"},"back":{"type":"string"},"reading":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},"sourceSessionId":{"type":"string"},"sourceCourseTitle":{"type":"string"},"state":{"type":"string","enum":["new","learning","review","relearning"]},"stability":{"type":"number","description":"Memory stability in days (time for retrievability to decay to 90%)."},"difficulty":{"type":"number","description":"Intrinsic card difficulty in `[1, 10]`."},"reps":{"type":"number"},"lapses":{"type":"number"},"dueAt":{"type":"string","description":"RFC 3339 UTC timestamp when this card is next due for review."},"lastReviewedAt":{"type":"string","description":"RFC 3339 UTC timestamp of the most recent review, if reviewed."}},"required":["cardId","front","back","tags","state","stability","difficulty","reps","lapses","dueAt"],"additionalProperties":true},"intervalDays":{"type":"number"},"retrievability":{"type":"number"},"dueCount":{"type":"number"}},"required":["card","intervalDays","retrievability","dueCount"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":567,"column":9},
+    },
+    'course/runLabCode': {
+      service: 'courseRemote',
+      description: 'Execute learner code from an editable Lab module through Host `ctx.shell` sandbox when available.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'target Session, file path, language, and code content.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseRunLabRequest',
+            create: _deepseek_ai_dsh_course_course_runLabCode_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"filePath":{"type":"string"},"language":{"type":"string"},"content":{"type":"string"},"moduleId":{"type":"string"}},"required":["sessionId","filePath","language","content"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseRunLabRequest',
+            create: _deepseek_ai_dsh_course_course_runLabCode_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"filePath":{"type":"string"},"language":{"type":"string"},"content":{"type":"string"},"moduleId":{"type":"string"}},"required":["sessionId","filePath","language","content"],"additionalProperties":false},
+          },
+        },
+      ],
+      cancellation: { parameter: 'signal' },
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseRunLabValue',
+        create: _deepseek_ai_dsh_course_course_runLabCode_result$schema,
+        description: 'captured stdout/stderr/exit code and runner kind.',
+        jsonSchema: {"type":"object","properties":{"runOutput":{"type":"object","properties":{"command":{"type":"string"},"stdout":{"type":"string"},"stderr":{"type":"string"},"exit_code":{"type":"number"}},"required":["stdout","stderr","exit_code"],"additionalProperties":true},"runner":{"type":"string","enum":["unavailable","host-shell"]}},"required":["runOutput","runner"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":210,"column":9},
+    },
+    'course/scheduleReview': {
+      service: 'courseRemote',
+      description: 'Create a spaced-repetition review reminder via optional Host `ctx.schedule`.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'timing (`scheduledAt` or `dailyTime` + `timeZone`) and optional source session.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseScheduleReviewRequest',
+            create: _deepseek_ai_dsh_course_course_scheduleReview_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"title":{"type":"string","description":"Optional custom reminder title."},"scheduledAt":{"type":"string","description":"Optional explicit RFC 3339 UTC timestamp for a one-shot review; omits to use next due card or +24h."},"dailyTime":{"type":"string","description":"Optional daily local time (`HH:mm`, e.g. `\"20:00\"`) for a recurring daily review habit."},"timeZone":{"type":"string","description":"IANA timezone (e.g. `\"Asia/Shanghai\"` or `\"UTC\"`) paired with `dailyTime`."},"sourceSessionId":{"type":"string","description":"Optional source course SessionId whose context & error notes should be attached."}},"required":[],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseScheduleReviewRequest',
+            create: _deepseek_ai_dsh_course_course_scheduleReview_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"title":{"type":"string","description":"Optional custom reminder title."},"scheduledAt":{"type":"string","description":"Optional explicit RFC 3339 UTC timestamp for a one-shot review; omits to use next due card or +24h."},"dailyTime":{"type":"string","description":"Optional daily local time (`HH:mm`, e.g. `\"20:00\"`) for a recurring daily review habit."},"timeZone":{"type":"string","description":"IANA timezone (e.g. `\"Asia/Shanghai\"` or `\"UTC\"`) paired with `dailyTime`."},"sourceSessionId":{"type":"string","description":"Optional source course SessionId whose context & error notes should be attached."}},"required":[],"additionalProperties":false},
+          },
+        },
+      ],
+      cancellation: { parameter: 'signal' },
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseScheduleReviewValue',
+        create: _deepseek_ai_dsh_course_course_scheduleReview_result$schema,
+        description: 'schedule receipt or `schedule-unavailable`.',
+        jsonSchema: {"type":"object","properties":{"scheduled":{"type":"boolean"},"scheduleId":{"type":"string"},"scheduledAt":{"type":"string"},"title":{"type":"string"},"dueCardCount":{"type":"number"},"reason":{"type":"string","const":"schedule-unavailable"}},"required":["scheduled","title","dueCardCount"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":582,"column":9},
+    },
+    'course/setPedagogyMode': {
+      service: 'courseRemote',
+      description: 'Switch the active teaching pedagogy mode (`lecture | socratic | workshop | feynman | roleplay | podcast | deep_read | drill`).',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'target Session and desired pedagogy mode.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseSetPedagogyModeRequest',
+            create: _deepseek_ai_dsh_course_course_setPedagogyMode_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"mode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]}},"required":["sessionId","mode"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseSetPedagogyModeRequest',
+            create: _deepseek_ai_dsh_course_course_setPedagogyMode_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"mode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]}},"required":["sessionId","mode"],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseRemoteTransitionValue',
+        create: _deepseek_ai_dsh_course_course_setPedagogyMode_result$schema,
+        description: 'committed transition summary.',
+        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":391,"column":9},
+    },
+    'course/shareCoStudyClassroom': {
+      service: 'courseRemote',
+      description: 'Publish a LiveShare co-study classroom link (`allowsFork: true`, `sessionMode: \'view\'`).',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'target course Session id and optional title / TTL.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseShareCoStudyRequest',
+            create: _deepseek_ai_dsh_course_course_shareCoStudyClassroom_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"title":{"type":"string"},"ttlMinutes":{"type":"number"}},"required":["sessionId"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseShareCoStudyRequest',
+            create: _deepseek_ai_dsh_course_course_shareCoStudyClassroom_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"title":{"type":"string"},"ttlMinutes":{"type":"number"}},"required":["sessionId"],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseCoStudyShareInfo',
+        create: _deepseek_ai_dsh_course_course_shareCoStudyClassroom_result$schema,
+        description: 'created classroom share link metadata.',
+        jsonSchema: {"type":"object","properties":{"shareId":{"type":"string"},"link":{"type":"string"},"sessionId":{"type":"string"},"allowsFork":{"type":"boolean"},"sessionMode":{"type":"string","enum":["write","view"]},"online":{"type":"boolean"}},"required":["shareId","link","sessionId","allowsFork","sessionMode","online"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":615,"column":9},
     },
     'course/skipCheckpoint': {
       service: 'courseRemote',
@@ -301,13 +1078,13 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         typeSymbol: '@deepseek-ai/dsh-course/types#CourseRemoteTransitionValue',
         create: _deepseek_ai_dsh_course_course_skipCheckpoint_result$schema,
         description: 'committed transition summary.',
-        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":174,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":317,"column":9},
     },
     'course/startCourse': {
       service: 'courseRemote',
-      description: 'Enter `PLANNING` from `IDLE` for a live Session.',
+      description: 'Start a new course from `IDLE` or `COMPLETED` in either `PLANNING` or instant `TEACHING` mode.',
       invocation: { kind: 'direct' },
       parameters: [
         {
@@ -318,13 +1095,13 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
             mode: 'strict',
             typeSymbol: '@deepseek-ai/dsh-course/types#CourseStartRequest',
             create: _deepseek_ai_dsh_course_course_startCourse_parameter_0$schema,
-            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"topic":{"type":"string"},"outlineGoal":{"type":"string"},"targetLevel":{"type":"string"}},"required":["sessionId","topic"],"additionalProperties":true},
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"topic":{"type":"string"},"outlineGoal":{"type":"string"},"targetLevel":{"type":"string"},"startMode":{"type":"string","enum":["planned","instant"]},"pedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]}},"required":["sessionId","topic"],"additionalProperties":true},
           },
           strictCodec: {
             mode: 'strict',
             typeSymbol: '@deepseek-ai/dsh-course/types#CourseStartRequest',
             create: _deepseek_ai_dsh_course_course_startCourse_parameter_0_strict$schema,
-            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"topic":{"type":"string"},"outlineGoal":{"type":"string"},"targetLevel":{"type":"string"}},"required":["sessionId","topic"],"additionalProperties":false},
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"topic":{"type":"string"},"outlineGoal":{"type":"string"},"targetLevel":{"type":"string"},"startMode":{"type":"string","enum":["planned","instant"]},"pedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]}},"required":["sessionId","topic"],"additionalProperties":false},
           },
         },
       ],
@@ -333,9 +1110,41 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         typeSymbol: '@deepseek-ai/dsh-course/types#CourseRemoteTransitionValue',
         create: _deepseek_ai_dsh_course_course_startCourse_result$schema,
         description: 'committed transition summary.',
-        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":105,"column":3},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":137,"column":3},
+    },
+    'course/steerCourse': {
+      service: 'courseRemote',
+      description: 'Send a mid-lesson ambient learner steering cue (`slower | faster | analogy | hands_on`).',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'target Session, steering signal, and optional note.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseSteerRequest',
+            create: _deepseek_ai_dsh_course_course_steerCourse_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"signal":{"type":"string","enum":["slower","faster","analogy","hands_on"]},"note":{"type":"string"}},"required":["sessionId","signal"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseSteerRequest',
+            create: _deepseek_ai_dsh_course_course_steerCourse_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"signal":{"type":"string","enum":["slower","faster","analogy","hands_on"]},"note":{"type":"string"}},"required":["sessionId","signal"],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseRemoteTransitionValue',
+        create: _deepseek_ai_dsh_course_course_steerCourse_result$schema,
+        description: 'committed transition summary.',
+        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":407,"column":9},
     },
     'course/submitCheckpoint': {
       service: 'courseRemote',
@@ -365,9 +1174,73 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         typeSymbol: '@deepseek-ai/dsh-course/types#CourseRemoteTransitionValue',
         create: _deepseek_ai_dsh_course_course_submitCheckpoint_result$schema,
         description: 'committed transition summary.',
-        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT"]},"eventType":{"type":"string","enum":["START_PLANNING","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":154,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":297,"column":9},
+    },
+    'course/submitLabWork': {
+      service: 'courseRemote',
+      description: 'Submit learner lab code and optional run output back to the live Agent tutor for review.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'target Session, edited buffer, language, and optional run output/note.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseSubmitLabRequest',
+            create: _deepseek_ai_dsh_course_course_submitLabWork_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"filePath":{"type":"string"},"language":{"type":"string"},"content":{"type":"string"},"moduleId":{"type":"string"},"runOutput":{"type":"object","properties":{"command":{"type":"string"},"stdout":{"type":"string"},"stderr":{"type":"string"},"exit_code":{"type":"number"}},"required":["stdout","stderr","exit_code"],"additionalProperties":true},"note":{"type":"string"}},"required":["sessionId","filePath","language","content"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseSubmitLabRequest',
+            create: _deepseek_ai_dsh_course_course_submitLabWork_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"filePath":{"type":"string"},"language":{"type":"string"},"content":{"type":"string"},"moduleId":{"type":"string"},"runOutput":{"type":"object","properties":{"command":{"type":"string"},"stdout":{"type":"string"},"stderr":{"type":"string"},"exit_code":{"type":"number"}},"required":["stdout","stderr","exit_code"],"additionalProperties":false},"note":{"type":"string"}},"required":["sessionId","filePath","language","content"],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseRemoteTransitionValue',
+        create: _deepseek_ai_dsh_course_course_submitLabWork_result$schema,
+        description: 'transition summary.',
+        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":232,"column":9},
+    },
+    'course/submitWidgetAction': {
+      service: 'courseRemote',
+      description: 'Submit a learner\'s interactive Micro-Widget action (and optional whiteboard visual snapshot) back to the Host course state machine and live Agent tutor.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'target Session, module id, widget type, action type, summary, payload, and optional snapshot image.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseSubmitWidgetActionRequest',
+            create: _deepseek_ai_dsh_course_course_submitWidgetAction_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"moduleId":{"type":"string"},"widgetType":{"type":"string"},"actionType":{"type":"string","enum":["whiteboard_submit_snapshot","mindmap_select_node","mindmap_fill_node","timeline_submit_order","practice_submit_result","roleplay_send_reply","widget_custom_action"]},"summary":{"type":"string"},"payload":{"type":"object","properties":{},"required":[],"additionalProperties":true},"snapshotImage":{"type":"object","properties":{"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp"]},"dataBase64":{"type":"string"},"name":{"type":"string"},"region":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"width":{"type":"number"},"height":{"type":"number"}},"required":["x","y","width","height"],"additionalProperties":true}},"required":["mediaType","dataBase64"],"additionalProperties":true}},"required":["sessionId","moduleId","widgetType","actionType","summary"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseSubmitWidgetActionRequest',
+            create: _deepseek_ai_dsh_course_course_submitWidgetAction_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"moduleId":{"type":"string"},"widgetType":{"type":"string"},"actionType":{"type":"string","enum":["whiteboard_submit_snapshot","mindmap_select_node","mindmap_fill_node","timeline_submit_order","practice_submit_result","roleplay_send_reply","widget_custom_action"]},"summary":{"type":"string"},"payload":{"type":"object","properties":{},"required":[],"additionalProperties":true},"snapshotImage":{"type":"object","properties":{"mediaType":{"type":"string","enum":["image/png","image/jpeg","image/webp"]},"dataBase64":{"type":"string"},"name":{"type":"string"},"region":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"width":{"type":"number"},"height":{"type":"number"}},"required":["x","y","width","height"],"additionalProperties":false}},"required":["mediaType","dataBase64"],"additionalProperties":false}},"required":["sessionId","moduleId","widgetType","actionType","summary"],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseSubmitWidgetActionValue',
+        create: _deepseek_ai_dsh_course_course_submitWidgetAction_result$schema,
+        description: 'transition summary and whether the snapshot was attached to the tutor vision channel.',
+        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]},"imageAttached":{"type":"boolean"}},"required":["previousPhase","nextPhase","eventType","imageAttached"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":256,"column":9},
     },
     'course/synthesizeBeat': {
       service: 'courseRemote',
@@ -401,7 +1274,170 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'whole-sample PCM frames in playback order.',
         jsonSchema: {"type":"object","properties":{"pcm":{"type":"string","description":"Base64-encoded 16-bit signed little-endian mono PCM samples."},"sampleRate":{"type":"number","description":"Samples per second of the encoded PCM frame."}},"required":["pcm","sampleRate"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":262,"column":10},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":647,"column":10},
+    },
+    'course/synthesizeSample': {
+      service: 'courseRemote',
+      description: 'Stream a short voice sample via Host `ctx.textToSpeech` for plugin settings auditioning.',
+      mode: 'stream',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'requested voice id and optional preview phrase.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseSynthesizeSampleRequest',
+            create: _deepseek_ai_dsh_course_course_synthesizeSample_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"voice":{"type":"string"},"text":{"type":"string"}},"required":["voice"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseSynthesizeSampleRequest',
+            create: _deepseek_ai_dsh_course_course_synthesizeSample_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"voice":{"type":"string"},"text":{"type":"string"}},"required":["voice"],"additionalProperties":false},
+          },
+        },
+      ],
+      cancellation: { parameter: 'signal' },
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseBeatAudioFrame',
+        create: _deepseek_ai_dsh_course_course_synthesizeSample_result$schema,
+        description: 'streamed 16-bit mono PCM audio frames.',
+        jsonSchema: {"type":"object","properties":{"pcm":{"type":"string","description":"Base64-encoded 16-bit signed little-endian mono PCM samples."},"sampleRate":{"type":"number","description":"Samples per second of the encoded PCM frame."}},"required":["pcm","sampleRate"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":470,"column":10},
+    },
+    'course/transcribeVoice': {
+      service: 'courseRemote',
+      description: 'Transcribe learner-recorded WAV audio through Host `ctx.speechToText`.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'base64 WAV audio payload and optional language hint.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseTranscribeVoiceRequest',
+            create: _deepseek_ai_dsh_course_course_transcribeVoice_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"audioBase64":{"type":"string","description":"Base64-encoded 16-bit mono WAV bytes."},"language":{"type":"string","description":"Optional language hint (`auto`, `zh`, `en`, `ja`, `ko`, `yue`, etc.)."}},"required":["audioBase64"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseTranscribeVoiceRequest',
+            create: _deepseek_ai_dsh_course_course_transcribeVoice_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"audioBase64":{"type":"string","description":"Base64-encoded 16-bit mono WAV bytes."},"language":{"type":"string","description":"Optional language hint (`auto`, `zh`, `en`, `ja`, `ko`, `yue`, etc.)."}},"required":["audioBase64"],"additionalProperties":false},
+          },
+        },
+      ],
+      cancellation: { parameter: 'signal' },
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseTranscribeVoiceValue',
+        create: _deepseek_ai_dsh_course_course_transcribeVoice_result$schema,
+        description: 'transcribed text and timing metadata.',
+        jsonSchema: {"type":"object","properties":{"text":{"type":"string"},"audioSeconds":{"type":"number"},"inferenceSeconds":{"type":"number"}},"required":["text","audioSeconds","inferenceSeconds"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":451,"column":9},
+    },
+    'course/updateLearnerProfile': {
+      service: 'courseRemote',
+      description: 'Update persistent learner profile and personal analogy preferences in `course-brain`.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'partial profile fields.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseUpdateProfileRequest',
+            create: _deepseek_ai_dsh_course_course_updateLearnerProfile_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"displayName":{"type":"string"},"background":{"type":"string"},"preferredLanguage":{"type":"string"},"defaultPedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"analogies":{"type":"array","items":{"type":"string"}}},"required":[],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseUpdateProfileRequest',
+            create: _deepseek_ai_dsh_course_course_updateLearnerProfile_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"displayName":{"type":"string"},"background":{"type":"string"},"preferredLanguage":{"type":"string"},"defaultPedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"analogies":{"type":"array","items":{"type":"string"}}},"required":[],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#LearnerProfile',
+        create: _deepseek_ai_dsh_course_course_updateLearnerProfile_result$schema,
+        description: 'saved {@link LearnerProfile}.',
+        jsonSchema: {"type":"object","properties":{"displayName":{"type":"string"},"background":{"type":"string"},"preferredLanguage":{"type":"string"},"defaultPedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"analogies":{"type":"array","items":{"type":"string"}},"updatedAt":{"type":"string"}},"required":["displayName","background","preferredLanguage","defaultPedagogyMode","analogies","updatedAt"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":539,"column":9},
+    },
+    'course/updateOutlineChapters': {
+      service: 'courseRemote',
+      description: 'Update learner-selected syllabus chapters during `PLANNING` and optionally confirm them to start teaching.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'target Session, edited chapters, and optional confirm flag.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseUpdateOutlineChaptersRequest',
+            create: _deepseek_ai_dsh_course_course_updateOutlineChapters_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"chapters":{"type":"array","items":{"type":"object","properties":{"chapterId":{"type":"string"},"title":{"type":"string"},"summary":{"type":"string"},"estimatedBeats":{"type":"number"},"included":{"type":"boolean"}},"required":["chapterId","title","included"],"additionalProperties":true}},"confirm":{"type":"boolean"}},"required":["sessionId","chapters"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseUpdateOutlineChaptersRequest',
+            create: _deepseek_ai_dsh_course_course_updateOutlineChapters_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"chapters":{"type":"array","items":{"type":"object","properties":{"chapterId":{"type":"string"},"title":{"type":"string"},"summary":{"type":"string"},"estimatedBeats":{"type":"number"},"included":{"type":"boolean"}},"required":["chapterId","title","included"],"additionalProperties":false}},"confirm":{"type":"boolean"}},"required":["sessionId","chapters"],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseRemoteTransitionValue',
+        create: _deepseek_ai_dsh_course_course_updateOutlineChapters_result$schema,
+        description: 'committed transition summary.',
+        jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":187,"column":9},
+    },
+    'course/upsertMasteryNode': {
+      service: 'courseRemote',
+      description: 'Upsert a concept node (and optional prerequisite edges) in the cross-session Knowledge Star Map.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'request',
+          description: 'concept details and mastery score.',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseUpsertMasteryRequest',
+            create: _deepseek_ai_dsh_course_course_upsertMasteryNode_parameter_0$schema,
+            jsonSchema: {"type":"object","properties":{"conceptId":{"type":"string"},"label":{"type":"string"},"domain":{"type":"string"},"score":{"type":"number"},"notes":{"type":"string"},"sourceSessionId":{"type":"string"},"prerequisiteIds":{"type":"array","items":{"type":"string"}}},"required":["label","score"],"additionalProperties":true},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@deepseek-ai/dsh-course/types#CourseUpsertMasteryRequest',
+            create: _deepseek_ai_dsh_course_course_upsertMasteryNode_parameter_0_strict$schema,
+            jsonSchema: {"type":"object","properties":{"conceptId":{"type":"string"},"label":{"type":"string"},"domain":{"type":"string"},"score":{"type":"number"},"notes":{"type":"string"},"sourceSessionId":{"type":"string"},"prerequisiteIds":{"type":"array","items":{"type":"string"}}},"required":["label","score"],"additionalProperties":false},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#MasteryNode',
+        create: _deepseek_ai_dsh_course_course_upsertMasteryNode_result$schema,
+        description: 'saved {@link MasteryNode}.',
+        jsonSchema: {"type":"object","properties":{"conceptId":{"type":"string"},"label":{"type":"string"},"domain":{"type":"string"},"score":{"type":"number","description":"Estimated mastery score in `[0, 1]`."},"attempts":{"type":"number"},"lastReviewedAt":{"type":"string"},"notes":{"type":"string"},"sourceSessionId":{"type":"string"}},"required":["conceptId","label","domain","score","attempts","lastReviewedAt"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":553,"column":9},
     },
   },
 }, z)

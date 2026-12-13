@@ -9,23 +9,39 @@
  * @module @deepseek-ai/dsh-course/client/stage/CoursePanels
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ReactNode, SyntheticEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { KeyboardEvent, ReactNode, SyntheticEvent } from 'react'
 import clsx from 'clsx'
 import {
   Button,
+  Checkbox,
   IconChevronDownOutlineRegular,
   IconChevronRightOutlineRegular,
   IconChevronUpOutlineRegular,
+  IconCloseOutlineRegular,
+  IconLightOutlineRegular,
+  IconSearchOutlineRegular,
+  IconSendOutlineRegular,
   IconSparkleMedium,
+  MarkdownText,
+  type MarkdownLabels,
   Pill,
   StateDot,
+  type StateDotState,
   Tag,
   Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { ActiveCheckpoint, CheckpointKind, VerifiedArtifact } from '../../types.ts'
+import type {
+  ActiveCheckpoint,
+  CheckpointKind,
+  CourseOutlineChapter,
+  CourseStartMode,
+  PedagogyMode,
+  VerifiedArtifact,
+} from '../../types.ts'
 import type { CourseLocaleKey, NS } from '../locales.ts'
+import { CourseVoiceButton, type CourseVoiceTranscriber } from './CourseVoiceButton.tsx'
 import css from './CourseStage.module.css'
 
 function checkpointKindLocaleKey(kind: CheckpointKind): CourseLocaleKey {
@@ -41,6 +57,40 @@ const TOPIC_SUGGESTION_KEYS: readonly CourseLocaleKey[] = [
   'stage.topicSuggestion2',
   'stage.topicSuggestion3',
   'stage.topicSuggestion4',
+  'stage.topicSuggestion5',
+  'stage.topicSuggestion6',
+]
+
+/** Optional quick-start preferences selected on the Idle Hero. */
+export interface CourseStartPreferences {
+  readonly targetLevel?: string | undefined
+  readonly outlineGoal?: string | undefined
+  readonly startMode?: CourseStartMode | undefined
+  readonly pedagogyMode?: PedagogyMode | undefined
+}
+
+const LEVEL_OPTIONS: readonly { readonly id: string; readonly labelKey: CourseLocaleKey }[] = [
+  { id: 'beginner', labelKey: 'stage.prefLevelBeginner' },
+  { id: 'intermediate', labelKey: 'stage.prefLevelIntermediate' },
+  { id: 'advanced', labelKey: 'stage.prefLevelAdvanced' },
+]
+
+const STYLE_OPTIONS: readonly {
+  readonly id: string
+  readonly mode: PedagogyMode
+  readonly labelKey: CourseLocaleKey
+}[] = [
+  { id: 'lecture', mode: 'lecture', labelKey: 'stage.prefStyleLecture' },
+  { id: 'socratic', mode: 'socratic', labelKey: 'stage.prefStyleSocratic' },
+  { id: 'handson', mode: 'workshop', labelKey: 'stage.prefStyleHandsOn' },
+  { id: 'feynman', mode: 'feynman', labelKey: 'mode.feynman' },
+  { id: 'roleplay', mode: 'roleplay', labelKey: 'mode.roleplay' },
+  { id: 'podcast', mode: 'podcast', labelKey: 'mode.podcast' },
+]
+
+const PACE_OPTIONS: readonly { readonly id: string; readonly labelKey: CourseLocaleKey }[] = [
+  { id: 'quick', labelKey: 'stage.prefPaceQuick' },
+  { id: 'deep', labelKey: 'stage.prefPaceDeep' },
 ]
 
 function TopicSuggestionPill({
@@ -60,11 +110,43 @@ function TopicSuggestionPill({
   )
 }
 
+function PreferencePill({
+  id,
+  label,
+  active,
+  testId,
+  onToggle,
+}: {
+  readonly id: string
+  readonly label: string
+  readonly active: boolean
+  readonly testId: string
+  readonly onToggle: (id: string) => void
+}): ReactNode {
+  const handleClick = useCallback(() => {
+    onToggle(id)
+  }, [id, onToggle])
+  return (
+    <Pill
+      active={active}
+      className={clsx(css.prefPill, active && css.prefPillActive)}
+      data-testid={testId}
+      onClick={handleClick}
+    >
+      {label}
+    </Pill>
+  )
+}
+
 /** Inputs of {@link CourseIdleHero}. */
 export interface CourseIdleHeroProps extends PropsLocale<typeof NS> {
-  readonly onStartCourse?: ((topic: string) => void | Promise<void>) | undefined
+  readonly onStartCourse?: ((
+    topic: string,
+    preferences?: CourseStartPreferences,
+  ) => void | Promise<void>) | undefined
   readonly onOpenDemo: () => void
   readonly completedSummary?: string | null | undefined
+  readonly prefillTopic?: { readonly topic: string; readonly revision: number } | null | undefined
 }
 
 /**
@@ -77,31 +159,87 @@ export function CourseIdleHero({
   onStartCourse,
   onOpenDemo,
   completedSummary = null,
+  prefillTopic = null,
   t,
 }: CourseIdleHeroProps): ReactNode {
   const [topic, setTopic] = useState('')
+  const [selectedLevel, setSelectedLevel] = useState<string | null>(null)
+  const [selectedStyle, setSelectedStyle] = useState<string | null>(null)
+  const [selectedPace, setSelectedPace] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const inputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    if (prefillTopic === null || prefillTopic.topic.length === 0) return
+    setTopic(prefillTopic.topic)
+    inputRef.current?.focus()
+  }, [prefillTopic])
 
   const handleSubmit = useCallback(
     async (event: SyntheticEvent<HTMLFormElement>) => {
       event.preventDefault()
       const trimmed = topic.trim()
       if (trimmed.length === 0 || submitting || onStartCourse === undefined) return
+      const goalParts: string[] = []
+      const selectedStyleOption = selectedStyle === null
+        ? undefined
+        : STYLE_OPTIONS.find(item => item.id === selectedStyle)
+      if (selectedStyleOption !== undefined) {
+        goalParts.push(t('stage.prefGoalStyle', { value: t(selectedStyleOption.labelKey) }))
+      }
+      if (selectedPace !== null) {
+        const option = PACE_OPTIONS.find(item => item.id === selectedPace)
+        if (option !== undefined) goalParts.push(t('stage.prefGoalPace', { value: t(option.labelKey) }))
+      }
+      const levelOption = selectedLevel === null
+        ? undefined
+        : LEVEL_OPTIONS.find(item => item.id === selectedLevel)
+      const targetLevel = levelOption === undefined ? undefined : t(levelOption.labelKey)
+      const outlineGoal = goalParts.length > 0 ? goalParts.join(' · ') : undefined
+      const pedagogyMode = selectedStyleOption?.mode
+      const startMode: CourseStartMode | undefined = selectedPace === 'quick'
+        ? 'instant'
+        : selectedPace === 'deep'
+          ? 'planned'
+          : undefined
+      const preferences: CourseStartPreferences | undefined =
+        targetLevel !== undefined
+        || outlineGoal !== undefined
+        || startMode !== undefined
+        || pedagogyMode !== undefined
+          ? {
+            ...(targetLevel === undefined ? {} : { targetLevel }),
+            ...(outlineGoal === undefined ? {} : { outlineGoal }),
+            ...(startMode === undefined ? {} : { startMode }),
+            ...(pedagogyMode === undefined ? {} : { pedagogyMode }),
+          }
+          : undefined
       setSubmitting(true)
       try {
-        await onStartCourse(trimmed)
+        await (preferences === undefined ? onStartCourse(trimmed) : onStartCourse(trimmed, preferences))
         setTopic('')
       } finally {
         setSubmitting(false)
       }
     },
-    [topic, submitting, onStartCourse],
+    [topic, selectedLevel, selectedStyle, selectedPace, submitting, onStartCourse, t],
   )
 
   const handleSelectSuggestion = useCallback((suggestion: string) => {
     setTopic(suggestion)
     inputRef.current?.focus()
+  }, [])
+
+  const handleToggleLevel = useCallback((id: string) => {
+    setSelectedLevel(prev => (prev === id ? null : id))
+  }, [])
+
+  const handleToggleStyle = useCallback((id: string) => {
+    setSelectedStyle(prev => (prev === id ? null : id))
+  }, [])
+
+  const handleTogglePace = useCallback((id: string) => {
+    setSelectedPace(prev => (prev === id ? null : id))
   }, [])
 
   return (
@@ -159,6 +297,45 @@ export function CourseIdleHero({
               })}
             </div>
 
+            <div className={css.prefRow} data-testid="course-idle-preferences">
+              <div className={css.prefGroup} role="group" aria-label={t('stage.prefLevelGroup')}>
+                {LEVEL_OPTIONS.map(option => (
+                  <PreferencePill
+                    key={option.id}
+                    id={option.id}
+                    label={t(option.labelKey)}
+                    active={selectedLevel === option.id}
+                    testId={`course-pref-level-${option.id}`}
+                    onToggle={handleToggleLevel}
+                  />
+                ))}
+              </div>
+              <div className={css.prefGroup} role="group" aria-label={t('stage.prefStyleGroup')}>
+                {STYLE_OPTIONS.map(option => (
+                  <PreferencePill
+                    key={option.id}
+                    id={option.id}
+                    label={t(option.labelKey)}
+                    active={selectedStyle === option.id}
+                    testId={`course-pref-style-${option.id}`}
+                    onToggle={handleToggleStyle}
+                  />
+                ))}
+              </div>
+              <div className={css.prefGroup} role="group" aria-label={t('stage.prefPaceGroup')}>
+                {PACE_OPTIONS.map(option => (
+                  <PreferencePill
+                    key={option.id}
+                    id={option.id}
+                    label={t(option.labelKey)}
+                    active={selectedPace === option.id}
+                    testId={`course-pref-pace-${option.id}`}
+                    onToggle={handleTogglePace}
+                  />
+                ))}
+              </div>
+            </div>
+
             <p className={css.idleHint}>{t('stage.quickStartHint')}</p>
           </>
         )}
@@ -182,7 +359,13 @@ export interface CoursePlanningCardProps extends PropsLocale<typeof NS> {
   readonly topic: string
   readonly goal: string | null
   readonly targetLevel: string | null
+  readonly plannedBeatsCount?: number | null | undefined
   readonly verifiedArtifacts: readonly VerifiedArtifact[]
+  readonly chapters?: readonly CourseOutlineChapter[] | undefined
+  readonly onUpdateOutlineChapters?: ((
+    chapters: readonly CourseOutlineChapter[],
+    confirm: boolean,
+  ) => void | Promise<void>) | undefined
   readonly onAbortCourse?: (() => void | Promise<void>) | undefined
 }
 
@@ -195,23 +378,116 @@ const PLANNING_STEPS: readonly {
   { kind: 'sim', labelKey: 'stage.planningStepSim' },
 ]
 
+function OutlineChapterRow({
+  chapter,
+  disabled,
+  onToggle,
+  t,
+}: {
+  readonly chapter: CourseOutlineChapter
+  readonly disabled: boolean
+  readonly onToggle: (chapterId: string, included: boolean) => void
+  readonly t: PropsLocale<typeof NS>['t']
+}): ReactNode {
+  const handleChange = useCallback(
+    (checked: boolean) => {
+      onToggle(chapter.chapterId, checked)
+    },
+    [chapter.chapterId, onToggle],
+  )
+  return (
+    <li
+      className={clsx(css.chapterItem, !chapter.included && css.chapterItemExcluded)}
+      data-chapter-id={chapter.chapterId}
+    >
+      <Checkbox
+        checked={chapter.included}
+        disabled={disabled}
+        onChange={handleChange}
+        label={chapter.title}
+      />
+      <div className={css.chapterBody}>
+        <div className={css.chapterTitleRow}>
+          <span className={css.chapterTitle}>{chapter.title}</span>
+          {chapter.estimatedBeats !== undefined && (
+            <Tag tone="quiet">
+              {t('stage.planningBeatsEstimate', { count: String(chapter.estimatedBeats) })}
+            </Tag>
+          )}
+        </div>
+        {chapter.summary !== undefined && chapter.summary.length > 0 && (
+          <span className={css.chapterSummary}>{chapter.summary}</span>
+        )}
+      </div>
+    </li>
+  )
+}
+
 /**
  * Render the centered lesson-preparation card during `PLANNING`, hiding empty
- * teaching panes until the outline commits.
- * @param props - topic, planning goal, optional target level, verified artifacts, and abort callback.
+ * teaching panes until the outline commits, and supporting collaborative
+ * syllabus chapter review when `chapters` are proposed.
+ * @param props - topic, planning goal, target level, verified artifacts, editable chapters, and callbacks.
  * @returns planning progress card element.
  */
 export function CoursePlanningCard({
   topic,
   goal,
   targetLevel,
+  plannedBeatsCount = null,
   verifiedArtifacts,
+  chapters,
+  onUpdateOutlineChapters,
   onAbortCourse,
   t,
 }: CoursePlanningCardProps): ReactNode {
+  const [chapterEdit, setChapterEdit] = useState<{
+    readonly base: readonly CourseOutlineChapter[] | undefined
+    readonly list: readonly CourseOutlineChapter[]
+  } | null>(null)
+  const [confirmingOutline, setConfirmingOutline] = useState(false)
+
+  const draftChapters = chapterEdit !== null && chapterEdit.base === chapters
+    ? chapterEdit.list
+    : chapters
+
   const handleAbortClick = useCallback(() => {
     void onAbortCourse?.()
   }, [onAbortCourse])
+
+  const handleToggleChapter = useCallback(
+    (chapterId: string, included: boolean) => {
+      if (draftChapters === undefined) return
+      const next = draftChapters.map(ch => (ch.chapterId === chapterId ? { ...ch, included } : ch))
+      setChapterEdit({ base: chapters, list: next })
+      void onUpdateOutlineChapters?.(next, false)
+    },
+    [draftChapters, chapters, onUpdateOutlineChapters],
+  )
+
+  const handleConfirmOutline = useCallback(async () => {
+    if (draftChapters === undefined || onUpdateOutlineChapters === undefined || confirmingOutline) return
+    if (!draftChapters.some(ch => ch.included)) return
+    setConfirmingOutline(true)
+    try {
+      await onUpdateOutlineChapters(draftChapters, true)
+    } finally {
+      setConfirmingOutline(false)
+    }
+  }, [draftChapters, onUpdateOutlineChapters, confirmingOutline])
+
+  const handleConfirmClick = useCallback(() => {
+    void handleConfirmOutline()
+  }, [handleConfirmOutline])
+
+  const firstPendingIndex = PLANNING_STEPS.findIndex(
+    step => !verifiedArtifacts.some(item => item.kind === step.kind),
+  )
+  const extraArtifacts = verifiedArtifacts.filter(
+    item => item.kind !== 'math' && item.kind !== 'code' && item.kind !== 'sim',
+  )
+  const hasChapters = draftChapters !== undefined && draftChapters.length > 0
+  const includedCount = draftChapters?.filter(ch => ch.included).length ?? 0
 
   return (
     <div className={css.planningWrap} role="status" data-testid="course-planning-card">
@@ -221,9 +497,16 @@ export function CoursePlanningCard({
             <StateDot state="ongoing" size={16} />
             <span className={css.planningStatusLabel}>{t('stage.planningTitle')}</span>
           </div>
-          {targetLevel !== null && targetLevel.length > 0 && (
-            <Tag tone="neutral">{targetLevel}</Tag>
-          )}
+          <div className={css.planningMetaTags}>
+            {plannedBeatsCount !== null && plannedBeatsCount > 0 && (
+              <Tag tone="quiet">
+                {t('stage.planningBeatsEstimate', { count: String(plannedBeatsCount) })}
+              </Tag>
+            )}
+            {targetLevel !== null && targetLevel.length > 0 && (
+              <Tag tone="neutral">{targetLevel}</Tag>
+            )}
+          </div>
         </div>
 
         <h3 className={css.planningTopic}>{topic}</h3>
@@ -231,20 +514,57 @@ export function CoursePlanningCard({
           <p className={css.planningGoal}>{goal}</p>
         )}
 
+        {hasChapters && (
+          <div className={css.chaptersBox} data-testid="course-outline-chapters">
+            <div className={css.chaptersHeader}>
+              <span className={css.chaptersTitle}>{t('stage.outlineChaptersTitle')}</span>
+              <span className={css.chaptersHint}>{t('stage.outlineChaptersHint')}</span>
+            </div>
+            <ul className={css.chaptersList}>
+              {draftChapters.map(chapter => (
+                <OutlineChapterRow
+                  key={chapter.chapterId}
+                  chapter={chapter}
+                  disabled={confirmingOutline || onUpdateOutlineChapters === undefined}
+                  onToggle={handleToggleChapter}
+                  t={t}
+                />
+              ))}
+            </ul>
+          </div>
+        )}
+
         <ul className={css.planningChecklist}>
-          {PLANNING_STEPS.map((step) => {
+          {PLANNING_STEPS.map((step, index) => {
             const matches = verifiedArtifacts.filter(item => item.kind === step.kind)
             const done = matches.length > 0
+            let dotState: StateDotState = 'idle'
+            if (done) {
+              dotState = 'done'
+            } else if (index === firstPendingIndex) {
+              dotState = 'ongoing'
+            }
             return (
-              <li key={step.kind} className={css.planningItem}>
+              <li
+                key={step.kind}
+                className={css.planningItem}
+                data-planning-step={step.kind}
+                data-step-state={dotState}
+              >
                 <StateDot
                   appearance="step"
-                  state={done ? 'done' : 'idle'}
+                  state={dotState}
                   size={16}
                   className={css.planningDot}
                 />
                 <div className={css.planningItemBody}>
-                  <span className={clsx(css.planningItemLabel, done && css.planningItemDone)}>
+                  <span
+                    className={clsx(
+                      css.planningItemLabel,
+                      done && css.planningItemDone,
+                      dotState === 'ongoing' && css.planningItemActive,
+                    )}
+                  >
                     {t(step.labelKey)}
                   </span>
                   {matches.map(artifact => (
@@ -256,18 +576,49 @@ export function CoursePlanningCard({
               </li>
             )
           })}
+          {extraArtifacts.map(artifact => (
+            <li
+              key={`${artifact.kind}-${artifact.label}`}
+              className={css.planningItem}
+              data-planning-step={artifact.kind}
+              data-step-state="done"
+            >
+              <StateDot appearance="step" state="done" size={16} className={css.planningDot} />
+              <div className={css.planningItemBody}>
+                <span className={clsx(css.planningItemLabel, css.planningItemDone)}>
+                  {artifact.label}
+                </span>
+                {artifact.summary !== undefined && artifact.summary.length > 0 && (
+                  <span className={css.planningArtifact}>{artifact.summary}</span>
+                )}
+              </div>
+            </li>
+          ))}
         </ul>
 
-        {onAbortCourse !== undefined && (
+        {(onAbortCourse !== undefined || (hasChapters && onUpdateOutlineChapters !== undefined)) && (
           <div className={css.planningFooter}>
-            <Button
-              variant="ghost"
-              size="sm"
-              data-testid="course-abort-button"
-              onClick={handleAbortClick}
-            >
-              {t('stage.planningCancel')}
-            </Button>
+            {onAbortCourse !== undefined && (
+              <Button
+                variant="ghost"
+                size="sm"
+                data-testid="course-abort-button"
+                onClick={handleAbortClick}
+              >
+                {t('stage.planningCancel')}
+              </Button>
+            )}
+            {hasChapters && onUpdateOutlineChapters !== undefined && (
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={confirmingOutline || includedCount === 0}
+                data-testid="course-confirm-outline-button"
+                onClick={handleConfirmClick}
+              >
+                {t('stage.outlineConfirmStart')}
+              </Button>
+            )}
           </div>
         )}
       </section>
@@ -285,6 +636,8 @@ export interface CourseCheckpointCardProps extends PropsLocale<typeof NS> {
     elapsedMs: number,
   ) => void | Promise<void>) | undefined
   readonly onSkipCheckpoint?: ((checkpointId: string) => void | Promise<void>) | undefined
+  readonly onTranscribeVoice?: CourseVoiceTranscriber | undefined
+  readonly hostSttAvailable?: boolean | undefined
 }
 
 /**
@@ -299,12 +652,15 @@ export function CourseCheckpointCard({
   simSnapshotSummary,
   onSubmitCheckpoint,
   onSkipCheckpoint,
+  onTranscribeVoice,
+  hostSttAvailable,
   t,
 }: CourseCheckpointCardProps): ReactNode {
   const [selectedOption, setSelectedOption] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
+  const [revealedHints, setRevealedHints] = useState(0)
   const openedAtRef = useRef<number>(Date.now())
 
   useEffect(() => {
@@ -312,8 +668,18 @@ export function CourseCheckpointCard({
     setDraft('')
     setSubmitting(false)
     setCollapsed(false)
+    setRevealedHints(0)
     openedAtRef.current = Date.now()
   }, [checkpoint.checkpointId])
+
+  const hints = checkpoint.hints ?? []
+  const handleRevealNextHint = useCallback(() => {
+    setRevealedHints(prev => Math.min(hints.length, prev + 1))
+  }, [hints.length])
+
+  const handleVoiceDraft = useCallback((text: string) => {
+    setDraft(prev => (prev.trim().length === 0 ? text : `${prev.trim()} ${text}`))
+  }, [])
 
   const hasAnswer = checkpoint.kind === 'single_choice'
     ? selectedOption !== null
@@ -367,6 +733,13 @@ export function CourseCheckpointCard({
     : t('stage.checkpointShortAnswerPlaceholder')
   const submitLabel = submitting ? t('stage.checkpointSubmitting') : t('stage.checkpointSubmit')
   const collapseLabel = collapsed ? t('stage.checkpointExpand') : t('stage.checkpointCollapse')
+  const markdownLabels = useMemo<MarkdownLabels>(() => ({
+    code: {
+      copyLabel: t('code.copyCode'),
+      copiedLabel: t('math.copied'),
+    },
+    footnotes: t('stage.markdownFootnotes'),
+  }), [t])
 
   return (
     <section
@@ -403,7 +776,43 @@ export function CourseCheckpointCard({
 
       {!collapsed && (
         <>
-          <p className={css.checkpointQuestion}>{checkpoint.question}</p>
+          <div className={css.checkpointQuestion} data-testid="course-checkpoint-question">
+            <MarkdownText text={checkpoint.question} labels={markdownLabels} variant="compact" />
+          </div>
+          {hints.length > 0 && (
+            <div className={css.checkpointHintSection} data-testid="course-checkpoint-hints">
+              {revealedHints > 0 && (
+                <ol className={css.checkpointHintList}>
+                  {hints.slice(0, revealedHints).map((hint, idx) => (
+                    <li
+                      key={idx}
+                      className={css.checkpointHintItem}
+                      data-testid={`course-checkpoint-hint-${idx + 1}`}
+                    >
+                      <Tag tone="info">{t('stage.checkpointHintLevel', { level: String(idx + 1) })}</Tag>
+                      <span className={css.checkpointHintText}>{hint}</span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {revealedHints < hints.length && (
+                <button
+                  type="button"
+                  className={css.checkpointHintBtn}
+                  data-testid="course-checkpoint-reveal-hint"
+                  onClick={handleRevealNextHint}
+                >
+                  <IconLightOutlineRegular size={13} />
+                  <span>
+                    {t('stage.checkpointRevealHint', {
+                      next: String(revealedHints + 1),
+                      total: String(hints.length),
+                    })}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
           <form className={css.checkpointForm} onSubmit={(event) => { void handleSubmit(event) }}>
             {checkpoint.kind === 'single_choice' && checkpoint.options !== undefined && checkpoint.options.length > 0 && (
               <div className={css.checkpointOptions} role="radiogroup" aria-label={t('stage.checkpointAnswerLabel')}>
@@ -421,7 +830,9 @@ export function CourseCheckpointCard({
                     >
                       <span className={clsx(css.radioCircle, selected && css.radioCircleSelected)} aria-hidden="true" />
                       <span className={css.checkpointOptionId}>{option.id}</span>
-                      <span className={css.checkpointOptionLabel}>{option.label}</span>
+                      <span className={css.checkpointOptionLabel}>
+                        <MarkdownText text={option.label} labels={markdownLabels} variant="compact" />
+                      </span>
                     </button>
                   )
                 })}
@@ -445,15 +856,25 @@ export function CourseCheckpointCard({
             )}
 
             {(checkpoint.kind === 'short_answer' || checkpoint.kind === 'predict_sim') && (
-              <textarea
-                className={css.checkpointInput}
-                rows={2}
-                aria-label={t('stage.checkpointAnswerLabel')}
-                placeholder={placeholder}
-                value={draft}
-                disabled={submitting || onSubmitCheckpoint === undefined}
-                onChange={(event) => { setDraft(event.target.value) }}
-              />
+              <div className={css.checkpointInputRow}>
+                <textarea
+                  className={css.checkpointInput}
+                  rows={2}
+                  aria-label={t('stage.checkpointAnswerLabel')}
+                  placeholder={placeholder}
+                  value={draft}
+                  disabled={submitting || onSubmitCheckpoint === undefined}
+                  onChange={(event) => { setDraft(event.target.value) }}
+                />
+                <CourseVoiceButton
+                  onTranscript={handleVoiceDraft}
+                  onTranscribeVoice={onTranscribeVoice}
+                  hostSttAvailable={hostSttAvailable}
+                  disabled={submitting || onSubmitCheckpoint === undefined}
+                  testId="course-checkpoint-voice-btn"
+                  t={t}
+                />
+              </div>
             )}
 
             <div className={css.checkpointActions}>
@@ -486,6 +907,286 @@ export function CourseCheckpointCard({
           </form>
         </>
       )}
+    </section>
+  )
+}
+
+/** One narration entry listed inside {@link CourseTranscriptDrawer}. */
+export interface TranscriptBeatItem {
+  readonly index: number
+  readonly beatId: string
+  readonly spokenScript: string
+}
+
+/** Inputs of {@link CourseTranscriptDrawer}. */
+export interface CourseTranscriptDrawerProps extends PropsLocale<typeof NS> {
+  readonly beats: readonly TranscriptBeatItem[]
+  readonly activeIndex: number
+  readonly onSelectBeat: (index: number) => void
+  readonly onClose: () => void
+}
+
+/**
+ * Searchable docked narration transcript drawer allowing learners to review,
+ * filter, and jump straight to any delivered beat's exact stage snapshot.
+ * @param props - delivered beat list, active beat index, selection handler, close callback, and translator.
+ * @returns transcript drawer section element.
+ */
+export function CourseTranscriptDrawer({
+  beats,
+  activeIndex,
+  onSelectBeat,
+  onClose,
+  t,
+}: CourseTranscriptDrawerProps): ReactNode {
+  const [query, setQuery] = useState('')
+  const listRef = useRef<HTMLDivElement | null>(null)
+
+  const trimmedQuery = query.trim().toLowerCase()
+  const filteredBeats = useMemo(() => {
+    if (trimmedQuery.length === 0) return beats
+    return beats.filter((item) => {
+      const numText = String(item.index + 1)
+      return item.spokenScript.toLowerCase().includes(trimmedQuery) || numText === trimmedQuery
+    })
+  }, [beats, trimmedQuery])
+
+  useEffect(() => {
+    const container = listRef.current
+    if (container === null) return
+    const activeEl = container.querySelector<HTMLButtonElement>('button[data-active="true"]')
+    if (activeEl !== null && typeof activeEl.scrollIntoView === 'function') {
+      activeEl.scrollIntoView({ block: 'nearest' })
+    }
+  }, [activeIndex, trimmedQuery])
+
+  const handleKeyDown = useCallback((event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Escape') {
+      event.stopPropagation()
+      onClose()
+    }
+  }, [onClose])
+
+  return (
+    <section
+      className={css.transcriptDrawer}
+      aria-label={t('stage.transcriptTitle', { count: String(beats.length) })}
+      data-testid="course-transcript-drawer"
+      onKeyDown={handleKeyDown}
+    >
+      <div className={css.transcriptHeader}>
+        <span className={css.transcriptTitle}>
+          {t('stage.transcriptTitle', { count: String(beats.length) })}
+        </span>
+        <div className={css.transcriptSearchBox}>
+          <IconSearchOutlineRegular size={13} className={css.transcriptSearchIcon} />
+          <input
+            type="search"
+            className={css.transcriptSearchInput}
+            aria-label={t('stage.transcriptSearchPlaceholder')}
+            placeholder={t('stage.transcriptSearchPlaceholder')}
+            data-testid="course-transcript-search"
+            value={query}
+            onChange={(event) => { setQuery(event.target.value) }}
+          />
+        </div>
+        <Tooltip label={t('stage.transcriptClose')} side="top" portal>
+          <button
+            type="button"
+            className={css.iconBtn}
+            aria-label={t('stage.transcriptClose')}
+            data-testid="course-transcript-close"
+            onClick={onClose}
+          >
+            <IconCloseOutlineRegular size={14} />
+          </button>
+        </Tooltip>
+      </div>
+
+      <div ref={listRef} className={css.transcriptList} role="list">
+        {filteredBeats.length === 0 ? (
+          <div className={css.transcriptEmpty}>{t('stage.transcriptNoMatch')}</div>
+        ) : (
+          filteredBeats.map((item) => {
+            const isActive = item.index === activeIndex
+            return (
+              <button
+                key={`${item.beatId}-${item.index}`}
+                type="button"
+                role="listitem"
+                className={clsx(css.transcriptItem, isActive && css.transcriptItemActive)}
+                data-beat-index={String(item.index)}
+                data-active={isActive ? 'true' : 'false'}
+                aria-current={isActive ? 'step' : undefined}
+                onClick={() => { onSelectBeat(item.index) }}
+              >
+                <span className={css.transcriptIndex}>{item.index + 1}</span>
+                <span className={css.transcriptText}>{item.spokenScript}</span>
+              </button>
+            )
+          })
+        )}
+      </div>
+    </section>
+  )
+}
+
+/** Quick intent chip definition inside {@link CourseRaiseHandPopover}. */
+const QA_INTENT_CHIPS: readonly {
+  readonly id: 'explain' | 'analogy' | 'counterexample' | 'practice'
+  readonly labelKey: CourseLocaleKey
+  readonly promptKey: CourseLocaleKey
+}[] = [
+  { id: 'explain', labelKey: 'qa.intentExplain', promptKey: 'qa.intentExplainPrompt' },
+  { id: 'analogy', labelKey: 'qa.intentAnalogy', promptKey: 'qa.intentAnalogyPrompt' },
+  { id: 'counterexample', labelKey: 'qa.intentCounterexample', promptKey: 'qa.intentCounterexamplePrompt' },
+  { id: 'practice', labelKey: 'qa.intentPractice', promptKey: 'qa.intentPracticePrompt' },
+]
+
+function QaIntentChipPill({
+  id,
+  label,
+  prompt,
+  onSelect,
+}: {
+  readonly id: string
+  readonly label: string
+  readonly prompt: string
+  readonly onSelect: (question: string) => void
+}): ReactNode {
+  const handleClick = useCallback(() => {
+    onSelect(prompt)
+  }, [prompt, onSelect])
+  return (
+    <Pill
+      className={css.intentChip}
+      data-testid={`course-qa-intent-${id}`}
+      onClick={handleClick}
+    >
+      {label}
+    </Pill>
+  )
+}
+
+/** Inputs of {@link CourseRaiseHandPopover}. */
+export interface CourseRaiseHandPopoverProps extends PropsLocale<typeof NS> {
+  readonly anchorLabel: string
+  readonly onSubmit: (question: string) => void
+  readonly onCancel: () => void
+  readonly onTranscribeVoice?: CourseVoiceTranscriber | undefined
+  readonly hostSttAvailable?: boolean | undefined
+}
+
+/**
+ * Lightweight anchored raise-hand composer shown before forking a Q&A child session:
+ * offers four one-click intent chips plus a free-form input so learners control
+ * what gets asked instead of firing a hardcoded template immediately.
+ * @param props - target anchor label, submit handler, cancel handler, and translator.
+ * @returns floating raise-hand composer sheet.
+ */
+export function CourseRaiseHandPopover({
+  anchorLabel,
+  onSubmit,
+  onCancel,
+  onTranscribeVoice,
+  hostSttAvailable,
+  t,
+}: CourseRaiseHandPopoverProps): ReactNode {
+  const [draft, setDraft] = useState('')
+  const inputRef = useRef<HTMLInputElement | null>(null)
+
+  const handleVoiceQuestion = useCallback((text: string) => {
+    setDraft(prev => (prev.trim().length === 0 ? text : `${prev.trim()} ${text}`))
+  }, [])
+
+  useEffect(() => {
+    inputRef.current?.focus()
+  }, [anchorLabel])
+
+  const handleSubmit = useCallback(
+    (event: SyntheticEvent<HTMLFormElement>) => {
+      event.preventDefault()
+      const trimmed = draft.trim()
+      const question = trimmed.length > 0
+        ? trimmed
+        : t('qa.intentExplainPrompt', { target: anchorLabel })
+      onSubmit(question)
+    },
+    [draft, anchorLabel, onSubmit, t],
+  )
+
+  const handleKeyDown = useCallback((event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Escape') {
+      event.stopPropagation()
+      onCancel()
+    }
+  }, [onCancel])
+
+  return (
+    <section
+      className={css.raiseHandPopover}
+      aria-label={t('qa.popoverTitle')}
+      data-testid="course-raise-hand-popover"
+      onKeyDown={handleKeyDown}
+    >
+      <div className={css.raiseHandHeader}>
+        <div className={css.raiseHandTitleRow}>
+          <span className={css.raiseHandTitle}>{t('qa.popoverTitle')}</span>
+          <span className={css.raiseHandAnchor} title={anchorLabel}>{anchorLabel}</span>
+        </div>
+        <Tooltip label={t('stage.qaDismiss')} side="top" portal>
+          <button
+            type="button"
+            className={css.iconBtn}
+            aria-label={t('stage.qaDismiss')}
+            data-testid="course-raise-hand-cancel"
+            onClick={onCancel}
+          >
+            <IconCloseOutlineRegular size={14} />
+          </button>
+        </Tooltip>
+      </div>
+
+      <div className={css.intentChipRow}>
+        {QA_INTENT_CHIPS.map(chip => (
+          <QaIntentChipPill
+            key={chip.id}
+            id={chip.id}
+            label={t(chip.labelKey)}
+            prompt={t(chip.promptKey, { target: anchorLabel })}
+            onSelect={onSubmit}
+          />
+        ))}
+      </div>
+
+      <form className={css.raiseHandForm} onSubmit={handleSubmit}>
+        <input
+          ref={inputRef}
+          type="text"
+          className={css.raiseHandInput}
+          aria-label={t('qa.questionLabel')}
+          placeholder={t('qa.popoverPlaceholder')}
+          data-testid="course-raise-hand-input"
+          value={draft}
+          onChange={(event) => { setDraft(event.target.value) }}
+        />
+        <CourseVoiceButton
+          onTranscript={handleVoiceQuestion}
+          onTranscribeVoice={onTranscribeVoice}
+          hostSttAvailable={hostSttAvailable}
+          testId="course-raise-hand-voice-btn"
+          t={t}
+        />
+        <Button
+          type="submit"
+          variant="primary"
+          size="sm"
+          icon={<IconSendOutlineRegular size={14} />}
+          data-testid="course-raise-hand-submit"
+        >
+          {t('qa.askSubmit')}
+        </Button>
+      </form>
     </section>
   )
 }

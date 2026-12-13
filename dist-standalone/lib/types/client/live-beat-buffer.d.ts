@@ -9,7 +9,7 @@
  * legacy projections that carry no `beatFrames`.
  * @module @deepseek-ai/dsh-course/client/live-beat-buffer
  */
-import type { CodeFileState, CourseBeatFrame, CourseState, MathStep, SimStageState } from '../types.ts';
+import type { CodeFileState, CourseBeatFrame, CourseState, MathStep, SimStageState, StageModule } from '../types.ts';
 import type { TtsQueue, TtsQueueBeat } from './audio/tts-queue.ts';
 /**
  * Why automatic live beat advancement is currently paused:
@@ -50,11 +50,12 @@ export interface LiveBeatBufferOptions {
      */
     readonly skipHistoricalOnAttach?: boolean | undefined;
 }
-/** Snapshot cache of historical math steps, code-file revisions, and sim mounts observed on the client. */
+/** Snapshot cache of historical math steps, code-file revisions, sim mounts, and stage modules observed on the client. */
 export interface LiveVisualSnapshotCache {
     readonly mathSteps?: ReadonlyMap<string, MathStep> | undefined;
     readonly codeFiles: ReadonlyMap<string, CodeFileState>;
     readonly sims: ReadonlyMap<string, SimStageState>;
+    readonly stageModules?: ReadonlyMap<string, StageModule> | undefined;
 }
 /** Result of reconciling a new Host `CourseState` against {@link LiveBeatBufferState}. */
 export interface ReconcileLiveBeatBufferResult {
@@ -94,6 +95,8 @@ export declare function createLiveBeatBufferState(): LiveBeatBufferState;
 export declare function codeSnapshotKey(filePath: string, revision: number): string;
 /** Build a stable cache key for a mounted simulation revision. */
 export declare function simSnapshotKey(simId: string, mountRevision: number): string;
+/** Build a stable cache key for a dynamic stage module revision. */
+export declare function stageModuleSnapshotKey(moduleId: string, revision: number): string;
 /** Convert ordered {@link CourseBeatFrame} records into {@link TtsQueueBeat} entries. */
 export declare function beatFramesToTtsBeats(frames: readonly CourseBeatFrame[]): readonly TtsQueueBeat[];
 /**
@@ -118,6 +121,19 @@ export declare function resumeLiveBeatBuffer(state: LiveBeatBufferState): LiveBe
 /** Pure transition jumping immediately to the latest committed beat frame. */
 export declare function jumpLiveBeatBufferToLatest(state: LiveBeatBufferState): LiveBeatBufferState;
 /**
+ * Pure transition scrubbing the Live beat buffer to an explicit committed frame index.
+ * When playback is active (or `options.play` is `true`), resumes playback from that beat;
+ * when paused or already settled at tail idle, keeps the stage paused in review mode at
+ * `index` so learners can inspect earlier boards without unexpected audio or auto-snap.
+ * @param state - current immutable buffer state.
+ * @param index - zero-based target frame index (clamped to `[0, frames.length - 1]`).
+ * @param options - optional playback override (`play: true` starts speaking immediately).
+ * @returns updated immutable buffer state.
+ */
+export declare function seekLiveBeatBufferTo(state: LiveBeatBufferState, index: number, options?: {
+    readonly play?: boolean | undefined;
+}): LiveBeatBufferState;
+/**
  * Slice a Host `CourseState` projection back to a buffered {@link CourseBeatFrame}
  * when visual playback is still behind the latest beat (`displayIndex < frames.length - 1`).
  * - When `frame === null` (legacy projection without `beatFrames`) or `isLatest === true`,
@@ -141,6 +157,7 @@ export declare class LiveBeatBufferController {
     private readonly mathCache;
     private readonly codeCache;
     private readonly simCache;
+    private readonly stageModuleCache;
     private readonly listeners;
     private state;
     private rawProjection;
@@ -173,6 +190,19 @@ export declare class LiveBeatBufferController {
     toggleManualPause(): void;
     /** Jump immediately to the latest committed beat frame, skipping intermediate buffered beats. */
     jumpToLatest(): void;
+    /**
+     * Scrub directly to any delivered beat frame (`0 .. frames.length - 1`) for live review.
+     * Ignored while paused for Q&A so the active Q&A anchor stays stable.
+     * @param index - zero-based beat frame index.
+     * @param options - optional `{ play: true }` to start audio from the target beat immediately.
+     */
+    seekToBeat(index: number, options?: {
+        readonly play?: boolean | undefined;
+    }): void;
+    /** Step one beat backward in the delivered live beat history. */
+    stepPrevious(): void;
+    /** Step one beat forward in the delivered live beat history. */
+    stepNext(): void;
     /**
      * Replay the currently displayed beat on explicit user request ("Replay beat"),
      * even when that beat was skipped as historical on attach or already completed.

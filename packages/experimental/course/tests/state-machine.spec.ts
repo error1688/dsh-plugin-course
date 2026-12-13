@@ -42,7 +42,7 @@ function makeTeachingState(): CourseState {
 }
 
 describe('CourseService explicit state machine', () => {
-  it('starts in IDLE and walks the full IDLE -> PLANNING -> TEACHING -> CHECKPOINT -> TEACHING -> IDLE lifecycle', () => {
+  it('starts in IDLE and walks the full IDLE -> PLANNING -> TEACHING -> CHECKPOINT -> TEACHING -> COMPLETED lifecycle', () => {
     const initial = createInitialCourseState()
     expect(initial.phase).toBe('IDLE')
 
@@ -54,7 +54,24 @@ describe('CourseService explicit state machine', () => {
     expect(planning.nextPhase).toBe('PLANNING')
     expect(planning.state.planningTopic).toBe('快速排序')
 
-    const teaching = transitionCourseState(planning.state, {
+    const progress1 = transitionCourseState(planning.state, {
+      type: 'REPORT_PLANNING_PROGRESS',
+      artifact: { kind: 'math', label: '主定理验算', summary: 'T(n) = 2T(n/2) + O(n)' },
+    })
+    expect(progress1.nextPhase).toBe('PLANNING')
+    expect(progress1.state.planningArtifacts).toEqual([
+      { kind: 'math', label: '主定理验算', summary: 'T(n) = 2T(n/2) + O(n)' },
+    ])
+    // Updating an existing (kind, label) artifact replaces instead of duplicating
+    const progress2 = transitionCourseState(progress1.state, {
+      type: 'REPORT_PLANNING_PROGRESS',
+      artifact: { kind: 'math', label: '主定理验算', summary: '已确认平均复杂度' },
+    })
+    expect(progress2.state.planningArtifacts).toEqual([
+      { kind: 'math', label: '主定理验算', summary: '已确认平均复杂度' },
+    ])
+
+    const teaching = transitionCourseState(progress2.state, {
       type: 'COMMIT_OUTLINE',
       courseId: 'course-qsort',
       title: '分治与快速排序',
@@ -63,8 +80,22 @@ describe('CourseService explicit state machine', () => {
     expect(teaching.previousPhase).toBe('PLANNING')
     expect(teaching.nextPhase).toBe('TEACHING')
     expect(teaching.state.outline?.courseId).toBe('course-qsort')
+    expect(teaching.state.outline?.verifiedArtifacts).toEqual([
+      { kind: 'math', label: '主定理验算', summary: '已确认平均复杂度' },
+    ])
 
-    const checkpoint = transitionCourseState(teaching.state, {
+    const withStep = transitionCourseState(teaching.state, {
+      type: 'STAGE_MUTATION',
+      tool: 'math_append_step',
+      payload: { beatId: 'beat-1', stepId: 's1', latex: 'T(n) = 2T(n/2) + O(n)' },
+    }).state
+    const withBeat = transitionCourseState(withStep, {
+      type: 'SPEAK_BEAT',
+      beatId: 'beat-1',
+      spokenScript: '我们先看快速排序的递归划分思路。',
+    }).state
+
+    const checkpoint = transitionCourseState(withBeat, {
       type: 'ENTER_CHECKPOINT',
       checkpointId: 'cp-1',
       beatId: 'beat-2',
@@ -102,8 +133,39 @@ describe('CourseService explicit state machine', () => {
       type: 'COMPLETE_COURSE',
       summary: '已完成快速排序分治核心与复杂度分析。',
     })
-    expect(completed.nextPhase).toBe('IDLE')
+    expect(completed.nextPhase).toBe('COMPLETED')
     expect(completed.state.lastSummary).toBe('已完成快速排序分治核心与复杂度分析。')
+    // Preserves stage content and beats for post-lesson review
+    expect(completed.state.outline?.courseId).toBe('course-qsort')
+    expect(completed.state.math.steps).toHaveLength(1)
+    expect(completed.state.beats).toHaveLength(1)
+    expect(completed.state.settledCheckpoints).toHaveLength(1)
+
+    // Learners can still raise a hand in COMPLETED review mode and return to COMPLETED
+    const qaInCompleted = transitionCourseState(completed.state, {
+      type: 'RAISE_HAND',
+      qaSessionId: qaId,
+      anchor: { pane: 'math', refId: 's1' },
+      audioOffsetMs: 0,
+    })
+    expect(qaInCompleted.nextPhase).toBe('PAUSED_QA')
+    expect(qaInCompleted.state.activeQa?.resumeCursor.returnState).toBe('COMPLETED')
+    const backToCompleted = transitionCourseState(qaInCompleted.state, {
+      type: 'RESUME_FROM_QA',
+      qaSessionId: qaId,
+    })
+    expect(backToCompleted.nextPhase).toBe('COMPLETED')
+    expect(backToCompleted.state.math.steps).toHaveLength(1)
+
+    // Starting a new course from COMPLETED cleanly enters PLANNING and resets prior stage
+    const nextCourse = transitionCourseState(backToCompleted.state, {
+      type: 'START_PLANNING',
+      topic: '归并排序',
+    })
+    expect(nextCourse.previousPhase).toBe('COMPLETED')
+    expect(nextCourse.nextPhase).toBe('PLANNING')
+    expect(nextCourse.state.math.steps).toHaveLength(0)
+    expect(nextCourse.state.lastSummary).toBe('已完成快速排序分治核心与复杂度分析。')
   })
 
   it('captures resumeCursor on RAISE_HAND from TEACHING and restores TEACHING on RESUME_FROM_QA', () => {
@@ -265,6 +327,10 @@ describe('CourseService explicit state machine', () => {
       anchor: { pane: 'math' },
       audioOffsetMs: 0,
     }).state
+    const completed = transitionCourseState(teaching, {
+      type: 'COMPLETE_COURSE',
+      summary: '完成总结',
+    }).state
 
     const stateByPhase: Record<CoursePhase, CourseState> = {
       IDLE: idle,
@@ -272,10 +338,12 @@ describe('CourseService explicit state machine', () => {
       TEACHING: teaching,
       CHECKPOINT: checkpoint,
       PAUSED_QA: paused,
+      COMPLETED: completed,
     }
 
     const sampleEvents: readonly CourseEvent[] = [
       { type: 'START_PLANNING', topic: '新主题' },
+      { type: 'REPORT_PLANNING_PROGRESS', artifact: { kind: 'math', label: '公式核验' } },
       { type: 'COMMIT_OUTLINE', courseId: 'c1', title: '标题', beatsCount: 2 },
       { type: 'STAGE_MUTATION', tool: 'math_append_step', payload: { beatId: 'b1', stepId: 's1', latex: 'x+1' } },
       { type: 'SPEAK_BEAT', beatId: 'b1', spokenScript: '你好同学，我们开始今天的内容。' },

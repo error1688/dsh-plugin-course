@@ -55,6 +55,10 @@ export interface TtsQueueOptions {
     readonly callbacks?: TtsQueueCallbacks | undefined;
     /** Maximum characters enforced by the spoken-script guard (default 600). */
     readonly maxSpokenChars?: number | undefined;
+    /** User playback speed multiplier applied on top of per-beat speechRate (default 1). */
+    readonly playbackRate?: number | undefined;
+    /** Default voice preference passed to TTS backend when a beat does not specify one (e.g. `'dual' | 'stella' | 'tide'`). */
+    readonly defaultVoice?: string | undefined;
 }
 /**
  * Sequential beat audio queue with `N+1` lookahead prefetching:
@@ -76,6 +80,8 @@ export declare class TtsQueue {
     private readonly listeners;
     private status;
     private voiceEnabled;
+    private playbackRate;
+    private defaultVoice;
     private currentIndex;
     private prefetchedIndex;
     private prefetchStatus;
@@ -109,6 +115,10 @@ export declare class TtsQueue {
     syncBeats(beats: readonly TtsQueueBeat[]): void;
     /** Toggle audible voice vs silent word-count timer; drops stale prefetches and immediately mutes active audible playback. */
     setVoiceEnabled(enabled: boolean): void;
+    /** Update user playback speed multiplier (WSOLA pitch-preserved); invalidates pending lookahead prefetches. */
+    setPlaybackRate(rate: number): void;
+    /** Update default voice preference (`dual | stella | tide`); invalidates pending lookahead prefetches. */
+    setDefaultVoice(voice: string | undefined): void;
     /** Start sequential playback from beat `index` (prefetching `index + 1` immediately). */
     playFrom(index: number): void;
     /**

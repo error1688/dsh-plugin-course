@@ -184,7 +184,7 @@ describe('Phase 3 Step 2: Raise-hand -> Session Fork Q&A -> Resume main course',
     expect(mathCtx.promptBlock).toContain('step-2')
     expect(mathCtx.promptBlock).toContain('小角近似')
     expect(mathCtx.promptBlock).toContain('\\ddot{\\theta}+\\frac{g}{L}\\theta=0')
-    expect(mathCtx.promptBlock).toContain('推导来源：step-1')
+    expect(mathCtx.promptBlock).toContain('Derived from: step-1')
 
     // 2. Code Stage anchor
     const codeCtx = serializeQaAnchorContext(stage, { pane: 'code', refId: 'pendulum.py', lines: [3, 4] }, '为什么先更新 om？')

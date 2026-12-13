@@ -239,9 +239,11 @@ describe.skipIf(MODE === 'record')('web e2e: interactive course stage, streamed 
     await expect.poll(() => telemetry.locator('[data-readout-key="ackCount"]').textContent(), { timeout: 10_000 }).toContain('1')
     expect(await simIframe.getAttribute('data-e2e-mount-marker')).toBe('initial-mount')
 
-    // 6. Raise hand on Math Board step -> forked side Q&A session streams real replayed answer.
+    // 6. Raise hand on Math Board step -> intent popover -> forked side Q&A session streams real replayed answer.
     const qaTurnSettled = scaffold.whenTurnSettled(30_000)
     await mathStep.getByRole('button', { name: 'Ask about step', exact: true }).click()
+    await page.getByTestId('course-raise-hand-popover').waitFor({ timeout: 5_000 })
+    await page.getByTestId('course-qa-intent-explain').click()
 
     const qaOverlay = page.getByTestId('course-qa-overlay')
     await qaOverlay.waitFor({ timeout: 15_000 })

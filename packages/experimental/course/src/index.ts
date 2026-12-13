@@ -1,6 +1,6 @@
 /**
  * Interactive course service (`ctx.course`): owns the per-Session explicit
- * teaching state machine (`IDLE | PLANNING | TEACHING | PAUSED_QA | CHECKPOINT`),
+ * teaching state machine (`IDLE | PLANNING | TEACHING | PAUSED_QA | CHECKPOINT | COMPLETED`),
  * durable `plugin:course/state` records, Session projection, and five teaching tools.
  * @module @deepseek-ai/dsh-course
  */
@@ -8,7 +8,12 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-experimental-liveshare'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import type { ImageBlock, TextBlock } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-schedule'
+import type {} from '@deepseek-ai/dsh-storage-domain'
+import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-data'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
@@ -26,33 +31,72 @@ import {
   transitionCourseState,
 } from './state-machine.ts'
 import { CourseError } from './errors.ts'
-import { registerCoursePrompts, registerCourseSkill } from './prompts.ts'
+import { registerCourseCommand } from './command.ts'
+import { executeCourseLabCode } from './lab-runner.ts'
+import { registerCoursePrompts, registerCourseSkills } from './prompts.ts'
 import { forkCourseQaSession, serializeHostQaContext } from './qa-fork.ts'
 import { CourseRemoteController } from './remote.ts'
 import { registerCourseTools } from './tools.ts'
-import { createHostTextToSpeechBackend } from './tts-host.ts'
+import { createHostTextToSpeechBackend, transcribeHostVoice } from './tts-host.ts'
+import { CourseBrainStore } from './brain-store.ts'
+import { buildCourseExportArtifact } from './export.ts'
 import type { TtsBackend, TtsPreparedAudio, TtsSynthesizeRequest } from './tts-types.ts'
+import { persistWidgetSnapshotAttachment } from './widget-vision.ts'
+import type { WidgetActionType, WidgetSnapshotImage } from './widget-protocol.ts'
 import type {
+  BeatSpeaker,
   BeatSyncTarget,
   CheckpointAnchor,
   CheckpointKind,
   CheckpointOption,
   CodeApplyPatchPayload,
+  CodeRunOutput,
+  CourseBrainSnapshot,
   CourseConfig,
+  CourseCoStudyShareInfo,
+  CourseCoStudyStatus,
   CourseEvent,
+  CourseExportFormat,
+  CourseExportValue,
+  CourseOutlineChapter,
+  CourseReviewCardRequest,
+  CourseReviewCardValue,
+  CourseRunLabValue,
+  CourseScheduleReviewRequest,
+  CourseScheduleReviewValue,
+  CourseShareCoStudyRequest,
   CourseState,
+  CourseSteeringSignal,
+  CourseSubmitWidgetActionValue,
+  CourseTranscribeVoiceRequest,
+  CourseTranscribeVoiceValue,
   CourseTransitionResult,
+  CourseUpdateProfileRequest,
+  CourseUpsertMasteryRequest,
+  LearnerProfile,
+  MasteryNode,
   MathAppendStepPayload,
+  PedagogyMode,
   QaAnchor,
   QaAnswerStatus,
   SimParamValue,
+  StageLayoutPayload,
   StageMountSimPayload,
+  StagePatchPayload,
+  StagePresentPayload,
   VerifiedArtifact,
 } from './types.ts'
 
 export type * from './types.ts'
 export { CourseError } from './errors.ts'
 export type { CourseErrorCode } from './errors.ts'
+export {
+  executeCourseLabCode,
+  LAB_RUN_MAX_OUTPUT_BYTES,
+  LAB_RUN_TIMEOUT_MS,
+  resolveLabCommand,
+} from './lab-runner.ts'
+export { COURSE_COMMAND_DEFINITION_ID, registerCourseCommand } from './command.ts'
 export {
   COURSE_TRANSITIONS,
   canTransition,
@@ -68,40 +112,121 @@ export {
 } from './projection.ts'
 export {
   COURSE_LIFECYCLE_TOOL_NAMES,
+  COURSE_MEMORY_TOOL_NAMES,
   COURSE_TEACHING_TOOL_NAMES,
   COURSE_TOOL_NAMES,
   registerCourseTools,
 } from './tools.ts'
 export {
   buildCourseQaTutorPrompt,
+  COURSE_BUNDLED_SKILL_NAMES,
+  COURSE_PEDAGOGY_SKILL_NAMES,
   COURSE_PROMPT_SECTION_NAME,
   COURSE_QA_TUTOR_SECTION_NAME,
   COURSE_SKILL_NAME,
+  loadAllCourseSkills,
   loadCourseSkillMarkdown,
   parseCourseSkillMarkdown,
   registerCoursePrompts,
   registerCourseQaTutorPrompt,
   registerCourseSkill,
+  registerCourseSkills,
   renderCoursePhasePrompt,
   resolveCourseSkillPath,
+  resolveCourseSkillsDir,
 } from './prompts.ts'
-export type { ParsedCourseSkill } from './prompts.ts'
+export type {
+  LoadedCourseSkill,
+  ParsedCourseSkill,
+  RegisterCourseSkillsOptions,
+} from './prompts.ts'
 export {
   SIM_HTML_REQUIRED_KEYWORDS,
   validateSimHtmlBundleProtocol,
 } from './sim-protocol.ts'
 export type { SimHtmlProtocolCheckResult } from './sim-protocol.ts'
 export {
+  COURSE_WAVE1_WIDGET_TYPES,
+  isCourseWave1WidgetType,
+  mergeWidgetSpecPatch,
+  parseMindmapSpec,
+  parsePracticeCardsSpec,
+  parseRoleplaySpec,
+  parseTimelineSpec,
+  parseWhiteboardSpec,
+  summarizeWidgetForQa,
+  WIDGET_SNAPSHOT_MAX_BYTES,
+} from './widget-protocol.ts'
+export type {
+  CategorizePracticeCard,
+  ClozeBlankSpec,
+  ClozeMatrixPracticeCard,
+  CourseWidgetType,
+  DragSortPracticeCard,
+  FlashcardPracticeCard,
+  MatchingPracticeCard,
+  MatrixRowSpec,
+  MindmapEdge,
+  MindmapLayout,
+  MindmapNode,
+  MindmapWidgetSpec,
+  PracticeCard,
+  PracticeCardsWidgetSpec,
+  RoleplayBackdropStyle,
+  RoleplayObjective,
+  RoleplayPhrase,
+  RoleplayRole,
+  RoleplayTurn,
+  RoleplayWidgetSpec,
+  TimelineCausalLink,
+  TimelineEra,
+  TimelineEvent,
+  TimelineTrack,
+  TimelineWidgetSpec,
+  WhiteboardBackground,
+  WhiteboardGridKind,
+  WhiteboardStroke,
+  WhiteboardStrokeKind,
+  WhiteboardWidgetSpec,
+  WidgetActionEvent,
+  WidgetActionType,
+  WidgetSnapshotImage,
+  WidgetSnapshotMediaType,
+  WidgetSnapshotRegion,
+} from './widget-protocol.ts'
+export {
+  applyAndValidateWidgetPatch,
+  mindmapSpecSchema,
+  practiceCardsSpecSchema,
+  roleplaySpecSchema,
+  timelineSpecSchema,
+  validateWidgetSpec,
+  whiteboardSpecSchema,
+  WIDGET_SPEC_ADVISORY_MAX_BYTES,
+} from './widget-schemas.ts'
+export {
+  decodeWidgetSnapshotImage,
+  persistWidgetSnapshotAttachment,
+} from './widget-vision.ts'
+export type { DecodedWidgetSnapshot } from './widget-vision.ts'
+export {
   applyCodeHunks,
   collectConsecutiveVisualAdvisories,
   collectSimBundleAdvisories,
   collectSpokenScriptAdvisories,
   CONSECUTIVE_VISUAL_ADVISORY_THRESHOLD,
+  isValidHexColor,
+  parseXyPadValue,
   requireNonEmptyString,
   SIM_BUNDLE_ADVISORY_MAX_BYTES,
   splitCodeLines,
   SPOKEN_SCRIPT_ADVISORY_MAX_CHARS,
   utf8ByteLength,
+  validateAnnotatedBlocks,
+  validateOutlineChapters,
+  validateReferenceImages,
+  validateSafeMediaUrl,
+  validateSafeSourceUri,
   validateSimControls,
   validateSpokenScript,
 } from './validators.ts'
@@ -136,16 +261,53 @@ export type {
   ForkCourseQaOptions,
   ForkCourseQaResult,
 } from './qa-fork.ts'
+export {
+  buildCourseExportArtifact,
+  buildCourseFlashcardsWidgetSpec,
+  exportCourseAnkiCsv,
+  exportCourseMarkdown,
+  exportCourseOfflineHtml,
+  extractCourseFlashcards,
+  synthesizeCourseMindmapSpec,
+} from './export.ts'
+export type { CourseStudyCard } from './export.ts'
+export {
+  computeFsrsIntervalDays,
+  computeFsrsRetrievability,
+  createFsrsCard,
+  isFsrsCardDue,
+  masteryTierOfScore,
+  scheduleFsrsReview,
+} from './fsrs.ts'
+export type {
+  CreateFsrsCardInput,
+  FsrsCard,
+  FsrsCardState,
+  FsrsRating,
+  FsrsReviewOutcome,
+} from './fsrs.ts'
+export {
+  COURSE_BRAIN_DOMAIN_SPEC,
+  CourseBrainStore,
+  createDefaultLearnerProfile,
+} from './brain-store.ts'
 export { CourseRemoteController, pcmFrames } from './remote.ts'
 export {
   createHostTextToSpeechBackend,
+  followHostSttStatus,
   followHostTtsStatus,
   PCM_FRAME_MS,
   PCM_SAMPLE_BYTES,
   pcmFrameByteLength,
   pcmS16LeDurationMs,
+  resolveVoiceForBeatSpeaker,
+  STT_MAX_WAV_BYTES,
   streamHostBeatPcmFrames,
+  streamHostSamplePcmFrames,
+  sttStatusOfSnapshot,
+  transcribeHostVoice,
   ttsStatusOfSnapshot,
+  VOICE_SAMPLE_DEFAULT_TEXT,
 } from './tts-host.ts'
 export type { StreamHostBeatPcmOptions } from './tts-host.ts'
 
@@ -162,6 +324,19 @@ export interface StartPlanningInput {
   readonly outlineGoal?: string
   readonly targetLevel?: string
   readonly plannedBeatsCount?: number
+  readonly chapters?: readonly CourseOutlineChapter[]
+  readonly pedagogyMode?: PedagogyMode
+}
+
+/** Input for {@link CourseService.startInstantTeaching}. */
+export interface StartInstantTeachingInput {
+  readonly topic: string
+  readonly courseId?: string
+  readonly title?: string
+  readonly outlineGoal?: string
+  readonly targetLevel?: string
+  readonly plannedBeatsCount?: number
+  readonly pedagogyMode?: PedagogyMode
 }
 
 /** Input for {@link CourseService.commitOutline}. */
@@ -170,6 +345,37 @@ export interface CommitOutlineInput {
   readonly title: string
   readonly beatsCount: number
   readonly verifiedArtifacts?: readonly VerifiedArtifact[]
+  readonly chapters?: readonly CourseOutlineChapter[]
+  readonly pedagogyMode?: PedagogyMode
+}
+
+/** Input for {@link CourseService.runLabCode}. */
+export interface RunLabCodeInput {
+  readonly filePath: string
+  readonly language: string
+  readonly content: string
+  readonly moduleId?: string
+  readonly signal?: AbortSignal
+}
+
+/** Input for {@link CourseService.submitLabWork}. */
+export interface SubmitLabWorkInput {
+  readonly filePath: string
+  readonly language: string
+  readonly content: string
+  readonly moduleId?: string
+  readonly runOutput?: CodeRunOutput
+  readonly note?: string
+}
+
+/** Input for {@link CourseService.submitWidgetAction}. */
+export interface SubmitWidgetActionInput {
+  readonly moduleId: string
+  readonly widgetType: string
+  readonly actionType: WidgetActionType
+  readonly summary: string
+  readonly payload?: Readonly<Record<string, JsonValue>>
+  readonly snapshotImage?: WidgetSnapshotImage
 }
 
 /** Input for {@link CourseService.speakBeat}. */
@@ -180,6 +386,7 @@ export interface SpeakBeatInput {
   readonly speechRate?: number
   readonly pauseAfterMs?: number
   readonly prefetchHint?: string
+  readonly speaker?: BeatSpeaker
 }
 
 /** Input for {@link CourseService.enterCheckpoint}. */
@@ -192,6 +399,7 @@ export interface EnterCheckpointInput {
   readonly options?: readonly CheckpointOption[]
   readonly anchor?: CheckpointAnchor
   readonly allowSkip?: boolean
+  readonly hints?: readonly string[]
 }
 
 /** Input for {@link CourseService.submitCheckpoint}. */
@@ -252,6 +460,8 @@ export class CourseService extends Service {
       .description('Maximum UTF-8 byte length of an Interactive Sim HTML bundle.'),
     maxSpokenScriptChars: z.number().step(1).min(32).default(DEFAULT_COURSE_CONFIG.maxSpokenScriptChars)
       .description('Maximum character count of a single spoken beat narration.'),
+    customSkillsDir: z.string()
+      .description('Optional filesystem directory containing user-authored Markdown pedagogy skills.'),
   })
 
   private projectionHandle: ProjectionHandle<CourseState | null> | undefined
@@ -261,6 +471,8 @@ export class CourseService extends Service {
   private readonly config: CourseConfig
   /** Host TTS backend backed by optional `ctx.textToSpeech`. */
   readonly ttsBackend: TtsBackend
+  /** Cross-session Personal Learning Brain store backed by optional `ctx.storageDomain`. */
+  readonly brain: CourseBrainStore
 
   /**
    * @param ctx - owning Cordis context.
@@ -274,19 +486,31 @@ export class CourseService extends Service {
       maxCodeBytes: config.maxCodeBytes ?? DEFAULT_COURSE_CONFIG.maxCodeBytes,
       maxSimBundleBytes: config.maxSimBundleBytes ?? DEFAULT_COURSE_CONFIG.maxSimBundleBytes,
       maxSpokenScriptChars: config.maxSpokenScriptChars ?? DEFAULT_COURSE_CONFIG.maxSpokenScriptChars,
+      ...(config.customSkillsDir === undefined || config.customSkillsDir.trim().length === 0
+        ? {}
+        : { customSkillsDir: config.customSkillsDir.trim() }),
     }
     this.ttsBackend = createHostTextToSpeechBackend(ctx, this.config.maxSpokenScriptChars)
+    this.brain = new CourseBrainStore()
   }
 
   protected async [Service.init](): Promise<void> {
     this.projectionHandle = await this.ctx.sessionProjections.register(createCourseProjection())
     this.ctx.fiber.assertActive()
+    await this.brain.open(this.ownerCtx)
+    this.ctx.fiber.assertActive()
+    this.ctx.effect(() => async () => {
+      await this.brain.close()
+    }, 'course: brain store')
     registerCourseTools(this.ctx, this)
     this.ctx.inject(['systemPrompt'], (scope) => {
       registerCoursePrompts(scope, this)
     })
     this.ctx.inject(['skills'], (scope) => {
-      registerCourseSkill(scope)
+      registerCourseSkills(scope, { customSkillsDir: this.config.customSkillsDir })
+    })
+    this.ctx.inject(['commands'], (scope) => {
+      registerCourseCommand(scope, this)
     })
     new CourseRemoteController(this.ownerCtx)
   }
@@ -318,11 +542,12 @@ export class CourseService extends Service {
       eventType: event.type,
       state: compactCourseStateForRecord(projected, result.state),
     })
+    this.brain.syncCourseState(session.id, result.state, event.type)
     return result
   }
 
   /**
-   * Enter `PLANNING` from `IDLE` for a new course topic.
+   * Enter `PLANNING` from `IDLE` or `COMPLETED` for a new course topic.
    * @param session - target Session.
    * @param input - topic and optional planning goal/target level.
    * @returns committed transition result.
@@ -334,6 +559,92 @@ export class CourseService extends Service {
       ...(input.outlineGoal === undefined ? {} : { outlineGoal: input.outlineGoal }),
       ...(input.targetLevel === undefined ? {} : { targetLevel: input.targetLevel }),
       ...(input.plannedBeatsCount === undefined ? {} : { plannedBeatsCount: input.plannedBeatsCount }),
+      ...(input.chapters === undefined ? {} : { chapters: input.chapters }),
+      ...(input.pedagogyMode === undefined ? {} : { pedagogyMode: input.pedagogyMode }),
+    })
+  }
+
+  /**
+   * Fast-launch directly into `TEACHING` from `IDLE` or `COMPLETED` without blocking on `PLANNING`.
+   * @param session - target Session.
+   * @param input - topic and optional title, goal, target level, or beat estimate.
+   * @returns committed transition result.
+   */
+  startInstantTeaching(session: Session, input: StartInstantTeachingInput): CourseTransitionResult {
+    return this.dispatch(session, {
+      type: 'START_INSTANT_TEACHING',
+      topic: input.topic,
+      ...(input.courseId === undefined ? {} : { courseId: input.courseId }),
+      ...(input.title === undefined ? {} : { title: input.title }),
+      ...(input.outlineGoal === undefined ? {} : { outlineGoal: input.outlineGoal }),
+      ...(input.targetLevel === undefined ? {} : { targetLevel: input.targetLevel }),
+      ...(input.plannedBeatsCount === undefined ? {} : { plannedBeatsCount: input.plannedBeatsCount }),
+      ...(input.pedagogyMode === undefined ? {} : { pedagogyMode: input.pedagogyMode }),
+    })
+  }
+
+  /**
+   * Publish editable syllabus chapters during `PLANNING` for collaborative learner review.
+   * @param session - target Session currently in `PLANNING`.
+   * @param chapters - proposed course chapters.
+   * @returns committed transition result.
+   */
+  proposeOutlineChapters(session: Session, chapters: readonly CourseOutlineChapter[]): CourseTransitionResult {
+    return this.dispatch(session, {
+      type: 'PROPOSE_OUTLINE_CHAPTERS',
+      chapters,
+    })
+  }
+
+  /**
+   * Persist learner-edited outline chapters during `PLANNING` and optionally confirm them to the live Agent.
+   * @param session - target Session currently in `PLANNING`.
+   * @param chapters - updated chapters with learner `included` toggles.
+   * @param confirm - when true, notifies the live Agent with the learner's finalized chapter selection.
+   * @returns committed transition result.
+   */
+  updateOutlineChapters(
+    session: Session,
+    chapters: readonly CourseOutlineChapter[],
+    confirm: boolean = false,
+  ): Promise<CourseTransitionResult> {
+    return this.runSerialized(session, () => {
+      const result = this.dispatch(session, {
+        type: 'UPDATE_OUTLINE_CHAPTERS',
+        chapters,
+      })
+      if (confirm) {
+        const agent = this.ctx.get('agents')?.get(session.id)
+        if (agent !== undefined) {
+          const kept = (result.state.planningChapters ?? []).filter(ch => ch.included)
+          const skipped = (result.state.planningChapters ?? []).filter(ch => !ch.included)
+          const keptSummary = kept.map(ch => `- ${ch.title}`).join('\n')
+          const skippedSummary = skipped.length > 0
+            ? `\nSkipped chapters: ${skipped.map(ch => ch.title).join(', ')}`
+            : ''
+          agent.followup(createUserMessage({
+            content: [{
+              type: 'text',
+              text: `[Course Outline confirmed]\nIncluded chapters:\n${keptSummary}${skippedSummary}\nProceed with course_commit_outline and begin teaching the included chapters.`,
+            }],
+            source: { kind: 'course', reason: 'outline-confirmed' },
+          }))
+        }
+      }
+      return result
+    })
+  }
+
+  /**
+   * Record an incrementally verified artifact during `PLANNING` so the Stage checklist updates live.
+   * @param session - target Session currently in `PLANNING`.
+   * @param artifact - verified artifact metadata (`kind`, `label`, optional `summary`).
+   * @returns committed transition result.
+   */
+  reportPlanningProgress(session: Session, artifact: VerifiedArtifact): CourseTransitionResult {
+    return this.dispatch(session, {
+      type: 'REPORT_PLANNING_PROGRESS',
+      artifact,
     })
   }
 
@@ -350,6 +661,8 @@ export class CourseService extends Service {
       title: input.title,
       beatsCount: input.beatsCount,
       ...(input.verifiedArtifacts === undefined ? {} : { verifiedArtifacts: input.verifiedArtifacts }),
+      ...(input.chapters === undefined ? {} : { chapters: input.chapters }),
+      ...(input.pedagogyMode === undefined ? {} : { pedagogyMode: input.pedagogyMode }),
     })
   }
 
@@ -396,6 +709,212 @@ export class CourseService extends Service {
   }
 
   /**
+   * Present or replace a polymorphic universal stage module (`canvas`, `lab`, `studio`, `source`, or `widget`) during `TEACHING`.
+   * @param session - target Session.
+   * @param payload - module payload and layout intent.
+   * @returns committed transition result.
+   */
+  presentStage(session: Session, payload: StagePresentPayload): CourseTransitionResult {
+    return this.dispatch(session, {
+      type: 'STAGE_MUTATION',
+      tool: 'stage_present',
+      payload,
+    })
+  }
+
+  /**
+   * Apply a surgical incremental update to an already-mounted stage module during `TEACHING`.
+   * @param session - target Session.
+   * @param payload - incremental patch fields matching the target module kind.
+   * @returns committed transition result.
+   */
+  patchStage(session: Session, payload: StagePatchPayload): CourseTransitionResult {
+    return this.dispatch(session, {
+      type: 'STAGE_MUTATION',
+      tool: 'stage_patch',
+      payload,
+    })
+  }
+
+  /**
+   * Arrange active modules across `focus`, `split-horizontal`, `split-vertical`, or `gallery` during `TEACHING`.
+   * @param session - target Session.
+   * @param payload - layout mode and optional ordered visible module ids.
+   * @returns committed transition result.
+   */
+  setStageLayout(session: Session, payload: StageLayoutPayload): CourseTransitionResult {
+    return this.dispatch(session, {
+      type: 'STAGE_MUTATION',
+      tool: 'stage_layout',
+      payload,
+    })
+  }
+
+  /**
+   * Execute a learner's edited hands-on lab buffer through Host `ctx.shell` when available.
+   * @param session - active course Session.
+   * @param input - file path, language, code buffer, optional module id, and abort signal.
+   * @returns captured stdout/stderr/exit code and runner classification.
+   */
+  runLabCode(session: Session, input: RunLabCodeInput): Promise<CourseRunLabValue> {
+    return executeCourseLabCode(this.ownerCtx, {
+      session,
+      language: input.language,
+      content: input.content,
+      maxCodeBytes: this.config.maxCodeBytes,
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+    })
+  }
+
+  /**
+   * Submit a learner's hands-on lab code (and optional execution output) back to the live Agent tutor.
+   * @param session - target Session.
+   * @param input - edited file path, language, buffer text, optional run output, and learner note.
+   * @returns committed transition summary (keeping the current course phase).
+   */
+  submitLabWork(session: Session, input: SubmitLabWorkInput): Promise<CourseTransitionResult> {
+    return this.runSerialized(session, () => {
+      const current = this.getState(session)
+      if (current.phase !== 'TEACHING' && current.phase !== 'CHECKPOINT' && current.phase !== 'COMPLETED') {
+        throw new CourseError(
+          `lab submission is not allowed in phase "${current.phase}"`,
+          'COURSE_INVALID_TRANSITION',
+        )
+      }
+      const agent = this.ctx.get('agents')?.get(session.id)
+      if (agent !== undefined) {
+        const outputSection = input.runOutput === undefined
+          ? ''
+          : `\nRun output (exit=${input.runOutput.exit_code}):\nstdout:\n${input.runOutput.stdout.trim() || '(empty)'}\nstderr:\n${input.runOutput.stderr.trim() || '(empty)'}`
+        const noteSection = input.note !== undefined && input.note.trim().length > 0
+          ? `\nLearner note: ${input.note.trim()}`
+          : ''
+        const modSection = input.moduleId === undefined ? '' : ` (module: ${input.moduleId})`
+        agent.followup(createUserMessage({
+          content: [{
+            type: 'text',
+            text: `[Course Lab Submission] File: ${input.filePath} (${input.language})${modSection}\n\`\`\`${input.language}\n${input.content}\n\`\`\`${outputSection}${noteSection}\nReview the learner's hands-on attempt, point out what works or any bug, and guide the next step.`,
+          }],
+          source: { kind: 'course', reason: 'lab-submission' },
+        }))
+      }
+      return {
+        state: current,
+        previousPhase: current.phase,
+        nextPhase: current.phase,
+        eventType: 'STAGE_MUTATION',
+      }
+    })
+  }
+
+  /**
+   * Handle a learner's interactive micro-widget submission (whiteboard cropped PNG snapshot,
+   * mindmap node fill-in, timeline sort attempt, practice card mastery summary, or roleplay reply).
+   * Persists optional visual snapshots via `ctx.attachments` as real `ImageBlock`s when available,
+   * updates durable widget state for direct learner inputs, and wakes the live Agent tutor.
+   * @param session - target Session.
+   * @param input - widget action metadata, optional JSON payload, and optional encoded snapshot image.
+   * @returns transition summary and whether a raster image was attached to the tutor message.
+   */
+  submitWidgetAction(
+    session: Session,
+    input: SubmitWidgetActionInput,
+  ): Promise<CourseSubmitWidgetActionValue> {
+    return this.runSerialized(session, async () => {
+      const current = this.getState(session)
+      if (!canTransition(current.phase, 'WIDGET_USER_ACTION')) {
+        throw new CourseError(
+          `widget action is not allowed in phase "${current.phase}"`,
+          'COURSE_INVALID_TRANSITION',
+        )
+      }
+
+      const trimmedSummary = input.summary.trim()
+      if (trimmedSummary.length === 0) {
+        throw new CourseError('widget action summary must be a non-empty string', 'COURSE_INVALID_INPUT')
+      }
+
+      let specPatch: Record<string, JsonValue> | undefined
+      if (input.actionType === 'roleplay_send_reply' && input.payload !== undefined) {
+        const replyText = input.payload['text']
+        if (typeof replyText === 'string' && replyText.trim().length > 0) {
+          specPatch = {
+            appendTurns: [{
+              id: `learner-${Date.now()}`,
+              speaker: 'learner',
+              text: replyText.trim(),
+            }],
+          }
+        }
+      } else if (input.actionType === 'mindmap_fill_node' && input.payload !== undefined) {
+        const nodeId = input.payload['nodeId']
+        const label = input.payload['label']
+        if (
+          typeof nodeId === 'string' && nodeId.trim().length > 0
+          && typeof label === 'string' && label.trim().length > 0
+        ) {
+          specPatch = {
+            upsertNodes: [{
+              id: nodeId.trim(),
+              label: label.trim(),
+              missing: false,
+            }],
+          }
+        }
+      }
+
+      let imageAttached = false
+      let imageBlock: ImageBlock | null = null
+      let imageNote = ''
+      if (input.snapshotImage !== undefined) {
+        const persisted = await persistWidgetSnapshotAttachment(this.ownerCtx, input.snapshotImage)
+        const region = input.snapshotImage.region
+        const regionText = region === undefined
+          ? 'full canvas'
+          : `cropped region x=${Math.round(region.x)}, y=${Math.round(region.y)}, w=${Math.round(region.width)}, h=${Math.round(region.height)}`
+        if (persisted.attachment !== null) {
+          imageAttached = true
+          imageBlock = { type: 'image', attachment: persisted.attachment }
+          imageNote = `\nAttached visual snapshot (${persisted.name}, ${persisted.byteLength} bytes, ${regionText}). Inspect spatial positions and strokes carefully before critiquing.`
+        } else {
+          imageNote = `\nVisual snapshot metadata (${persisted.name}, ${persisted.byteLength} bytes, ${regionText}; attachment storage unavailable in this runtime).`
+        }
+      }
+
+      const transition = this.dispatch(session, {
+        type: 'WIDGET_USER_ACTION',
+        moduleId: input.moduleId,
+        actionType: input.actionType,
+        summary: trimmedSummary,
+        ...(specPatch === undefined ? {} : { specPatch }),
+      })
+
+      const agent = this.ctx.get('agents')?.get(session.id)
+      const passiveExploration = input.actionType === 'mindmap_select_node'
+      if (agent !== undefined && !passiveExploration) {
+        const payloadSection = input.payload === undefined || Object.keys(input.payload).length === 0
+          ? ''
+          : `\nPayload: ${JSON.stringify(input.payload)}`
+        const textBlock: TextBlock = {
+          type: 'text',
+          text: `[Course Widget Action · ${input.widgetType} / ${input.actionType}] Module: ${input.moduleId}\nSummary: ${trimmedSummary}${payloadSection}${imageNote}\nRespond concisely to the learner's action and update the widget via stage_patch when appropriate.`,
+        }
+        agent.followup(createUserMessage({
+          content: imageBlock === null ? [textBlock] : [textBlock, imageBlock],
+          source: { kind: 'course', reason: 'widget-action' },
+        }))
+      }
+
+      return {
+        previousPhase: transition.previousPhase,
+        nextPhase: transition.nextPhase,
+        eventType: transition.eventType,
+        imageAttached,
+      }
+    })
+  }
+
+  /**
    * Queue one pure spoken Chinese narration beat during `TEACHING`.
    * @param session - target Session.
    * @param input - beat text, sync target, and pacing fields.
@@ -410,6 +929,7 @@ export class CourseService extends Service {
       ...(input.speechRate === undefined ? {} : { speechRate: input.speechRate }),
       ...(input.pauseAfterMs === undefined ? {} : { pauseAfterMs: input.pauseAfterMs }),
       ...(input.prefetchHint === undefined ? {} : { prefetchHint: input.prefetchHint }),
+      ...(input.speaker === undefined ? {} : { speaker: input.speaker }),
     })
   }
 
@@ -430,6 +950,7 @@ export class CourseService extends Service {
       ...(input.options === undefined ? {} : { options: input.options }),
       ...(input.anchor === undefined ? {} : { anchor: input.anchor }),
       ...(input.allowSkip === undefined ? {} : { allowSkip: input.allowSkip }),
+      ...(input.hints === undefined ? {} : { hints: input.hints }),
     })
   }
 
@@ -626,7 +1147,293 @@ export class CourseService extends Service {
   }
 
   /**
-   * Complete the active course and transition `TEACHING -> IDLE`.
+   * Switch the active teaching pedagogy mode (`lecture | socratic | workshop | feynman | roleplay | podcast | deep_read | drill`)
+   * and notify the live Agent so subsequent beats immediately adapt.
+   * @param session - target Session.
+   * @param mode - desired pedagogy mode.
+   * @returns committed transition result.
+   */
+  setPedagogyMode(session: Session, mode: PedagogyMode): Promise<CourseTransitionResult> {
+    return this.runSerialized(session, () => {
+      const result = this.dispatch(session, {
+        type: 'SET_PEDAGOGY_MODE',
+        mode,
+      })
+      const agent = this.ctx.get('agents')?.get(session.id)
+      if (agent !== undefined && result.nextPhase === 'TEACHING') {
+        const message = createUserMessage({
+          content: [{
+            type: 'text',
+            text: `[Course Pedagogy Mode switched to "${mode}"] Adapt the next teaching beats immediately to "${mode}" style.`,
+          }],
+          source: { kind: 'course', reason: 'pedagogy-mode' },
+        })
+        if (agent.status === 'running') {
+          agent.inject(message)
+        } else {
+          agent.followup(message)
+        }
+      }
+      return result
+    })
+  }
+
+  /**
+   * Apply a lightweight mid-lesson ambient learner steering cue (`slower | faster | analogy | hands_on`)
+   * without interrupting the current beat playback.
+   * @param session - target Session.
+   * @param signal - learner pacing/style steering cue.
+   * @param note - optional learner remark.
+   * @returns committed transition result.
+   */
+  steerCourse(
+    session: Session,
+    signal: CourseSteeringSignal,
+    note?: string,
+  ): Promise<CourseTransitionResult> {
+    return this.runSerialized(session, () => {
+      const result = this.dispatch(session, {
+        type: 'STEER_COURSE',
+        signal,
+        ...(note === undefined ? {} : { note }),
+      })
+      const agent = this.ctx.get('agents')?.get(session.id)
+      if (agent !== undefined && result.nextPhase === 'TEACHING') {
+        const suffix = note !== undefined && note.trim().length > 0 ? ` Note: ${note.trim()}` : ''
+        const message = createUserMessage({
+          content: [{
+            type: 'text',
+            text: `[Course Ambient Steering: ${signal}]${suffix} Adjust the next explanation and interaction accordingly.`,
+          }],
+          source: { kind: 'course', reason: 'steering' },
+        })
+        if (agent.status === 'running') {
+          agent.inject(message)
+        } else {
+          agent.followup(message)
+        }
+      }
+      return result
+    })
+  }
+
+  /**
+   * Generate a take-away export artifact (`markdown`, `anki_csv`, or `offline_html`) from the Session's course state.
+   * @param session - target Session.
+   * @param format - desired export format.
+   * @returns downloadable filename, MIME type, and file content.
+   */
+  exportCourse(session: Session, format: CourseExportFormat): CourseExportValue {
+    const state = this.getState(session)
+    return buildCourseExportArtifact(state, format)
+  }
+
+  /**
+   * Transcribe recorded learner speech via Host `ctx.speechToText`.
+   * @param request - base64-encoded WAV audio and optional language hint.
+   * @param signal - cancellation signal.
+   * @returns transcribed text and timing metadata.
+   */
+  transcribeVoice(
+    request: CourseTranscribeVoiceRequest,
+    signal: AbortSignal,
+  ): Promise<CourseTranscribeVoiceValue> {
+    return transcribeHostVoice(this.ownerCtx, request, signal)
+  }
+
+  /**
+   * Read the current cross-session Personal Learning Brain snapshot (profile, mastery graph,
+   * course library, and FSRS review cards).
+   * @returns JSON-safe {@link CourseBrainSnapshot}.
+   */
+  getBrainSnapshot(): CourseBrainSnapshot {
+    return this.brain.getSnapshot()
+  }
+
+  /**
+   * Update persistent learner profile and personal analogy preferences in `course-brain`.
+   * @param request - partial learner profile updates.
+   * @returns updated {@link LearnerProfile}.
+   */
+  updateLearnerProfile(request: CourseUpdateProfileRequest): Promise<LearnerProfile> {
+    return this.brain.updateProfile(request)
+  }
+
+  /**
+   * Upsert a concept node (and optional prerequisite edges) in the cross-session Knowledge Star Map.
+   * @param request - concept label, score, domain, and optional prerequisite ids.
+   * @returns committed {@link MasteryNode}.
+   */
+  upsertMasteryNode(request: CourseUpsertMasteryRequest): Promise<MasteryNode> {
+    return this.brain.upsertMasteryNode(request)
+  }
+
+  /**
+   * Record one FSRS v4.5 spaced-repetition review rating (`1=Again..4=Easy`) for a flashcard.
+   * @param request - card id and learner rating.
+   * @returns updated card, interval, retrievability, and remaining due count.
+   */
+  async reviewFlashcard(request: CourseReviewCardRequest): Promise<CourseReviewCardValue> {
+    try {
+      const outcome = await this.brain.reviewCard(request.cardId, request.rating)
+      return {
+        card: outcome.card,
+        intervalDays: outcome.intervalDays,
+        retrievability: outcome.retrievability,
+        dueCount: this.brain.getDueCards().length,
+      }
+    } catch (error) {
+      throw new CourseError(
+        error instanceof Error ? error.message : String(error),
+        'COURSE_INVALID_INPUT',
+      )
+    }
+  }
+
+  /**
+   * Schedule a spaced-repetition micro-review reminder via Host `ctx.schedule`, embedding
+   * top due FSRS cards and prior misconception notes from `course-brain` so the fired
+   * reminder launches a focused 3-minute review session with original context.
+   * @param request - schedule timing (explicit `scheduledAt`, `dailyTime`+`timeZone`, or next due card).
+   * @param signal - optional cancellation signal.
+   * @returns schedule receipt or graceful `schedule-unavailable` status when `ctx.schedule` is unmounted.
+   */
+  async scheduleReview(
+    request: CourseScheduleReviewRequest,
+    signal?: AbortSignal,
+  ): Promise<CourseScheduleReviewValue> {
+    const dueCards = this.brain.getDueCards()
+    const errorNotes = this.brain.getErrorNotes(request.sourceSessionId)
+    const title = request.title?.trim() || 'Course Spaced-Repetition Review'
+    const schedule = this.ownerCtx.get('schedule')
+    if (schedule === undefined) {
+      return {
+        scheduled: false,
+        title,
+        dueCardCount: dueCards.length,
+        reason: 'schedule-unavailable',
+      }
+    }
+
+    const cardPreview = dueCards
+      .slice(0, 5)
+      .map((card, i) => `${i + 1}. ${card.front} -> ${card.back}`)
+      .join('\n')
+    const errorPreview = errorNotes.length > 0
+      ? `\nPrior stuck points to revisit:\n${errorNotes.map(n => `- ${n}`).join('\n')}`
+      : ''
+    const prompt = [
+      `[Course Micro-Review · FSRS Spaced Repetition] Run a focused 3-minute interactive review (${dueCards.length} cards due).`,
+      'Start immediately in drill or socratic mode with practice_cards and progressive hints.',
+      ...(cardPreview.length > 0 ? ['', 'Due review cards:', cardPreview] : []),
+      ...(errorPreview.length > 0 ? [errorPreview] : []),
+    ].join('\n')
+
+    const rawDaily = request.dailyTime?.trim() ?? ''
+    const normalizedDaily = /^\d{2}:\d{2}$/.test(rawDaily) ? `${rawDaily}:00` : rawDaily
+    const timing = normalizedDaily.length > 0
+      ? {
+        kind: 'daily' as const,
+        daily: {
+          time: normalizedDaily,
+          time_zone: request.timeZone?.trim() || 'UTC',
+        },
+      }
+      : {
+        kind: 'at' as const,
+        at: request.scheduledAt?.trim()
+          || new Date(Math.max(Date.now() + 60_000, Date.parse(dueCards[0]?.dueAt ?? '') || (Date.now() + 86_400_000))).toISOString(),
+      }
+
+    const created = await schedule.create(
+      {
+        title,
+        prompt,
+        timing,
+        ...(request.sourceSessionId === undefined
+          ? {}
+          : { target: { kind: 'session', sessionId: request.sourceSessionId } }),
+      },
+      request.sourceSessionId,
+      signal,
+    )
+    return {
+      scheduled: true,
+      scheduleId: created.id,
+      scheduledAt: created.scheduledAt,
+      title: created.title,
+      dueCardCount: dueCards.length,
+    }
+  }
+
+  /**
+   * Query optional Host `ctx.liveshareShares` availability and active co-study classroom links
+   * for one course Session. Returns `{ available: false, activeShares: [] }` when LiveShare is unmounted.
+   * @param session - active course Session.
+   * @returns co-study share status.
+   */
+  async getCoStudyStatus(session: Session): Promise<CourseCoStudyStatus> {
+    const shares = this.ownerCtx.get('liveshareShares')
+    if (shares === undefined) {
+      return { available: false, activeShares: [] }
+    }
+    const list = await shares.list()
+    const matching: CourseCoStudyShareInfo[] = list.shares
+      .filter(share => share.sessionIds.includes(session.id) || share.sessionId === session.id)
+      .map(share => ({
+        shareId: share.shareId,
+        link: share.link,
+        sessionId: share.sessionId,
+        allowsFork: share.allowsFork,
+        sessionMode: share.sessionMode,
+        online: share.online,
+      }))
+    return {
+      available: true,
+      activeShares: matching,
+    }
+  }
+
+  /**
+   * Publish a live Co-Study classroom link via optional `ctx.liveshareShares` with
+   * `sessionMode: 'view'` and `allowsFork: true` so co-learners follow the teacher's live
+   * stage in sync while every participant's Raise-Hand Q&A fork stays strictly isolated.
+   * @param session - active course Session.
+   * @param request - optional display title and TTL minutes.
+   * @returns created share link metadata.
+   */
+  async shareCoStudyClassroom(
+    session: Session,
+    request: Omit<CourseShareCoStudyRequest, 'sessionId'> = {},
+  ): Promise<CourseCoStudyShareInfo> {
+    const shares = this.ownerCtx.get('liveshareShares')
+    if (shares === undefined) {
+      throw new CourseError('LiveShare service is not mounted on this Host', 'COURSE_INVALID_INPUT')
+    }
+    const state = this.getState(session)
+    const sessionTitle = request.title?.trim()
+      || state.outline?.title
+      || state.planningTopic
+      || 'Interactive Course Classroom'
+    const created = await shares.create({
+      sessionId: session.id,
+      sessionTitle,
+      allowsFork: true,
+      sessionMode: 'view',
+      ...(request.ttlMinutes === undefined ? {} : { ttlMinutes: request.ttlMinutes }),
+    })
+    return {
+      shareId: created.shareId,
+      link: created.link,
+      sessionId: created.sessionId,
+      allowsFork: true,
+      sessionMode: created.sessionMode,
+      online: true,
+    }
+  }
+
+  /**
+   * Complete the active course and transition `TEACHING -> COMPLETED`, preserving the full stage for review.
    * @param session - target Session.
    * @param summary - optional final course summary.
    * @returns committed transition result.

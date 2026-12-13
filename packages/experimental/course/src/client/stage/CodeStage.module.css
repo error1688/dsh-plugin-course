@@ -153,6 +153,53 @@
   color: var(--dsw-alias-state-success-primary);
 }
 
+.iconBtnActive {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.labBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+  padding: 6px 10px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-base);
+}
+
+.labBarMeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.localPathText {
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.labBarActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.diffWrap {
+  flex: 1 1 auto;
+  min-height: 150px;
+  overflow: auto;
+  padding: 10px 12px;
+  background: var(--dsw-alias-bg-base);
+}
+
 .editorWrap {
   display: flex;
   flex: 1 1 auto;

@@ -14,10 +14,13 @@ import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { CourseLocaleKey } from './locales.ts'
 import { mountCourse } from './mount.ts'
 export {
+  COURSE_OPEN_STAGE_SHORTCUT_ID,
   inject,
   isCourseAutoOpenPhase,
   mountCourse,
   observeCourseAutoOpen,
+  observeCourseBrain,
+  observeCourseSttStatus,
   observeCourseTtsStatus,
 } from './mount.ts'
 export {
@@ -42,6 +45,7 @@ export {
   COURSE_STAGE_KIND,
   courseStageTabDefinition,
 } from './course-tab-definition.ts'
+export type { CourseStageTabParams } from './course-tab-definition.ts'
 export { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 export type { CourseLocaleKey } from './locales.ts'
 export {
@@ -102,8 +106,10 @@ export {
   pauseLiveBeatBuffer,
   reconcileLiveBeatBuffer,
   resumeLiveBeatBuffer,
+  seekLiveBeatBufferTo,
   simSnapshotKey,
   sliceProjectionToBeatFrame,
+  stageModuleSnapshotKey,
 } from './live-beat-buffer.ts'
 export type {
   LiveBeatBufferOptions,
@@ -162,6 +168,38 @@ export {
   PCM_LEAD_SECONDS,
   resetSharedCourseAudioOutput,
 } from './audio/pcm-stream-player.ts'
+export {
+  COURSE_PLAYBACK_RATES,
+  isCoursePlaybackRate,
+  StreamingWsolaTimeScaler,
+  timeScalePcmWsola,
+} from './audio/wsola.ts'
+export type { CoursePlaybackRate } from './audio/wsola.ts'
+export {
+  CourseAudioPreferencesStore,
+  DEFAULT_COURSE_AUDIO_PREFERENCES,
+  getSharedCourseAudioPreferences,
+  resetSharedCourseAudioPreferences,
+} from './audio/audio-preferences.ts'
+export type {
+  CourseAudioPreferences,
+  CourseVoiceMode,
+} from './audio/audio-preferences.ts'
+export {
+  bytesToBase64,
+  downsampleFloat32,
+  encodeWavPcm16,
+  isBrowserSpeechRecognitionSupported,
+  isMicRecordingSupported,
+  startBrowserSpeechRecognition,
+  startMicWavRecording,
+  VOICE_RECORDING_SAMPLE_RATE,
+} from './audio/voice-recorder.ts'
+export type {
+  BrowserSpeechRecognitionLike,
+  RecordedWavAudio,
+  VoiceRecordingHandle,
+} from './audio/voice-recorder.ts'
 export type {
   AudioBufferLike,
   AudioBufferSourceNodeLike,
@@ -196,6 +234,19 @@ export type {
 } from './audio/tts-queue.ts'
 export { MathBoard } from './stage/MathBoard.tsx'
 export type { MathBoardProps } from './stage/MathBoard.tsx'
+export { AnnotatedCanvas } from './stage/AnnotatedCanvas.tsx'
+export type { AnnotatedCanvasProps } from './stage/AnnotatedCanvas.tsx'
+export { SourceStage } from './stage/SourceStage.tsx'
+export type { SourceStageProps } from './stage/SourceStage.tsx'
+export { DynamicStageSurface } from './stage/DynamicStageSurface.tsx'
+export type { DynamicStageSurfaceProps } from './stage/DynamicStageSurface.tsx'
+export { WidgetRegistry } from './widgets/WidgetRegistry.tsx'
+export type { CourseWidgetComponentProps } from './widgets/WidgetRegistry.tsx'
+export {
+  canRunInBrowserWorker,
+  runJavaScriptInWorker,
+  WORKER_RUN_TIMEOUT_MS,
+} from './stage/lab-worker-runner.ts'
 export { CodeStage } from './stage/CodeStage.tsx'
 export type { CodeStageProps } from './stage/CodeStage.tsx'
 export { SimStage } from './stage/SimStage.tsx'
@@ -204,6 +255,67 @@ export { QaOverlay } from './stage/QaOverlay.tsx'
 export type { QaOverlayProps } from './stage/QaOverlay.tsx'
 export { CourseStageTab, CourseStageView, resolveDisplayedTtsBackend } from './stage/CourseStage.tsx'
 export type { CourseStageTabProps, CourseStageViewProps } from './stage/CourseStage.tsx'
+export { CourseMultiView } from './stage/CourseMultiView.tsx'
+export type { CourseMultiViewProps } from './stage/CourseMultiView.tsx'
+export { CourseVoiceButton } from './stage/CourseVoiceButton.tsx'
+export type { CourseVoiceButtonProps, CourseVoiceTranscriber } from './stage/CourseVoiceButton.tsx'
+export {
+  CourseBundleSettings,
+} from './stage/CourseBundleSettings.tsx'
+export type {
+  CourseBundleSettingsInjected,
+  CourseBundleSettingsProps,
+  CourseSampleSynthesizer,
+} from './stage/CourseBundleSettings.tsx'
+export {
+  LEARNING_HUB_PANEL_ID,
+  LearningHubDueBadge,
+  LearningHubIcon,
+  LearningHubPage,
+} from './hub/LearningHub.tsx'
+export type {
+  LearningHubBadgeInjected,
+  LearningHubDueBadgeProps,
+  LearningHubPageInjected,
+  LearningHubPageProps,
+  LearningHubTab,
+} from './hub/LearningHub.tsx'
+export {
+  computeFsrsIntervalDays,
+  computeFsrsRetrievability,
+  createFsrsCard,
+  isFsrsCardDue,
+  masteryTierOfScore,
+  scheduleFsrsReview,
+} from '../fsrs.ts'
+export type {
+  CreateFsrsCardInput,
+  FsrsCard,
+  FsrsCardState,
+  FsrsRating,
+  FsrsReviewOutcome,
+} from '../fsrs.ts'
+export { CourseRaiseHandPopover, CourseTranscriptDrawer } from './stage/CoursePanels.tsx'
+export type {
+  CourseRaiseHandPopoverProps,
+  CourseStartPreferences,
+  CourseTranscriptDrawerProps,
+  TranscriptBeatItem,
+} from './stage/CoursePanels.tsx'
+export {
+  COURSE_CLIENT_TOOL_NAMES,
+  CourseInputDock,
+  CourseSelectionAction,
+  CourseToolCard,
+} from './stage/CourseWorkspaceViews.tsx'
+export type {
+  CourseInputDockInjected,
+  CourseInputDockProps,
+  CourseSelectionActionInjected,
+  CourseSelectionActionProps,
+  CourseToolCardInjected,
+  CourseToolCardProps,
+} from './stage/CourseWorkspaceViews.tsx'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {

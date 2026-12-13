@@ -5,28 +5,64 @@ import type {
   TypertRemoteInfo,
   TypertRemoteMethod,
 } from '@deepseek-ai/dsh-typert-protocol'
-import type { CourseAbortRequest, CourseBeatAudioFrame, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseResumeFromQaRequest, CourseSkipCheckpointRequest, CourseStartRequest, CourseSubmitCheckpointRequest, CourseSynthesizeBeatRequest, CourseTtsStatus } from '@deepseek-ai/dsh-course/types'
+import type { CourseAbortRequest, CourseBeatAudioFrame, CourseBrainSnapshot, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseExportRequest, CourseExportValue, CourseGetCoStudyStatusRequest, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseResumeFromQaRequest, CourseReviewCardRequest, CourseReviewCardValue, CourseRunLabRequest, CourseRunLabValue, CourseScheduleReviewRequest, CourseScheduleReviewValue, CourseSetPedagogyModeRequest, CourseShareCoStudyRequest, CourseSkipCheckpointRequest, CourseStartRequest, CourseSteerRequest, CourseSttStatus, CourseSubmitCheckpointRequest, CourseSubmitLabRequest, CourseSubmitWidgetActionRequest, CourseSubmitWidgetActionValue, CourseSynthesizeBeatRequest, CourseSynthesizeSampleRequest, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTtsStatus, CourseUpdateOutlineChaptersRequest, CourseUpdateProfileRequest, CourseUpsertMasteryRequest, LearnerProfile, MasteryNode } from '@deepseek-ai/dsh-course/types'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertRemoteNamespace$636f75727365 {
     abortCourse: (request: CourseAbortRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
+    exportCourse: (request: CourseExportRequest) => Promise<RemoteResult<CourseExportValue>>
+    followBrain: (signal?: AbortSignal) => RemoteStreamHandle<CourseBrainSnapshot, never>
+    followSttStatus: (signal?: AbortSignal) => RemoteStreamHandle<CourseSttStatus, never>
     followTtsStatus: (signal?: AbortSignal) => RemoteStreamHandle<CourseTtsStatus, never>
+    getBrainSnapshot: () => Promise<RemoteResult<CourseBrainSnapshot>>
+    getCoStudyStatus: (request: CourseGetCoStudyStatusRequest) => Promise<RemoteResult<CourseCoStudyStatus>>
     raiseHand: (request: CourseRaiseHandRequest, signal?: AbortSignal) => Promise<RemoteResult<CourseRaiseHandValue>>
     resumeFromQa: (request: CourseResumeFromQaRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
+    reviewFlashcard: (request: CourseReviewCardRequest) => Promise<RemoteResult<CourseReviewCardValue>>
+    runLabCode: (request: CourseRunLabRequest, signal?: AbortSignal) => Promise<RemoteResult<CourseRunLabValue>>
+    scheduleReview: (request: CourseScheduleReviewRequest, signal?: AbortSignal) => Promise<RemoteResult<CourseScheduleReviewValue>>
+    setPedagogyMode: (request: CourseSetPedagogyModeRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
+    shareCoStudyClassroom: (request: CourseShareCoStudyRequest) => Promise<RemoteResult<CourseCoStudyShareInfo>>
     skipCheckpoint: (request: CourseSkipCheckpointRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
     startCourse: (request: CourseStartRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
+    steerCourse: (request: CourseSteerRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
     submitCheckpoint: (request: CourseSubmitCheckpointRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
+    submitLabWork: (request: CourseSubmitLabRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
+    submitWidgetAction: (request: CourseSubmitWidgetActionRequest) => Promise<RemoteResult<CourseSubmitWidgetActionValue>>
     synthesizeBeat: (request: CourseSynthesizeBeatRequest, signal?: AbortSignal) => RemoteStreamHandle<CourseBeatAudioFrame, never>
+    synthesizeSample: (request: CourseSynthesizeSampleRequest, signal?: AbortSignal) => RemoteStreamHandle<CourseBeatAudioFrame, never>
+    transcribeVoice: (request: CourseTranscribeVoiceRequest, signal?: AbortSignal) => Promise<RemoteResult<CourseTranscribeVoiceValue>>
+    updateLearnerProfile: (request: CourseUpdateProfileRequest) => Promise<RemoteResult<LearnerProfile>>
+    updateOutlineChapters: (request: CourseUpdateOutlineChaptersRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
+    upsertMasteryNode: (request: CourseUpsertMasteryRequest) => Promise<RemoteResult<MasteryNode>>
   }
   interface TypertRemoteMap {
     'course/abortCourse': (request: CourseAbortRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
+    'course/exportCourse': (request: CourseExportRequest) => Promise<RemoteResult<CourseExportValue>>
+    'course/followBrain': (signal?: AbortSignal) => RemoteStreamHandle<CourseBrainSnapshot, never>
+    'course/followSttStatus': (signal?: AbortSignal) => RemoteStreamHandle<CourseSttStatus, never>
     'course/followTtsStatus': (signal?: AbortSignal) => RemoteStreamHandle<CourseTtsStatus, never>
+    'course/getBrainSnapshot': () => Promise<RemoteResult<CourseBrainSnapshot>>
+    'course/getCoStudyStatus': (request: CourseGetCoStudyStatusRequest) => Promise<RemoteResult<CourseCoStudyStatus>>
     'course/raiseHand': (request: CourseRaiseHandRequest, signal?: AbortSignal) => Promise<RemoteResult<CourseRaiseHandValue>>
     'course/resumeFromQa': (request: CourseResumeFromQaRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
+    'course/reviewFlashcard': (request: CourseReviewCardRequest) => Promise<RemoteResult<CourseReviewCardValue>>
+    'course/runLabCode': (request: CourseRunLabRequest, signal?: AbortSignal) => Promise<RemoteResult<CourseRunLabValue>>
+    'course/scheduleReview': (request: CourseScheduleReviewRequest, signal?: AbortSignal) => Promise<RemoteResult<CourseScheduleReviewValue>>
+    'course/setPedagogyMode': (request: CourseSetPedagogyModeRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
+    'course/shareCoStudyClassroom': (request: CourseShareCoStudyRequest) => Promise<RemoteResult<CourseCoStudyShareInfo>>
     'course/skipCheckpoint': (request: CourseSkipCheckpointRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
     'course/startCourse': (request: CourseStartRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
+    'course/steerCourse': (request: CourseSteerRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
     'course/submitCheckpoint': (request: CourseSubmitCheckpointRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
+    'course/submitLabWork': (request: CourseSubmitLabRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
+    'course/submitWidgetAction': (request: CourseSubmitWidgetActionRequest) => Promise<RemoteResult<CourseSubmitWidgetActionValue>>
     'course/synthesizeBeat': (request: CourseSynthesizeBeatRequest, signal?: AbortSignal) => RemoteStreamHandle<CourseBeatAudioFrame, never>
+    'course/synthesizeSample': (request: CourseSynthesizeSampleRequest, signal?: AbortSignal) => RemoteStreamHandle<CourseBeatAudioFrame, never>
+    'course/transcribeVoice': (request: CourseTranscribeVoiceRequest, signal?: AbortSignal) => Promise<RemoteResult<CourseTranscribeVoiceValue>>
+    'course/updateLearnerProfile': (request: CourseUpdateProfileRequest) => Promise<RemoteResult<LearnerProfile>>
+    'course/updateOutlineChapters': (request: CourseUpdateOutlineChaptersRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
+    'course/upsertMasteryNode': (request: CourseUpsertMasteryRequest) => Promise<RemoteResult<MasteryNode>>
   }
   interface TypertRemoteNamespaceMap {
     'course': TypertRemoteNamespace$636f75727365
@@ -35,12 +71,30 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 
 export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'course/abortCourse': TypertRemoteMethod<{ readonly 'request': CourseAbortRequest }, CourseRemoteTransitionValue>
+  readonly 'course/exportCourse': TypertRemoteMethod<{ readonly 'request': CourseExportRequest }, CourseExportValue>
+  readonly 'course/followBrain': TypertRemoteMethod<{  }, CourseBrainSnapshot, 'stream'>
+  readonly 'course/followSttStatus': TypertRemoteMethod<{  }, CourseSttStatus, 'stream'>
   readonly 'course/followTtsStatus': TypertRemoteMethod<{  }, CourseTtsStatus, 'stream'>
+  readonly 'course/getBrainSnapshot': TypertRemoteMethod<{  }, CourseBrainSnapshot>
+  readonly 'course/getCoStudyStatus': TypertRemoteMethod<{ readonly 'request': CourseGetCoStudyStatusRequest }, CourseCoStudyStatus>
   readonly 'course/raiseHand': TypertRemoteMethod<{ readonly 'request': CourseRaiseHandRequest }, CourseRaiseHandValue>
   readonly 'course/resumeFromQa': TypertRemoteMethod<{ readonly 'request': CourseResumeFromQaRequest }, CourseRemoteTransitionValue>
+  readonly 'course/reviewFlashcard': TypertRemoteMethod<{ readonly 'request': CourseReviewCardRequest }, CourseReviewCardValue>
+  readonly 'course/runLabCode': TypertRemoteMethod<{ readonly 'request': CourseRunLabRequest }, CourseRunLabValue>
+  readonly 'course/scheduleReview': TypertRemoteMethod<{ readonly 'request': CourseScheduleReviewRequest }, CourseScheduleReviewValue>
+  readonly 'course/setPedagogyMode': TypertRemoteMethod<{ readonly 'request': CourseSetPedagogyModeRequest }, CourseRemoteTransitionValue>
+  readonly 'course/shareCoStudyClassroom': TypertRemoteMethod<{ readonly 'request': CourseShareCoStudyRequest }, CourseCoStudyShareInfo>
   readonly 'course/skipCheckpoint': TypertRemoteMethod<{ readonly 'request': CourseSkipCheckpointRequest }, CourseRemoteTransitionValue>
   readonly 'course/startCourse': TypertRemoteMethod<{ readonly 'request': CourseStartRequest }, CourseRemoteTransitionValue>
+  readonly 'course/steerCourse': TypertRemoteMethod<{ readonly 'request': CourseSteerRequest }, CourseRemoteTransitionValue>
   readonly 'course/submitCheckpoint': TypertRemoteMethod<{ readonly 'request': CourseSubmitCheckpointRequest }, CourseRemoteTransitionValue>
+  readonly 'course/submitLabWork': TypertRemoteMethod<{ readonly 'request': CourseSubmitLabRequest }, CourseRemoteTransitionValue>
+  readonly 'course/submitWidgetAction': TypertRemoteMethod<{ readonly 'request': CourseSubmitWidgetActionRequest }, CourseSubmitWidgetActionValue>
   readonly 'course/synthesizeBeat': TypertRemoteMethod<{ readonly 'request': CourseSynthesizeBeatRequest }, CourseBeatAudioFrame, 'stream'>
+  readonly 'course/synthesizeSample': TypertRemoteMethod<{ readonly 'request': CourseSynthesizeSampleRequest }, CourseBeatAudioFrame, 'stream'>
+  readonly 'course/transcribeVoice': TypertRemoteMethod<{ readonly 'request': CourseTranscribeVoiceRequest }, CourseTranscribeVoiceValue>
+  readonly 'course/updateLearnerProfile': TypertRemoteMethod<{ readonly 'request': CourseUpdateProfileRequest }, LearnerProfile>
+  readonly 'course/updateOutlineChapters': TypertRemoteMethod<{ readonly 'request': CourseUpdateOutlineChaptersRequest }, CourseRemoteTransitionValue>
+  readonly 'course/upsertMasteryNode': TypertRemoteMethod<{ readonly 'request': CourseUpsertMasteryRequest }, MasteryNode>
 }>
 export default TYPERT_REMOTE

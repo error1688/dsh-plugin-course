@@ -153,8 +153,10 @@ describe('Real AgentLoop integration for @deepseek-ai/dsh-course', () => {
     await mainAgent.whenIdle()
 
     const finalState = ctx.course.getState(mainAgent.session)
-    expect(finalState.phase).toBe('IDLE')
+    expect(finalState.phase).toBe('COMPLETED')
     expect(finalState.lastSummary).toContain('Completed simple harmonic motion lesson')
+    expect(finalState.math.steps).toHaveLength(1)
+    expect(finalState.beats).toHaveLength(1)
 
     // Main timeline must never contain isolated child Q&A dialogue
     const mainEvents = await mainAgent.session.readEvents()

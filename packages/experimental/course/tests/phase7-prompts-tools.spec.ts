@@ -19,6 +19,7 @@ import CourseService, {
   collectSimBundleAdvisories,
   collectSpokenScriptAdvisories,
   COURSE_LIFECYCLE_TOOL_NAMES,
+  COURSE_MEMORY_TOOL_NAMES,
   COURSE_PROMPT_SECTION_NAME,
   COURSE_QA_TUTOR_SECTION_NAME,
   COURSE_SKILL_NAME,
@@ -90,6 +91,7 @@ describe('Phase 7 Round 1: lifecycle tools, phase prompts, skill, sim check, and
     expect(COURSE_TOOL_NAMES).toEqual([
       ...COURSE_LIFECYCLE_TOOL_NAMES,
       ...COURSE_TEACHING_TOOL_NAMES,
+      ...COURSE_MEMORY_TOOL_NAMES,
     ])
     expect(ctx.tools.getAll().map(tool => tool.name).sort()).toEqual([...COURSE_TOOL_NAMES].sort())
 
@@ -202,7 +204,7 @@ describe('Phase 7 Round 1: lifecycle tools, phase prompts, skill, sim check, and
 
     await ctx.course.skipCheckpoint(session, { checkpointId: 'cp-1' })
 
-    // Empty summary rejected; valid summary transitions TEACHING -> IDLE
+    // Empty summary rejected; valid summary transitions TEACHING -> COMPLETED while preserving stage
     const blankComplete = await invokeTool(ctx, 'course_complete', { summary: '   ' }, agent)
     expect(blankComplete.isError).toBe(true)
     if (blankComplete.isError) expect(blankComplete.error.info?.code).toBe('COURSE_INVALID_INPUT')
@@ -214,12 +216,29 @@ describe('Phase 7 Round 1: lifecycle tools, phase prompts, skill, sim check, and
     if (!completed.isError) {
       expect(completed.value).toEqual({
         ok: true,
-        state: 'IDLE',
+        state: 'COMPLETED',
         summary: '完成了弹簧振子周期公式、欧拉-克罗默积分与相位仿真。',
       })
     }
-    expect(ctx.course.getState(session).phase).toBe('IDLE')
-    expect(ctx.course.getState(session).lastSummary).toContain('相位仿真')
+    const completedState = ctx.course.getState(session)
+    expect(completedState.phase).toBe('COMPLETED')
+    expect(completedState.lastSummary).toContain('相位仿真')
+    expect(completedState.math.steps).toHaveLength(1)
+
+    // Teaching tools stay locked in COMPLETED, while course_start_planning can launch a new lesson
+    const mathInCompleted = await invokeTool(ctx, 'math_append_step', {
+      beat_id: 'b2',
+      step_id: 's-late',
+      latex: 'E = mc^2',
+    }, agent)
+    expect(mathInCompleted.isError).toBe(true)
+    if (mathInCompleted.isError) expect(mathInCompleted.error.info?.code).toBe('COURSE_TOOL_FORBIDDEN_IN_STATE')
+
+    const restartFromCompleted = await invokeTool(ctx, 'course_start_planning', {
+      topic: '爵士和声入门',
+    }, agent)
+    expect(restartFromCompleted.isError).toBe(false)
+    expect(ctx.course.getState(session).phase).toBe('PLANNING')
 
     // Side sessions are strictly forbidden from calling even course_start_planning
     const side = await createSessionAndAgent(ctx, 'phase7-side-session', 'side')
@@ -461,7 +480,7 @@ describe('Phase 7 Round 1: lifecycle tools, phase prompts, skill, sim check, and
     expect(childAssembled.sections.find(s => s.name === COURSE_QA_TUTOR_SECTION_NAME)?.text).toContain('[Course Q&A Teaching Assistant]')
     expect(childAssembled.sections.find(s => s.name === COURSE_PROMPT_SECTION_NAME)?.text ?? '').toBe('')
     expect(childAssembled.text).toContain('[Course Q&A Teaching Assistant]')
-    expect(childAssembled.text).toContain('150-300')
+    expect(childAssembled.text).toContain('reply in the learner\'s language')
     expect(childAssembled.text).toContain('e^{i\\theta} = \\cos\\theta + i\\sin\\theta')
     expect(childAssembled.text).toContain('NEVER call main-course lifecycle or stage tools')
 
@@ -515,23 +534,25 @@ describe('Phase 7 Round 1: lifecycle tools, phase prompts, skill, sim check, and
       expect(rendered).toContain('[Advisory]')
     }
 
-    // speak_beat > 250 chars + bare ASCII variables -> succeeds (non-blocking) with BOTH advisories, and resets visual counter
-    const longWithVars = '我们看到角频率 omega 等于根号下 k 除以 m，与振幅 A 无关。'.repeat(9)
-    expect(longWithVars.length).toBeGreaterThan(250)
+    // speak_beat > 250 chars + raw URL + Markdown link + ASCII math operator -> succeeds with soft advisories, and resets visual counter
+    const longWithMarkup = '我们查看 https://example.com 和 [参考资料](https://example.com) 里的公式 x^2 <= 4，观察振子如何随时间演化。'.repeat(5)
+    expect(longWithMarkup.length).toBeGreaterThan(250)
     const speakWarn = await invokeTool(ctx, 'speak_beat', {
       beat_id: 'b1',
-      spoken_script: longWithVars,
+      spoken_script: longWithMarkup,
     }, agent)
     expect(speakWarn.isError).toBe(false)
     if (!speakWarn.isError) {
       const advisories = Object.getOwnPropertyDescriptor(speakWarn.value, 'advisories')?.value as string[]
-      expect(advisories).toHaveLength(2)
+      expect(advisories).toHaveLength(4)
       expect(advisories[0]).toContain('> 250')
-      expect(advisories[1]).toContain('omega')
-      expect(advisories[1]).toContain('k')
-      expect(advisories[1]).toContain('m')
-      expect(advisories[1]).toContain('A')
+      expect(advisories[1]).toContain('raw URL')
+      expect(advisories[2]).toContain('Markdown link')
+      expect(advisories[3]).toContain('ASCII math')
     }
+
+    // Natural multilingual/cross-discipline narration (English, music notes, chemistry, chess) emits zero advisories
+    expect(collectSpokenScriptAdvisories('弹奏 C 大调的 G 和弦再落回 F，听听看英语里 a 和 an 以及水分子 H 和 O 的发音。')).toEqual([])
 
     // After speak_beat reset, next visual action (<= 4KB sim) has NO advisory
     const smallSim = await invokeTool(ctx, 'stage_mount_sim', {

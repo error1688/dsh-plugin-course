@@ -15,6 +15,7 @@
 import { clampSpeechRate, type PcmAudioChunk } from '../../tts-types.ts'
 import type { TtsPlaybackHandle } from './tts-backends.ts'
 import { createPausableTimerHandle } from './tts-backends.ts'
+import { StreamingWsolaTimeScaler } from './wsola.ts'
 
 /** Seconds between queuing a chunk and its earliest start so leading samples are not clipped. */
 export const PCM_LEAD_SECONDS = 0.03
@@ -237,10 +238,13 @@ export class CourseAudioOutput {
     }
 
     const effectiveRate = clampSpeechRate(speechRate)
+    const useWsola = Math.abs(effectiveRate - 1) > 1e-3
     const deferred = Promise.withResolvers<void>()
     const ownSources = new Set<AudioBufferSourceNodeLike>()
     let fallbackHandle: TtsPlaybackHandle | null = null
     let activeIterator: AsyncIterator<PcmAudioChunk> | null = null
+    let wsolaScaler: StreamingWsolaTimeScaler | null = null
+    let lastSampleRate = 24_000
     let settled = false
     let paused = false
     let suspendedByPause = false
@@ -335,28 +339,21 @@ export class CourseAudioOutput {
       return !settled && !signal.aborted
     }
 
-    const scheduleChunk = (chunk: PcmAudioChunk): void => {
-      const sampleCount = chunk.pcmBytes.byteLength >> 1
-      if (sampleCount <= 0 || chunk.sampleRate <= 0) return
-      const view = new DataView(
-        chunk.pcmBytes.buffer,
-        chunk.pcmBytes.byteOffset,
-        sampleCount * 2,
-      )
-      const buffer = ctx.createBuffer(1, sampleCount, chunk.sampleRate)
+    const scheduleFloatSamples = (samples: Float32Array, sampleRate: number): void => {
+      if (samples.length <= 0 || sampleRate <= 0) return
+      const buffer = ctx.createBuffer(1, samples.length, sampleRate)
       const channel = buffer.getChannelData(0)
-      for (let i = 0; i < sampleCount; i += 1) {
-        channel[i] = view.getInt16(i * 2, true) / PCM_INT16_RANGE
-      }
+      channel.set(samples)
       const source = ctx.createBufferSource()
       source.buffer = buffer
+      // WSOLA already time-scaled the PCM samples, so keep playbackRate at 1.0 to preserve pitch.
       if (source.playbackRate !== undefined) {
-        source.playbackRate.value = effectiveRate
+        source.playbackRate.value = 1
       }
       source.connect(ctx.destination)
       const start = Math.max(nextEnd, ctx.currentTime + PCM_LEAD_SECONDS)
       source.start(start)
-      nextEnd = start + buffer.duration / effectiveRate
+      nextEnd = start + buffer.duration
       ownSources.add(source)
       this.activeSources.add(source)
       this.emit()
@@ -366,6 +363,30 @@ export class CourseAudioOutput {
         this.emit()
         checkCompleted()
       }, { once: true })
+    }
+
+    const scheduleChunk = (chunk: PcmAudioChunk): void => {
+      const sampleCount = chunk.pcmBytes.byteLength >> 1
+      if (sampleCount <= 0 || chunk.sampleRate <= 0) return
+      lastSampleRate = chunk.sampleRate
+      const view = new DataView(
+        chunk.pcmBytes.buffer,
+        chunk.pcmBytes.byteOffset,
+        sampleCount * 2,
+      )
+      const floatSamples = new Float32Array(sampleCount)
+      for (let i = 0; i < sampleCount; i += 1) {
+        floatSamples[i] = view.getInt16(i * 2, true) / PCM_INT16_RANGE
+      }
+      if (!useWsola) {
+        scheduleFloatSamples(floatSamples, chunk.sampleRate)
+        return
+      }
+      wsolaScaler ??= new StreamingWsolaTimeScaler(chunk.sampleRate, effectiveRate)
+      const scaled = wsolaScaler.push(floatSamples)
+      if (scaled.length > 0) {
+        scheduleFloatSamples(scaled, chunk.sampleRate)
+      }
     }
 
     const isStopped = (): boolean => settled || signal.aborted
@@ -418,6 +439,14 @@ export class CourseAudioOutput {
         if (activeIterator === iterator) activeIterator = null
       }
 
+      if (wsolaScaler !== null && !isStopped()) {
+        const trailing = wsolaScaler.flush()
+        if (trailing.length > 0) {
+          scheduleFloatSamples(trailing, lastSampleRate)
+        }
+        wsolaScaler.reset()
+        wsolaScaler = null
+      }
       streamDone = true
       checkCompleted()
     }

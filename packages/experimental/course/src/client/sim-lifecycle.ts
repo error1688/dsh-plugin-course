@@ -88,6 +88,7 @@ export function reconcileSimMount(
     nonce,
     renderer: sim.renderer,
     htmlBundle: sim.htmlBundle,
+    ...(sim.scrollable === undefined ? {} : { scrollable: sim.scrollable }),
   })
 
   return {

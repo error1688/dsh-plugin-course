@@ -11,6 +11,7 @@ import {
   SimStage,
   SourceStage,
 } from '../src/client/index.ts'
+import type { ComponentType } from 'react'
 import type { CourseLocaleKey } from '../src/client/locales.ts'
 import { createInitialCourseState, transitionCourseState } from '../src/state-machine.ts'
 import type {
@@ -26,6 +27,8 @@ import type {
 import { installJsdomResizeObserverFallback } from './dom-test-helpers.ts'
 
 installJsdomResizeObserverFallback()
+
+const LooseToolCard = CourseToolCard as unknown as ComponentType<Record<string, unknown>>
 
 function t(key: CourseLocaleKey, params?: Record<string, string>): string {
   let text = en[key]
@@ -80,7 +83,7 @@ describe('Phase B Client UI: AnnotatedCanvas, Editable/Diff Lab, Open Studio, So
       ],
     }
 
-    render(<AnnotatedCanvas module={mod} onAskBlock={onAskBlock} t={t} />)
+    render(<AnnotatedCanvas module={mod} onAskBlock={onAskBlock} t={t as never} />)
 
     expect(screen.getByTestId('course-annotated-canvas')).toBeTruthy()
     expect(screen.getByText('English')).toBeTruthy()
@@ -140,7 +143,7 @@ describe('Phase B Client UI: AnnotatedCanvas, Editable/Diff Lab, Open Studio, So
         onSubmitCode={onSubmitCode}
         onOpenLocalFile={onOpenLocalFile}
         onOpenTerminal={onOpenTerminal}
-        t={t}
+        t={t as never}
       />,
     )
 
@@ -212,7 +215,7 @@ describe('Phase B Client UI: AnnotatedCanvas, Editable/Diff Lab, Open Studio, So
         allowReferenceUpload
         onParamsChange={onParamsChange}
         onAskSim={vi.fn()}
-        t={t}
+        t={t as never}
       />,
     )
 
@@ -262,7 +265,7 @@ describe('Phase B Client UI: AnnotatedCanvas, Editable/Diff Lab, Open Studio, So
         module={docMod}
         onAskSource={onAskSource}
         onOpenDocument={onOpenDocument}
-        t={t}
+        t={t as never}
       />,
     )
 
@@ -278,7 +281,7 @@ describe('Phase B Client UI: AnnotatedCanvas, Editable/Diff Lab, Open Studio, So
   it('B6 CourseStageView supports Quick-overview instant launch, collaborative outline confirmation, and dynamic split stage', async () => {
     const onStartCourse = vi.fn()
     const { rerender } = render(
-      <CourseStageView projection={createInitialCourseState()} onStartCourse={onStartCourse} t={t} />,
+      <CourseStageView projection={createInitialCourseState()} onStartCourse={onStartCourse} t={t as never} />,
     )
 
     // Pick Quick overview -> passes startMode: 'instant'
@@ -307,7 +310,7 @@ describe('Phase B Client UI: AnnotatedCanvas, Editable/Diff Lab, Open Studio, So
       <CourseStageView
         projection={planningState}
         onUpdateOutlineChapters={onUpdateOutlineChapters}
-        t={t}
+        t={t as never}
       />,
     )
     expect(screen.getByTestId('course-outline-chapters')).toBeTruthy()
@@ -361,7 +364,7 @@ describe('Phase B Client UI: AnnotatedCanvas, Editable/Diff Lab, Open Studio, So
       },
     }).state
 
-    rerender(<CourseStageView projection={teaching} t={t} />)
+    rerender(<CourseStageView projection={teaching} t={t as never} />)
     expect(screen.getByTestId('course-dynamic-stage')).toBeTruthy()
     expect(screen.getByTestId('course-source-stage')).toBeTruthy()
     expect(screen.getByTestId('course-annotated-canvas')).toBeTruthy()
@@ -371,7 +374,7 @@ describe('Phase B Client UI: AnnotatedCanvas, Editable/Diff Lab, Open Studio, So
     const splitTeaching = transitionCourseState(teaching, {
       type: 'STAGE_MUTATION',
       tool: 'stage_layout',
-      payload: { beatId: 'b1', layout: 'split-horizontal', activeModuleIds: ['src-1', 'canvas-1'] },
+      payload: { beatId: 'b1', layout: 'split-horizontal', activeModuleIds: ['src-1', 'canvas-1'] } as never,
     }).state
     const OriginalRO = globalThis.ResizeObserver
     globalThis.ResizeObserver = class NarrowResizeObserver {
@@ -385,7 +388,7 @@ describe('Phase B Client UI: AnnotatedCanvas, Editable/Diff Lab, Open Studio, So
     }
     try {
       cleanup()
-      const narrowView = render(<CourseStageView projection={splitTeaching} t={t} />)
+      const narrowView = render(<CourseStageView projection={splitTeaching} t={t as never} />)
       expect(narrowView.getByTestId('course-dynamic-stage').getAttribute('data-stage-layout')).toBe('focus')
       expect(narrowView.getByRole('tab', { name: t('stage.layoutTabs') }).getAttribute('aria-selected')).toBe('true')
       fireEvent.click(narrowView.getByRole('tab', { name: t('stage.layoutSplit') }))
@@ -406,7 +409,10 @@ describe('Phase B Client UI: AnnotatedCanvas, Editable/Diff Lab, Open Studio, So
       title: 'Basho Haiku',
     })
     render(
-      <CourseToolCard
+      <LooseToolCard
+        callId="call-1"
+        openFile={vi.fn()}
+        loadImage={vi.fn() as never}
         toolName="stage_present"
         phase="result"
         block={{
@@ -415,10 +421,10 @@ describe('Phase B Client UI: AnnotatedCanvas, Editable/Diff Lab, Open Studio, So
           args,
           content: [{ type: 'text', text: 'Mounted haiku-canvas' }],
           isError: false,
-        }}
-        useDisclosure={() => ({ expanded: false, toggle: vi.fn() })}
+        } as never}
+        useDisclosure={() => ({ expanded: false, setExpanded: vi.fn(), toggle: vi.fn() })}
         openStage={openStage}
-        t={t}
+        t={t as never}
       />,
     )
     expect(screen.getByText('Present stage module')).toBeTruthy()

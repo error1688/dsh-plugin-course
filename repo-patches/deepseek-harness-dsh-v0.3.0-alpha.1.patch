@@ -800,10 +800,18 @@ index 32446e7f..ddbae782 100644
        "@deepseek-ai/dsh-credentials-local": ["./packages/credentials/credentials-local/src"],
        "@deepseek-ai/dsh-cua-animations": ["./packages/experimental/cua-animations/src"],
 diff --git a/tsconfig.client.json b/tsconfig.client.json
-index ab45bb4a..ad9c1d1d 100644
+index ab45bb4a..ce1c1a13 100644
 --- a/tsconfig.client.json
 +++ b/tsconfig.client.json
-@@ -173,6 +173,7 @@
+@@ -36,6 +36,7 @@
+     "packages/*/*/tests/**/*.client.spec.tsx",
+     "packages/*/*/tests/**/*.client.tsx",
+     "packages/*/*/tests/**/*.client.ts",
++    "packages/experimental/course/tests/dom-test-helpers.ts",
+     // Client package outside packages/client with a local CSS module face.
+     "packages/extensions/ui-cordis/src/css-modules.d.ts",
+     "packages/client/tsdown.client.ts",
+@@ -173,6 +174,7 @@
      { "path": "./packages/client/ui-settings-agent-loop" },
      { "path": "./packages/experimental/cua/tsconfig.client.json" },
      { "path": "./packages/experimental/timeline/tsconfig.client.json" },

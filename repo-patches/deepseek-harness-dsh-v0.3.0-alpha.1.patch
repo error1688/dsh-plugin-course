@@ -1,15 +1,19 @@
 diff --git a/apps/web/tsconfig.json b/apps/web/tsconfig.json
-index 8db52e4b..b2ccf36d 100644
+index 8db52e4b..20a50648 100644
 --- a/apps/web/tsconfig.json
 +++ b/apps/web/tsconfig.json
-@@ -317,7 +317,9 @@
+@@ -317,7 +317,13 @@
      "tests/tencent-docs-oauth-fixture.ts",
      "tests/feishu-connection.e2e.ts",
      "tests/client-isolation.e2e.ts",
 -    "tests/exec-host-directory-browser.e2e.ts"
 +    "tests/exec-host-directory-browser.e2e.ts",
 +    "tests/course.e2e.ts",
-+    "tests/fixtures/course/lesson.ts"
++    "tests/fixtures/course/lesson.ts",
++    "tests/course-phaseB.e2e.ts",
++    "tests/fixtures/course-phaseB/lessons.ts",
++    "tests/course-phaseCDE.e2e.ts",
++    "tests/fixtures/course-phaseCDE/lessons.ts"
    ],
    "references": [
      { "path": "../../packages/experimental/auto-review" },
@@ -808,19 +812,23 @@ index ab45bb4a..ad9c1d1d 100644
      { "path": "./packages/client/ui-settings-subagent" },
      { "path": "./packages/client/ui-settings-web-search" },
 diff --git a/tsconfig.host.json b/tsconfig.host.json
-index bfa43e12..dc0ce0ab 100644
+index bfa43e12..eeecdedf 100644
 --- a/tsconfig.host.json
 +++ b/tsconfig.host.json
-@@ -59,6 +59,8 @@
+@@ -59,6 +59,12 @@
      "apps/web/tests/voice-input.e2e.ts",
      "apps/web/tests/voice-input-cloud.e2e.ts",
      "apps/web/tests/read-aloud.e2e.ts",
 +    "apps/web/tests/course.e2e.ts",
 +    "apps/web/tests/fixtures/course/lesson.ts",
++    "apps/web/tests/course-phaseB.e2e.ts",
++    "apps/web/tests/fixtures/course-phaseB/lessons.ts",
++    "apps/web/tests/course-phaseCDE.e2e.ts",
++    "apps/web/tests/fixtures/course-phaseCDE/lessons.ts",
      "apps/web/tests/cot-translation.e2e.ts",
      "apps/web/tests/cot-translation-paid.e2e.ts",
      "apps/web/tests/forge-panel.e2e.ts",
-@@ -400,6 +402,8 @@
+@@ -400,6 +406,8 @@
      { "path": "./packages/experimental/text-to-speech-deepseek" },
      { "path": "./packages/experimental/read-aloud" },
      { "path": "./packages/experimental/read-aloud-bundle" },

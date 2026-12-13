@@ -1154,7 +1154,7 @@ describe('Host tts-host, index, remote, and tools coverage', () => {
       rawInput: '   ',
       attachments: [],
       signal: new AbortController().signal,
-    })
+    } as never)
     expect(bare.kind).toBe('success')
     expect(ctx.course.getState(session).phase).toBe('IDLE')
     expect(stub.followup).not.toHaveBeenCalled()
@@ -1165,7 +1165,7 @@ describe('Host tts-host, index, remote, and tools coverage', () => {
       rawInput: ' Fourier transforms ',
       attachments: [],
       signal: new AbortController().signal,
-    })
+    } as never)
     expect(started.kind).toBe('success')
     expect(started.text).toContain('Fourier transforms')
     expect(ctx.course.getState(session).phase).toBe('PLANNING')
@@ -1178,7 +1178,7 @@ describe('Host tts-host, index, remote, and tools coverage', () => {
       rawInput: 'Another topic',
       attachments: [],
       signal: new AbortController().signal,
-    })
+    } as never)
     expect(rejected.kind).toBe('error')
     expect(rejected.text).toContain('PLANNING')
 
@@ -1197,7 +1197,7 @@ describe('Host tts-host, index, remote, and tools coverage', () => {
       rawInput: '',
       attachments: [attachmentBlock as never],
       signal: new AbortController().signal,
-    })
+    } as never)
     expect(withAttachment.kind).toBe('success')
     expect(ctx.course.getState(session).phase).toBe('PLANNING')
     expect(ctx.course.getState(session).planningTopic).toBe('Attached study material')

@@ -13,7 +13,7 @@ import type {
   StoredImageAttachment,
 } from '@deepseek-ai/dsh-attachment'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
-import { buildSessionHeader, SessionId } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
@@ -64,14 +64,14 @@ class StubAttachmentStore extends AttachmentStore {
       width: 240,
       height: 160,
       ...(input.name === undefined ? {} : { name: input.name }),
-    })
+    } as unknown as ImageAttachmentRef)
   }
 
   readImage(ref: ImageAttachmentRef): Promise<StoredImageAttachment> {
     return Promise.resolve({
       attachment: ref,
       data: new Uint8Array([1, 2, 3]),
-    })
+    } as unknown as StoredImageAttachment)
   }
 }
 
@@ -244,7 +244,7 @@ describe('Phase C Host — Wave 1 Micro-Widgets, Vision Channel & Domain Skills'
         spec: w.spec,
         keep_existing: true,
       })
-      expect(res.isError, `${w.type} present failed: ${res.text}`).toBe(false)
+      expect(res.isError, `${w.type} present failed: ${JSON.stringify(res)}`).toBe(false)
     }
 
     // Incremental `stage_patch` verbs across all 5 widgets
@@ -437,7 +437,7 @@ describe('Phase C Host — Wave 1 Micro-Widgets, Vision Channel & Domain Skills'
 
     // Replay durable session log from scratch to verify WIDGET_USER_ACTION persistence
     const proj = createCourseProjection()
-    let replayed = proj.init(session.header)
+    let replayed = proj.init(session.header, SessionLogOffset(0))
     for (const ev of await session.readEvents()) {
       replayed = proj.apply(replayed, ev)
     }

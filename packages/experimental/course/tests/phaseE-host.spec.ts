@@ -192,7 +192,7 @@ describe('Phase E Host — FSRS v4.5, Personal Learning Brain, Schedule, and Liv
     expect(scheduled.scheduled).toBe(true)
     expect(scheduled.scheduleId).toBe('sched-fsrs-1')
     expect(createSchedule).toHaveBeenCalledOnce()
-    const firstArg = createSchedule.mock.calls[0]?.[0] as {
+    const firstArg = createSchedule.mock.calls[0]?.[0] as unknown as {
       prompt: string
       timing: { kind: string; daily?: { time: string; time_zone: string } }
     }

@@ -7,7 +7,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import SandboxPolicyService, { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
-import { buildSessionHeader, SessionId } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionStore, { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import ShellExecutor from '@deepseek-ai/dsh-shell'
@@ -77,7 +77,7 @@ class StubShellExecutor extends ShellExecutor {
       exitCode: runResult.exitCode,
       signal: runResult.signal,
       done: Promise.resolve(),
-      observed: { stdout: emptyReader, stderr: emptyReader },
+      observed: { stdout: emptyReader as never, stderr: emptyReader as never },
       readOutput: () => ({ delta: '', lossy: false }),
       kill: () => false,
       result: () => Promise.resolve(runResult),
@@ -524,7 +524,7 @@ describe('Phase B Host: Universal Stage, Open Studio, Sandboxed Lab Runner, Sour
       rawInput: '--quick Fourier Intuition',
       attachments: [],
       signal: testSignal,
-    })
+    } as never)
     expect(cmdRes.kind).toBe('success')
     expect(ctx.course.getState(quickSession).phase).toBe('TEACHING')
     expect(ctx.course.getState(quickSession).startMode).toBe('instant')
@@ -593,7 +593,7 @@ describe('Phase B Host: Universal Stage, Open Studio, Sandboxed Lab Runner, Sour
     })
 
     const projection = createCourseProjection()
-    let folded = projection.init(session.header)
+    let folded = projection.init(session.header, SessionLogOffset(0))
     for (const ev of await session.readEvents()) {
       folded = projection.apply(folded, ev)
     }
@@ -626,7 +626,7 @@ describe('Phase B Host: Universal Stage, Open Studio, Sandboxed Lab Runner, Sour
       eventType: 'STAGE_MUTATION',
       state: legacy,
     })
-    let legacyFolded = projection.init(session.header)
+    let legacyFolded = projection.init(session.header, SessionLogOffset(0))
     for (const ev of await session.readEvents()) {
       legacyFolded = projection.apply(legacyFolded, ev)
     }

@@ -412,7 +412,7 @@ describe('Phase B Client UI: AnnotatedCanvas, Editable/Diff Lab, Open Studio, So
       <LooseToolCard
         callId="call-1"
         openFile={vi.fn()}
-        loadImage={vi.fn() as never}
+        loadImage={vi.fn()}
         toolName="stage_present"
         phase="result"
         block={{
@@ -421,7 +421,7 @@ describe('Phase B Client UI: AnnotatedCanvas, Editable/Diff Lab, Open Studio, So
           args,
           content: [{ type: 'text', text: 'Mounted haiku-canvas' }],
           isError: false,
-        } as never}
+        }}
         useDisclosure={() => ({ expanded: false, setExpanded: vi.fn(), toggle: vi.fn() })}
         openStage={openStage}
         t={t as never}

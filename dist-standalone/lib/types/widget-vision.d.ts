@@ -13,15 +13,16 @@ export interface DecodedWidgetSnapshot {
     readonly mediaType: WidgetSnapshotMediaType;
     readonly name: string;
 }
-export declare function decodeWidgetSnapshotImage(snapshot: WidgetSnapshotImage): DecodedWidgetSnapshot;
+export declare function decodeWidgetSnapshotImage(snapshot: WidgetSnapshotImage, maxBytes?: number): DecodedWidgetSnapshot;
 /**
  * Persist a validated widget snapshot through Host `ctx.attachments` when available so
  * the vision-capable tutor model receives a durable `ImageBlock`.
  * @param ctx - Host Cordis context optionally providing `attachments`.
  * @param snapshot - Client-uploaded encoded snapshot payload.
+ * @param maxBytes - maximum decoded snapshot byte size.
  * @returns durable attachment reference (when `ctx.attachments` is mounted) plus decoded byte count.
  */
-export declare function persistWidgetSnapshotAttachment(ctx: Context, snapshot: WidgetSnapshotImage): Promise<{
+export declare function persistWidgetSnapshotAttachment(ctx: Context, snapshot: WidgetSnapshotImage, maxBytes?: number): Promise<{
     readonly attachment: ImageAttachmentRef | null;
     readonly byteLength: number;
     readonly name: string;

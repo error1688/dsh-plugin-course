@@ -3,7 +3,7 @@
  * @module @deepseek-ai/dsh-course/errors
  */
 
-import { HarnessError } from '@deepseek-ai/dsh-llm'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 
 /** Stable machine-readable error codes raised by the course state machine and tools. */
 export type CourseErrorCode =
@@ -14,6 +14,12 @@ export type CourseErrorCode =
   | 'COURSE_PATCH_CONFLICT'
   | 'COURSE_SIM_LIMIT_EXCEEDED'
   | 'COURSE_INVALID_INPUT'
+  | 'COURSE_TTS_UNAVAILABLE'
+  | 'COURSE_BRAIN_IO_ERROR'
+  | 'COURSE_AUDIO_ERROR'
+  | 'COURSE_VOICE_RECORDING_ERROR'
+  | 'COURSE_QA_STREAM_ERROR'
+  | 'COURSE_SERVICE_UNLOADING'
 
 /** Typed failure owned by `@deepseek-ai/dsh-course`. */
 export class CourseError extends HarnessError {

@@ -1,5 +1,5 @@
 ---
-description: "Enable experimental interactive math and programming courses with an isolated speech synthesis group."
+description: "Enable experimental interactive learning courses with an isolated speech synthesis group."
 kind: "package-bundle"
 ---
 
@@ -25,7 +25,7 @@ This optional bundle composes the [interactive course plugin](../course/README.m
 <a id="use-this-package"></a>
 ## Use this package
 
-Enable the bundle in **Plugins** or attach it to a profile. The bundle mounts the interactive course service (`ctx.course`), the five teaching tools, the right-Sidebar `course-stage` tab, and an isolated speech synthesis group configured with `defaultProvider: deepseek-tts`. Enabling this bundle alongside [`@deepseek-ai/dsh-read-aloud-bundle`](../read-aloud-bundle/README.md) causes no entry-ID or synthesis-provider collision.
+Enable the bundle in **Plugins** or attach it to a profile. The bundle mounts the interactive course service (`ctx.course`), progressively disclosed teaching and learner-memory tools, the `/course` slash command, the right-Sidebar `course-stage` studio and global Learning Hub, and an isolated speech synthesis group configured with `defaultProvider: deepseek-tts`. Enabling this bundle alongside [`@deepseek-ai/dsh-read-aloud-bundle`](../read-aloud-bundle/README.md) causes no entry-ID or synthesis-provider collision.
 
 -----
 
@@ -44,7 +44,7 @@ Enable the bundle in **Plugins** or attach it to a profile. The bundle mounts th
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [Interactive course plugin](../course/README.md) — state machine, five teaching tools, and browser stage.
+- [Interactive course plugin](../course/README.md) — state machine, universal stage tools, Personal Learning Brain, and browser studio.
 - [Read-aloud bundle](../read-aloud-bundle/README.md) — sibling experimental bundle using DeepSeek cloud synthesis.
 
 -----
@@ -56,7 +56,7 @@ Enable the bundle in **Plugins** or attach it to a profile. The bundle mounts th
 
 #### What the model sees
 
-Delegates all model-visible tool declarations (`math_append_step`, `code_apply_patch`, `stage_mount_sim`, `speak_beat`, `checkpoint_prompt`) and `course`-sourced follow-up messages to [`@deepseek-ai/dsh-course`](../course/README.md#model-experience). The bundled synthesis rows return transient audio outside model requests.
+Delegates all model-visible progressive tool declarations (`course_start_planning`, `course_commit_outline`, `course_complete`, `stage_present`, `stage_patch`, `stage_layout`, `speak_beat`, `checkpoint_prompt`, `learner_memory`, and optional legacy STEM tools) and `course`-sourced follow-up messages to [`@deepseek-ai/dsh-course`](../course/README.md#model-experience). The bundled synthesis rows return transient audio outside model requests.
 
 #### Token effect
 
@@ -70,8 +70,8 @@ Matches [`@deepseek-ai/dsh-course`](../course/README.md#model-experience); the s
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Remote RPC and live TTS streaming pending** — Typert `@Remote` wiring for browser-to-Host PCM streaming, live Q&A session embedding, and `/course` lifecycle tools are scheduled for subsequent implementation phases.
 - **Standalone voice setting** — because `course-text-to-speech` is isolated from `read-aloud-bundle`, voice selection saved on `read-aloud` does not automatically synchronize with `course-text-to-speech`.
+- **Optional Host services** — `ctx.speechToText`, `ctx.storageDomain`, `ctx.schedule`, and `ctx.liveshareShares` are not bundled here and activate automatically when mounted by the profile.
 
 -----
 
@@ -81,6 +81,6 @@ Matches [`@deepseek-ai/dsh-course`](../course/README.md#model-experience); the s
 <details>
 <summary>Maintainer details — click to expand</summary>
 
-See [`../course/DESIGN.md`](../course/DESIGN.md) for the architecture and design notes.
+See [`@deepseek-ai/dsh-course`](../course/README.md#understand-the-implementation) for service architecture and configuration limits.
 
 </details>

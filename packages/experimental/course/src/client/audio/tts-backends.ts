@@ -16,11 +16,11 @@ import type {
   TtsPreparedAudio,
   TtsSynthesizeRequest,
 } from '../../tts-types.ts'
+import { CourseError } from '../../errors.ts'
 import type { CourseBeatAudioFrame } from '../../types.ts'
 import {
+  CourseAudioOutput,
   decodeBase64Pcm,
-  getSharedCourseAudioOutput,
-  type CourseAudioOutput,
 } from './pcm-stream-player.ts'
 
 /** Control handle for one actively playing speech beat. */
@@ -69,7 +69,7 @@ export function createHostStreamTtsBackend(
       signal.throwIfAborted()
       const guard = checkPureSpokenScript(request.text)
       if (!guard.ok) {
-        throw new Error(guard.reason)
+        throw new CourseError(guard.reason, 'COURSE_INVALID_SPOKEN_SCRIPT')
       }
 
       const stream = streamTransport({ ...request, text: guard.text }, signal)
@@ -145,16 +145,20 @@ export function createHostStreamTtsBackend(
 
       if (signal.aborted) {
         disposeStream()
-        throw signal.reason instanceof Error ? signal.reason : new Error('aborted')
+        throw signal.reason instanceof Error
+          ? signal.reason
+          : new CourseError('Host TTS stream aborted', 'COURSE_AUDIO_ERROR')
       }
       if (state.hasError) {
         disposeStream()
-        throw state.streamError instanceof Error ? state.streamError : new Error(String(state.streamError))
+        throw state.streamError instanceof Error
+          ? state.streamError
+          : new CourseError(String(state.streamError), 'COURSE_AUDIO_ERROR')
       }
       const first = queue[0]
       if (first === undefined) {
         disposeStream()
-        throw new Error('Host TTS stream returned no audio frames')
+        throw new CourseError('Host TTS stream returned no audio frames', 'COURSE_AUDIO_ERROR')
       }
 
       const chunks: AsyncIterable<PcmAudioChunk> = {
@@ -169,7 +173,7 @@ export function createHostStreamTtsBackend(
                 if (state.hasError) {
                   const err = state.streamError
                   state.hasError = false
-                  throw err instanceof Error ? err : new Error(String(err))
+                  throw err instanceof Error ? err : new CourseError(String(err), 'COURSE_AUDIO_ERROR')
                 }
                 if (state.done || state.disposed) {
                   return { value: undefined, done: true }
@@ -255,10 +259,10 @@ export function createBrowserSpeechSynthesisBackend(
         signal.throwIfAborted()
         const guard = checkPureSpokenScript(request.text)
         if (!guard.ok) {
-          throw new Error(guard.reason)
+          throw new CourseError(guard.reason, 'COURSE_INVALID_SPOKEN_SCRIPT')
         }
         if (resolveSynth() === undefined) {
-          throw new Error('Browser speechSynthesis is unavailable in this runtime')
+          throw new CourseError('Browser speechSynthesis is unavailable in this runtime', 'COURSE_TTS_UNAVAILABLE')
         }
         const speechRate = clampSpeechRate(request.speechRate)
         return Promise.resolve({
@@ -271,7 +275,7 @@ export function createBrowserSpeechSynthesisBackend(
           backend: 'browser-speech-synthesis',
         })
       } catch (error) {
-        return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+        return Promise.reject(error instanceof Error ? error : new CourseError(String(error), 'COURSE_AUDIO_ERROR'))
       }
     },
   }
@@ -298,7 +302,7 @@ export function createSilentTimerBackend(): TtsBackend {
           backend: 'silent-timer',
         })
       } catch (error) {
-        return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+        return Promise.reject(error instanceof Error ? error : new CourseError(String(error), 'COURSE_AUDIO_ERROR'))
       }
     },
   }
@@ -457,7 +461,7 @@ function playBrowserUtterance(
       if (cancelled || event.error === 'canceled' || event.error === 'interrupted') {
         settle()
       } else {
-        settle(new Error(`Browser speechSynthesis error: ${event.error}`))
+        settle(new CourseError(`Browser speechSynthesis error: ${event.error}`, 'COURSE_AUDIO_ERROR'))
       }
     }
     try {
@@ -511,15 +515,19 @@ export function createBrowserAudioPlayer(
     readonly audioOutput?: CourseAudioOutput | undefined
   } = {},
 ): TtsPlaybackEngine {
+  let localOutput: CourseAudioOutput | null = null
+  const resolveOutput = (): CourseAudioOutput => {
+    if (options.audioOutput !== undefined) return options.audioOutput
+    localOutput ??= new CourseAudioOutput()
+    return localOutput
+  }
   return {
     play(audio: TtsPreparedAudio, signal: AbortSignal): TtsPlaybackHandle {
       if (audio.kind === 'pcm-stream') {
-        const output = options.audioOutput ?? getSharedCourseAudioOutput()
-        return output.playPcmStream(audio.chunks, audio.estimatedDurationMs, signal, audio.speechRate)
+        return resolveOutput().playPcmStream(audio.chunks, audio.estimatedDurationMs, signal, audio.speechRate)
       }
       if (audio.kind === 'pcm-s16le') {
-        const output = options.audioOutput ?? getSharedCourseAudioOutput()
-        return output.playPcmBuffer(audio.pcmBytes, audio.sampleRate, audio.durationMs, signal, audio.speechRate)
+        return resolveOutput().playPcmBuffer(audio.pcmBytes, audio.sampleRate, audio.durationMs, signal, audio.speechRate)
       }
       if (audio.kind === 'browser-utterance') return playBrowserUtterance(audio, signal, options.speechSynthesis)
       return createPausableTimerHandle(audio.durationMs, signal)

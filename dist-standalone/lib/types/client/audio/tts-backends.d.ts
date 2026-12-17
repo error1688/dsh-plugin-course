@@ -6,7 +6,7 @@
  */
 import type { TtsBackend, TtsPreparedAudio, TtsSynthesizeRequest } from '../../tts-types.ts';
 import type { CourseBeatAudioFrame } from '../../types.ts';
-import { type CourseAudioOutput } from './pcm-stream-player.ts';
+import { CourseAudioOutput } from './pcm-stream-player.ts';
 /** Control handle for one actively playing speech beat. */
 export interface TtsPlaybackHandle {
     /** Resolves when playback finishes naturally or is cancelled; rejects on unrecoverable playback failure. */

@@ -115,9 +115,10 @@ export declare class TtsQueue {
     syncBeats(beats: readonly TtsQueueBeat[]): void;
     /** Toggle audible voice vs silent word-count timer; drops stale prefetches and immediately mutes active audible playback. */
     setVoiceEnabled(enabled: boolean): void;
+    private invalidateLookaheadPrefetches;
     /** Update user playback speed multiplier (WSOLA pitch-preserved); invalidates pending lookahead prefetches. */
     setPlaybackRate(rate: number): void;
-    /** Update default voice preference (`dual | stella | tide`); invalidates pending lookahead prefetches. */
+    /** Update default voice preference (`dual` or any TTS voice id); invalidates pending lookahead prefetches. */
     setDefaultVoice(voice: string | undefined): void;
     /** Start sequential playback from beat `index` (prefetching `index + 1` immediately). */
     playFrom(index: number): void;

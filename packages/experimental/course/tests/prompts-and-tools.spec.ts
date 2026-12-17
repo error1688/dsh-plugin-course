@@ -14,21 +14,12 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import CourseService, {
-  collectConsecutiveVisualAdvisories,
-  collectSimBundleAdvisories,
-  collectSpokenScriptAdvisories,
-  COURSE_LIFECYCLE_TOOL_NAMES,
-  COURSE_MEMORY_TOOL_NAMES,
-  COURSE_PROMPT_SECTION_NAME,
-  COURSE_QA_TUTOR_SECTION_NAME,
-  COURSE_SKILL_NAME,
-  COURSE_TEACHING_TOOL_NAMES,
-  COURSE_TOOL_NAMES,
-  loadCourseSkillMarkdown,
-  renderCoursePhasePrompt,
-  validateSimHtmlBundleProtocol,
-} from '../src/index.ts'
+import CourseService from '../src/index.ts'
+import { collectConsecutiveVisualAdvisories } from '../src/validators.ts'
+import { collectSimBundleAdvisories, collectSpokenScriptAdvisories } from '../src/validators.ts'
+import { COURSE_LIFECYCLE_TOOL_NAMES, COURSE_MEMORY_TOOL_NAMES, COURSE_TEACHING_TOOL_NAMES, COURSE_TOOL_NAMES } from '../src/tools.ts'
+import { COURSE_PROMPT_SECTION_NAME, COURSE_QA_TUTOR_SECTION_NAME, COURSE_SKILL_NAME, loadCourseSkillMarkdown, renderCoursePhasePrompt } from '../src/prompts.ts'
+import { validateSimHtmlBundleProtocol } from '../src/sim-protocol.ts'
 import { makeStubAgent, MemoryTestSessionDataService } from './helpers.ts'
 
 const testSignal = new AbortController().signal
@@ -95,17 +86,17 @@ describe('Phase 7 Round 1: lifecycle tools, phase prompts, skill, sim check, and
     ])
     expect(ctx.tools.getAll().map(tool => tool.name).sort()).toEqual([...COURSE_TOOL_NAMES].sort())
 
-    // IDLE rejects course_commit_outline and course_complete
+    // IDLE hides non-launch tools via progressive disclosure -> UNKNOWN_TOOL
     const commitInIdle = await invokeTool(ctx, 'course_commit_outline', {
       title: '牛顿第二定律',
       beats_count: 3,
     }, agent)
     expect(commitInIdle.isError).toBe(true)
-    if (commitInIdle.isError) expect(commitInIdle.error.info?.code).toBe('COURSE_TOOL_FORBIDDEN_IN_STATE')
+    if (commitInIdle.isError) expect(commitInIdle.error.info?.code).toBe('UNKNOWN_TOOL')
 
     const completeInIdle = await invokeTool(ctx, 'course_complete', { summary: '完结' }, agent)
     expect(completeInIdle.isError).toBe(true)
-    if (completeInIdle.isError) expect(completeInIdle.error.info?.code).toBe('COURSE_TOOL_FORBIDDEN_IN_STATE')
+    if (completeInIdle.isError) expect(completeInIdle.error.info?.code).toBe('UNKNOWN_TOOL')
 
     // Invalid planned_beats_count rejected before transition
     const badStart = await invokeTool(ctx, 'course_start_planning', {
@@ -244,7 +235,8 @@ describe('Phase 7 Round 1: lifecycle tools, phase prompts, skill, sim check, and
     const side = await createSessionAndAgent(ctx, 'phase7-side-session', 'side')
     const sideStart = await invokeTool(ctx, 'course_start_planning', { topic: '非法开启' }, side.agent)
     expect(sideStart.isError).toBe(true)
-    if (sideStart.isError) expect(sideStart.error.info?.code).toBe('COURSE_TOOL_FORBIDDEN_IN_STATE')
+    // Side sessions never see course tools at all (progressive disclosure hides them).
+    if (sideStart.isError) expect(sideStart.error.info?.code).toBe('UNKNOWN_TOOL')
   })
 
   it('validates dsh-course-sim/v1 and INIT_ACK in stage_mount_sim with actionable self-correction errors', async () => {
@@ -482,7 +474,7 @@ describe('Phase 7 Round 1: lifecycle tools, phase prompts, skill, sim check, and
     expect(childAssembled.text).toContain('[Course Q&A Teaching Assistant]')
     expect(childAssembled.text).toContain('reply in the learner\'s language')
     expect(childAssembled.text).toContain('e^{i\\theta} = \\cos\\theta + i\\sin\\theta')
-    expect(childAssembled.text).toContain('NEVER call main-course lifecycle or stage tools')
+    expect(childAssembled.text).toContain('NEVER call main-course lifecycle, stage, or learner-memory tools')
 
     // 3. Verify main session does NOT receive the child Q&A tutor prompt
     const mainAssembled = await assemblePrompt(ctx, mainAgent)

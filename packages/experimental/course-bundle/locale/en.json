@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Interactive course",
-    "description": "Synchronized math board, code stage, sandboxed simulation, and spoken narration with isolated Q&A sessions.",
+    "description": "Universal multi-module learning studio with annotated canvas, code labs, declarative widgets, sandboxed simulations, dual-voice narration, and isolated Q&A.",
     "detail": "docs/DETAIL.md"
   }
 }

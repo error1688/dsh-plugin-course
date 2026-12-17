@@ -119,7 +119,7 @@
   border: 0.5px solid var(--dsw-alias-state-business-primary);
   border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-state-business-primary);
-  color: #ffffff;
+  color: var(--dsw-alias-label-on-color);
   font: var(--dsw-font-xxxs-11);
   font-weight: 500;
   cursor: pointer;
@@ -264,8 +264,8 @@
 }
 
 .cropOverlay {
-  fill: rgba(59, 130, 246, 0.14);
-  stroke: #2563eb;
+  fill: color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent);
+  stroke: var(--dsw-alias-state-business-primary);
   stroke-width: 2;
   stroke-dasharray: 6 4;
 }

@@ -43,25 +43,14 @@ import {
   Tag,
   Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
-  InjectFace,
-  PropsLocale,
-  PropsRenderSlots,
-  PropsRuntime,
-} from '@deepseek-ai/dsh-client-ui-slots/client'
-import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
-import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type {
-  CodeRunOutput,
   CourseCoStudyShareInfo,
   CourseCoStudyStatus,
   CourseExportFormat,
   CourseExportValue,
   CourseOutlineChapter,
   CoursePane,
-  CoursePhase,
-  CourseRemoteQaAnchor,
   CourseStageViewMode,
   CourseState,
   CourseSteeringSignal,
@@ -75,7 +64,6 @@ import type {
   StageLayout,
 } from '../../types.ts'
 import { buildCourseExportArtifact } from '../../export.ts'
-import type { WidgetActionEvent } from '../../widget-protocol.ts'
 import {
   clearStageQuestion,
   createBeatPlayerState,
@@ -98,23 +86,20 @@ import { buildMockQaAnswerChunks } from '../../qa-context.ts'
 import type { SerializedQaContext } from '../../qa-context.ts'
 import {
   createBrowserAudioPlayer,
-  createHostStreamTtsBackend,
   type TtsPlaybackEngine,
 } from '../audio/tts-backends.ts'
 import {
-  getSharedCourseAudioOutput,
-  type CourseAudioOutput,
+  CourseAudioOutput,
   type CourseAudioOutputSnapshot,
 } from '../audio/pcm-stream-player.ts'
 import {
-  getSharedCourseAudioPreferences,
+  CourseAudioPreferencesStore,
   type CourseAudioPreferences,
-  type CourseAudioPreferencesStore,
 } from '../audio/audio-preferences.ts'
 import { COURSE_PLAYBACK_RATES, type CoursePlaybackRate } from '../audio/wsola.ts'
 import { TtsQueue } from '../audio/tts-queue.ts'
 import type { TtsQueueSnapshot } from '../audio/tts-queue.ts'
-import type { TtsBackend, TtsBackendKind } from '../../tts-types.ts'
+import type { TtsBackend } from '../../tts-types.ts'
 import {
   createLiveBeatBufferState,
   LiveBeatBufferController,
@@ -130,12 +115,8 @@ import {
 import type { StageSourcePreference } from '../projection-stage.ts'
 import { MOCK_PENDULUM_COURSE_SCRIPT } from '../mock-course.ts'
 import type { CourseStageTabParams } from '../course-tab-definition.ts'
-import type { CourseLocaleKey, NS } from '../locales.ts'
-import {
-  COURSE_QA_CONVERSATION_SLOT,
-  type CourseStageTabInjected,
-  type LiveQaHost,
-} from '../qa-live-session.ts'
+import type { NS } from '../locales.ts'
+import type { LiveQaHost } from '../qa-live-session.ts'
 import { MathBoard } from './MathBoard.tsx'
 import { CodeStage } from './CodeStage.tsx'
 import { CourseMultiView } from './CourseMultiView.tsx'
@@ -152,13 +133,26 @@ import {
   type CourseStartPreferences,
   type TranscriptBeatItem,
 } from './CoursePanels.tsx'
+import { formatSimAskExcerpt, type CourseStageSurfaceCallbacks } from './stage-shared.ts'
+import {
+  audioBackendLocaleKey,
+  isEditableShortcutTarget,
+  PEDAGOGY_MODES,
+  pedagogyModeLabelKey,
+  phaseDotState,
+  resolveDisplayedTtsBackend,
+  STAGE_VIEW_TABS,
+  STEERING_SIGNALS,
+  triggerBrowserDownload,
+} from './stage-helpers.ts'
+export { resolveDisplayedTtsBackend } from './stage-helpers.ts'
 import css from './CourseStage.module.css'
 
 /** Container width breakpoint (px) below which the stage defaults to single-pane Focus mode. */
 const NARROW_STAGE_BREAKPOINT_PX = 780
 
 /** Standalone props for {@link CourseStageView}. */
-export interface CourseStageViewProps extends PropsLocale<typeof NS> {
+export interface CourseStageViewProps extends PropsLocale<typeof NS>, CourseStageSurfaceCallbacks {
   /** Live backend projection from `useProjection('course')`; absent/null shows the Idle landing view. */
   readonly projection?: CourseState | null | undefined
   /** Initial data source preference (`'auto'` uses live projection when active, else Idle hero). */
@@ -235,29 +229,6 @@ export interface CourseStageViewProps extends PropsLocale<typeof NS> {
     chapters: readonly CourseOutlineChapter[],
     confirm: boolean,
   ) => void | Promise<void>) | undefined
-  /** Optional external hook running learner code in an editable Lab module via Host `ctx.shell`. */
-  readonly onRunLabCode?: ((request: {
-    readonly moduleId?: string | undefined
-    readonly filePath: string
-    readonly language: string
-    readonly content: string
-  }) => Promise<CodeRunOutput>) | undefined
-  /** Optional external hook submitting learner lab code and output back to the live tutor. */
-  readonly onSubmitLabWork?: ((request: {
-    readonly moduleId?: string | undefined
-    readonly filePath: string
-    readonly language: string
-    readonly content: string
-    readonly runOutput?: CodeRunOutput | undefined
-  }) => void | Promise<void>) | undefined
-  /** Optional callback opening a workspace document/file inside right-Sidebar Document Preview. */
-  readonly onOpenDocument?: ((uri: string, page?: number) => void) | undefined
-  /** Optional callback opening a web URL inside right-Sidebar Browser. */
-  readonly onOpenWeb?: ((url: string) => void) | undefined
-  /** Optional callback opening a right-Sidebar Terminal tab beside the Lab. */
-  readonly onOpenTerminal?: (() => void) | undefined
-  /** Optional external hook sending interactive micro-widget events (and optional visual snapshots) to Host. */
-  readonly onWidgetAction?: ((event: WidgetActionEvent) => void | Promise<void>) | undefined
   /** Optional live Q&A embedded conversation host (`SessionProvider` + `retainSession` + slot renderer). */
   readonly liveQaHost?: LiveQaHost | undefined
   /** Optional remote action error message displayed above the stage. */
@@ -279,163 +250,10 @@ export interface CourseStageViewProps extends PropsLocale<typeof NS> {
   } | undefined
 }
 
-/** Composed right-Sidebar tab props for {@link CourseStageTab}. */
-export type CourseStageTabProps =
-  & PropsRuntime<'sidebar.right.pane.tab'>
-  & PropsRenderSlots<'course.qa.conversation'>
-  & Partial<InjectFace<CourseStageTabInjected>>
-  & PropsLocale<typeof NS>
-
-function toRemoteQaAnchor(anchor: QaAnchor): CourseRemoteQaAnchor {
-  return {
-    pane: anchor.pane,
-    ...(anchor.refId === undefined ? {} : { refId: anchor.refId }),
-    ...(anchor.lines === undefined ? {} : { lines: anchor.lines }),
-    ...(anchor.excerpt === undefined ? {} : { excerpt: anchor.excerpt }),
-    ...(anchor.moduleId === undefined ? {} : { moduleId: anchor.moduleId }),
-    ...(anchor.moduleKind === undefined ? {} : { moduleKind: anchor.moduleKind }),
-  }
-}
-
-function phaseDotState(phase: CoursePhase | null): StateDotState {
-  switch (phase) {
-    case 'PLANNING': return 'ongoing'
-    case 'TEACHING':
-    case 'COMPLETED': return 'done'
-    case 'CHECKPOINT':
-    case 'PAUSED_QA': return 'warning'
-    case 'IDLE':
-    case null: return 'idle'
-  }
-}
-
-function audioBackendLocaleKey(kind: TtsBackendKind | null): CourseLocaleKey | null {
-  switch (kind) {
-    case 'host-text-to-speech': return 'stage.audioBackendHost'
-    case 'browser-speech-synthesis': return 'stage.audioBackendSpeech'
-    case 'silent-timer': return 'stage.audioBackendSilent'
-    case null: return null
-  }
-}
-
-/**
- * Resolve which TTS backend is active for status reporting
- * (`'host-text-to-speech' | 'browser-speech-synthesis' | 'silent-timer'`).
- * @param params - voice toggle, autoplay state, active queue backend, Host status, and local capabilities.
- * @returns resolved backend kind for status presentation.
- */
-export function resolveDisplayedTtsBackend(params: {
-  readonly voiceEnabled: boolean
-  readonly autoplaySilentFallback: boolean
-  readonly activeBackend: TtsBackendKind | null
-  readonly hostTtsStatus: CourseTtsStatus | undefined
-  readonly primaryBackendAvailable: boolean
-  readonly browserSpeechAvailable: boolean
-}): TtsBackendKind {
-  if (!params.voiceEnabled || params.autoplaySilentFallback) {
-    return 'silent-timer'
-  }
-  if (params.activeBackend !== null) {
-    return params.activeBackend
-  }
-  if (params.hostTtsStatus !== undefined) {
-    if (params.hostTtsStatus.state === 'ready') return 'host-text-to-speech'
-    return params.browserSpeechAvailable ? 'browser-speech-synthesis' : 'silent-timer'
-  }
-  if (params.primaryBackendAvailable) {
-    return 'host-text-to-speech'
-  }
-  return params.browserSpeechAvailable ? 'browser-speech-synthesis' : 'silent-timer'
-}
-
-function isEditableShortcutTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  const tag = target.tagName
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
-  if (target.isContentEditable) return true
-  if (target.closest('[contenteditable="true"], .cm-editor') !== null) return true
-  return false
-}
-
-function isCourseStageTabParams(value: unknown): value is CourseStageTabParams {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
-  const record = value as Record<string, unknown>
-  if (record.beatId !== undefined && typeof record.beatId !== 'string') return false
-  if (
-    record.pane !== undefined
-    && record.pane !== 'math'
-    && record.pane !== 'code'
-    && record.pane !== 'sim'
-  ) {
-    return false
-  }
-  if (record.moduleId !== undefined && typeof record.moduleId !== 'string') return false
-  if (record.pendingSelectionExcerpt !== undefined && typeof record.pendingSelectionExcerpt !== 'string') {
-    return false
-  }
-  return (
-    record.beatId !== undefined
-    || record.pane !== undefined
-    || record.moduleId !== undefined
-    || record.pendingSelectionExcerpt !== undefined
-  )
-}
-
 interface PendingRaiseHand {
   readonly anchor: QaAnchor
   readonly label: string
   readonly mockWasPlaying: boolean
-}
-
-const PEDAGOGY_MODES: readonly { readonly id: PedagogyMode; readonly labelKey: CourseLocaleKey }[] = [
-  { id: 'lecture', labelKey: 'mode.lecture' },
-  { id: 'socratic', labelKey: 'mode.socratic' },
-  { id: 'workshop', labelKey: 'mode.workshop' },
-  { id: 'feynman', labelKey: 'mode.feynman' },
-  { id: 'roleplay', labelKey: 'mode.roleplay' },
-  { id: 'podcast', labelKey: 'mode.podcast' },
-  { id: 'deep_read', labelKey: 'mode.deepRead' },
-  { id: 'drill', labelKey: 'mode.drill' },
-]
-
-const STEERING_SIGNALS: readonly {
-  readonly id: CourseSteeringSignal
-  readonly labelKey: CourseLocaleKey
-}[] = [
-  { id: 'slower', labelKey: 'steer.slower' },
-  { id: 'faster', labelKey: 'steer.faster' },
-  { id: 'analogy', labelKey: 'steer.analogy' },
-  { id: 'hands_on', labelKey: 'steer.handsOn' },
-]
-
-const STAGE_VIEW_TABS: readonly {
-  readonly id: CourseStageViewMode
-  readonly labelKey: CourseLocaleKey
-}[] = [
-  { id: 'theater', labelKey: 'view.theater' },
-  { id: 'notes', labelKey: 'view.notes' },
-  { id: 'mindmap', labelKey: 'view.mindmap' },
-  { id: 'audio', labelKey: 'view.audio' },
-  { id: 'flashcards', labelKey: 'view.flashcards' },
-]
-
-function pedagogyModeLabelKey(mode: PedagogyMode): CourseLocaleKey {
-  return PEDAGOGY_MODES.find(item => item.id === mode)?.labelKey ?? 'mode.lecture'
-}
-
-function triggerBrowserDownload(artifact: CourseExportValue): void {
-  if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
-    return
-  }
-  const blob = new Blob([artifact.content], { type: artifact.mimeType })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = artifact.filename
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  URL.revokeObjectURL(url)
 }
 
 function ViewTabButton({
@@ -586,16 +404,20 @@ export function CourseStageView({
     return () => { observer.disconnect() }
   }, [])
 
-  const resolvedAudioOutput = useMemo(
-    () => audioOutput ?? getSharedCourseAudioOutput(),
+  const ownedAudioOutput = useMemo(
+    () => (audioOutput === undefined ? new CourseAudioOutput() : null),
     [audioOutput],
   )
+  useEffect(() => () => {
+    ownedAudioOutput?.dispose()
+  }, [ownedAudioOutput])
+  const resolvedAudioOutput = audioOutput ?? ownedAudioOutput ?? new CourseAudioOutput()
   const resolvedPlayer = useMemo<TtsPlaybackEngine>(
     () => ttsPlayer ?? createBrowserAudioPlayer({ audioOutput: resolvedAudioOutput }),
     [ttsPlayer, resolvedAudioOutput],
   )
   const resolvedAudioPrefs = useMemo(
-    () => audioPreferences ?? getSharedCourseAudioPreferences(),
+    () => audioPreferences ?? new CourseAudioPreferencesStore(),
     [audioPreferences],
   )
   const [audioPrefsSnapshot, setAudioPrefsSnapshot] = useState<CourseAudioPreferences>(
@@ -1019,15 +841,13 @@ export function CourseStageView({
 
   const handleAskSim = useCallback(
     (simState: SimStageState, readouts: Readonly<Record<string, number | string>>) => {
-      const summary = Object.entries(readouts)
-        .map(([k, v]) => `${k}=${String(v)}`)
-        .join(', ')
+      const excerpt = formatSimAskExcerpt(simState, readouts)
       const anchor: QaAnchor = {
         pane: 'sim',
         refId: simState.simId,
-        excerpt: summary.length > 0 ? `${simState.title} (${summary})` : simState.title,
+        excerpt,
       }
-      openRaiseHandPopover(anchor, anchor.excerpt ?? simState.title)
+      openRaiseHandPopover(anchor, excerpt)
     },
     [openRaiseHandPopover],
   )
@@ -2662,481 +2482,5 @@ export function CourseStageView({
         </footer>
       )}
     </div>
-  )
-}
-
-/**
- * Right-Sidebar tab body registered under `sidebar.right.pane.tab` with key
- * `@deepseek-ai/dsh-course`. Subscribes to the Session's `'course'` projection
- * via `useProjection('course')` and the active DSH theme via `useTheme(s => s.active)`,
- * wiring live `course` Remote actions and the embedded native Q&A child-session host.
- * @param props - composed slot runtime, Session projection hook, theme hook, remote actions, and locale props.
- * @returns three-in-one course stage tab body.
- */
-export function CourseStageTab({
-  useProjection,
-  useTheme,
-  useTabInfo,
-  SessionProvider,
-  renderSlot,
-  courseActions,
-  retainQaSession,
-  audioOutput,
-  ttsStatus,
-  sttStatus,
-  audioPreferences,
-  accountSignInAvailable,
-  openAccountSignIn,
-  toggleFullscreen,
-  toggleFloat,
-  onStageVisibilityChange,
-  openDocumentResource,
-  openWebInBrowser,
-  openTerminal,
-  t,
-}: CourseStageTabProps): ReactNode {
-  const projection = useProjection('course')
-  const activeTheme = typeof useTheme === 'function' ? useTheme(s => s.active) : undefined
-  const tabInfo = typeof useTabInfo === 'function' ? useTabInfo() : undefined
-  const [remoteError, setRemoteError] = useState<string | null>(null)
-  const [hostTtsStatus, setHostTtsStatus] = useState<CourseTtsStatus | undefined>(
-    () => ttsStatus?.getSnapshot(),
-  )
-  const [hostSttStatus, setHostSttStatus] = useState<CourseSttStatus | undefined>(
-    () => sttStatus?.getSnapshot(),
-  )
-  const [coStudyStatus, setCoStudyStatus] = useState<CourseCoStudyStatus | undefined>(undefined)
-
-  useEffect(() => {
-    const fetchCoStudy = courseActions?.getCoStudyStatus
-    if (fetchCoStudy === undefined) {
-      setCoStudyStatus(undefined)
-      return
-    }
-    let cancelled = false
-    void fetchCoStudy().then((res) => {
-      if (!cancelled && res.ok) setCoStudyStatus(res.value)
-    }, () => {})
-    return () => { cancelled = true }
-  }, [courseActions?.getCoStudyStatus])
-  const [canOpenSignIn, setCanOpenSignIn] = useState<boolean>(
-    () => accountSignInAvailable?.getSnapshot() ?? false,
-  )
-  const raiseHandAbortRef = useRef<AbortController | null>(null)
-
-  useEffect(() => {
-    if (onStageVisibilityChange === undefined) return
-    onStageVisibilityChange(tabInfo?.tab.visible ?? false)
-    return () => {
-      onStageVisibilityChange(false)
-    }
-  }, [onStageVisibilityChange, tabInfo?.tab.visible])
-
-  useEffect(() => {
-    if (ttsStatus === undefined) {
-      setHostTtsStatus(undefined)
-      return
-    }
-    setHostTtsStatus(ttsStatus.getSnapshot())
-    return ttsStatus.subscribe(() => {
-      setHostTtsStatus(ttsStatus.getSnapshot())
-    })
-  }, [ttsStatus])
-
-  useEffect(() => {
-    if (sttStatus === undefined) {
-      setHostSttStatus(undefined)
-      return
-    }
-    setHostSttStatus(sttStatus.getSnapshot())
-    return sttStatus.subscribe(() => {
-      setHostSttStatus(sttStatus.getSnapshot())
-    })
-  }, [sttStatus])
-
-  useEffect(() => {
-    if (accountSignInAvailable === undefined) {
-      setCanOpenSignIn(false)
-      return
-    }
-    setCanOpenSignIn(accountSignInAvailable.getSnapshot())
-    return accountSignInAvailable.subscribe(() => {
-      setCanOpenSignIn(accountSignInAvailable.getSnapshot())
-    })
-  }, [accountSignInAvailable])
-
-  useEffect(() => () => {
-    raiseHandAbortRef.current?.abort()
-    raiseHandAbortRef.current = null
-  }, [])
-
-  const handleStartCourse = useCallback(
-    async (topic: string, preferences?: CourseStartPreferences) => {
-      if (courseActions === undefined) return
-      setRemoteError(null)
-      try {
-        const result = await courseActions.startCourse({
-          topic,
-          ...(preferences?.targetLevel === undefined ? {} : { targetLevel: preferences.targetLevel }),
-          ...(preferences?.outlineGoal === undefined ? {} : { outlineGoal: preferences.outlineGoal }),
-          ...(preferences?.startMode === undefined ? {} : { startMode: preferences.startMode }),
-          ...(preferences?.pedagogyMode === undefined ? {} : { pedagogyMode: preferences.pedagogyMode }),
-        })
-        if (!result.ok) setRemoteError(result.error.message)
-      } catch (error: unknown) {
-        setRemoteError(error instanceof Error ? error.message : String(error))
-      }
-    },
-    [courseActions],
-  )
-
-  const handleUpdateOutlineChapters = useCallback(
-    async (chapters: readonly CourseOutlineChapter[], confirm: boolean) => {
-      if (courseActions?.updateOutlineChapters === undefined) return
-      setRemoteError(null)
-      try {
-        const result = await courseActions.updateOutlineChapters(chapters, confirm)
-        if (!result.ok) setRemoteError(result.error.message)
-      } catch (error: unknown) {
-        setRemoteError(error instanceof Error ? error.message : String(error))
-      }
-    },
-    [courseActions],
-  )
-
-  const handleRunLabCode = useCallback(
-    async (request: {
-      readonly moduleId?: string | undefined
-      readonly filePath: string
-      readonly language: string
-      readonly content: string
-    }): Promise<CodeRunOutput> => {
-      if (courseActions?.runLabCode === undefined) {
-        return {
-          stdout: '',
-          stderr: t('code.runnerUnavailable'),
-          exit_code: 1,
-        }
-      }
-      const result = await courseActions.runLabCode({
-        filePath: request.filePath,
-        language: request.language,
-        content: request.content,
-        ...(request.moduleId === undefined ? {} : { moduleId: request.moduleId }),
-      })
-      if (!result.ok) {
-        setRemoteError(result.error.message)
-        return {
-          stdout: '',
-          stderr: result.error.message,
-          exit_code: 1,
-        }
-      }
-      return result.value.runOutput
-    },
-    [courseActions, t],
-  )
-
-  const handleSubmitLabWork = useCallback(
-    async (request: {
-      readonly moduleId?: string | undefined
-      readonly filePath: string
-      readonly language: string
-      readonly content: string
-      readonly runOutput?: CodeRunOutput | undefined
-    }) => {
-      if (courseActions?.submitLabWork === undefined) return
-      setRemoteError(null)
-      try {
-        const result = await courseActions.submitLabWork({
-          filePath: request.filePath,
-          language: request.language,
-          content: request.content,
-          ...(request.moduleId === undefined ? {} : { moduleId: request.moduleId }),
-          ...(request.runOutput === undefined ? {} : { runOutput: request.runOutput }),
-        })
-        if (!result.ok) setRemoteError(result.error.message)
-      } catch (error: unknown) {
-        setRemoteError(error instanceof Error ? error.message : String(error))
-      }
-    },
-    [courseActions],
-  )
-
-  const handleWidgetAction = useCallback(
-    async (event: WidgetActionEvent) => {
-      if (courseActions?.submitWidgetAction === undefined) return
-      setRemoteError(null)
-      try {
-        const result = await courseActions.submitWidgetAction({
-          moduleId: event.moduleId,
-          widgetType: event.widgetType,
-          actionType: event.actionType,
-          summary: event.summary,
-          ...(event.payload === undefined ? {} : { payload: event.payload }),
-          ...(event.snapshotImage === undefined ? {} : { snapshotImage: event.snapshotImage }),
-        })
-        if (!result.ok) setRemoteError(result.error.message)
-      } catch (error: unknown) {
-        setRemoteError(error instanceof Error ? error.message : String(error))
-      }
-    },
-    [courseActions],
-  )
-
-  const handleAbortCourse = useCallback(
-    async () => {
-      if (courseActions === undefined) return
-      setRemoteError(null)
-      try {
-        const result = await courseActions.abortCourse(t('stage.abortConfirm'))
-        if (!result.ok) setRemoteError(result.error.message)
-      } catch (error: unknown) {
-        setRemoteError(error instanceof Error ? error.message : String(error))
-      }
-    },
-    [courseActions, t],
-  )
-
-  const handleRaiseHand = useCallback(
-    async (
-      anchor: QaAnchor,
-      detail?: {
-        readonly question?: string | undefined
-        readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>
-        readonly audioOffsetMs: number
-      },
-    ): Promise<boolean> => {
-      if (courseActions === undefined) return false
-      setRemoteError(null)
-      raiseHandAbortRef.current?.abort()
-      const controller = new AbortController()
-      raiseHandAbortRef.current = controller
-      try {
-        const result = await courseActions.raiseHand(
-          {
-            anchor: toRemoteQaAnchor(anchor),
-            ...(detail?.question === undefined ? {} : { question: detail.question }),
-            ...(detail?.simParamsSnapshot === undefined ? {} : { simParamsSnapshot: detail.simParamsSnapshot }),
-            audioOffsetMs: detail?.audioOffsetMs ?? 0,
-          },
-          controller.signal,
-        )
-        if (controller.signal.aborted) return false
-        if (!result.ok) {
-          setRemoteError(result.error.message)
-          return false
-        }
-        return true
-      } catch (error: unknown) {
-        if (!controller.signal.aborted) {
-          setRemoteError(error instanceof Error ? error.message : String(error))
-        }
-        return false
-      }
-    },
-    [courseActions],
-  )
-
-  const handleResumeFromQa = useCallback(
-    async (qaSessionId: string, summaryNote?: string) => {
-      if (courseActions === undefined) return
-      setRemoteError(null)
-      try {
-        const result = await courseActions.resumeFromQa(qaSessionId as SessionId, summaryNote)
-        if (!result.ok) setRemoteError(result.error.message)
-      } catch (error: unknown) {
-        setRemoteError(error instanceof Error ? error.message : String(error))
-      }
-    },
-    [courseActions],
-  )
-
-  const handleSubmitCheckpoint = useCallback(
-    async (checkpointId: string, answer: string, elapsedMs: number) => {
-      if (courseActions === undefined) return
-      setRemoteError(null)
-      try {
-        const result = await courseActions.submitCheckpoint(checkpointId, answer, elapsedMs)
-        if (!result.ok) setRemoteError(result.error.message)
-      } catch (error: unknown) {
-        setRemoteError(error instanceof Error ? error.message : String(error))
-      }
-    },
-    [courseActions],
-  )
-
-  const handleSkipCheckpoint = useCallback(
-    async (checkpointId: string) => {
-      if (courseActions === undefined) return
-      setRemoteError(null)
-      try {
-        const result = await courseActions.skipCheckpoint(checkpointId)
-        if (!result.ok) setRemoteError(result.error.message)
-      } catch (error: unknown) {
-        setRemoteError(error instanceof Error ? error.message : String(error))
-      }
-    },
-    [courseActions],
-  )
-
-  const handleSetPedagogyMode = useCallback(
-    async (mode: PedagogyMode) => {
-      if (courseActions?.setPedagogyMode === undefined) return
-      setRemoteError(null)
-      try {
-        const result = await courseActions.setPedagogyMode(mode)
-        if (!result.ok) setRemoteError(result.error.message)
-      } catch (error: unknown) {
-        setRemoteError(error instanceof Error ? error.message : String(error))
-      }
-    },
-    [courseActions],
-  )
-
-  const handleSteerCourse = useCallback(
-    async (signal: CourseSteeringSignal, note?: string) => {
-      if (courseActions?.steerCourse === undefined) return
-      setRemoteError(null)
-      try {
-        const result = await courseActions.steerCourse(signal, note)
-        if (!result.ok) setRemoteError(result.error.message)
-      } catch (error: unknown) {
-        setRemoteError(error instanceof Error ? error.message : String(error))
-      }
-    },
-    [courseActions],
-  )
-
-  const handleExportCourse = useCallback(
-    async (format: CourseExportFormat): Promise<CourseExportValue> => {
-      if (courseActions?.exportCourse !== undefined) {
-        const result = await courseActions.exportCourse(format)
-        if (result.ok) return result.value
-        setRemoteError(result.error.message)
-      }
-      if (projection !== null && projection !== undefined) {
-        return buildCourseExportArtifact(projection, format)
-      }
-      throw new Error('No active course to export')
-    },
-    [courseActions, projection],
-  )
-
-  const handleTranscribeVoice = useMemo<CourseVoiceTranscriber | undefined>(() => {
-    const fn = courseActions?.transcribeVoice
-    if (fn === undefined) return undefined
-    return async (request, signal) => {
-      const result = await fn(request, signal)
-      if (!result.ok) throw new Error(result.error.message)
-      return result.value
-    }
-  }, [courseActions?.transcribeVoice])
-
-  const handleShareCoStudy = useCallback(async (): Promise<CourseCoStudyShareInfo | null> => {
-    const fn = courseActions?.shareCoStudyClassroom
-    if (fn === undefined) return null
-    setRemoteError(null)
-    try {
-      const res = await fn(projection?.outline?.title ?? projection?.planningTopic ?? undefined)
-      if (!res.ok) {
-        setRemoteError(res.error.message)
-        return null
-      }
-      setCoStudyStatus(prev => ({
-        available: true,
-        activeShares: [res.value, ...(prev?.activeShares.filter(s => s.shareId !== res.value.shareId) ?? [])],
-      }))
-      return res.value
-    } catch (error: unknown) {
-      setRemoteError(error instanceof Error ? error.message : String(error))
-      return null
-    }
-  }, [courseActions?.shareCoStudyClassroom, projection?.outline?.title, projection?.planningTopic])
-
-  const liveQaHost = useMemo<LiveQaHost | undefined>(() => {
-    if (retainQaSession === undefined) {
-      return undefined
-    }
-    return {
-      retainSession: retainQaSession,
-      SessionProvider,
-      renderConversation: () => renderSlot(COURSE_QA_CONVERSATION_SLOT, {}),
-    }
-  }, [retainQaSession, SessionProvider, renderSlot])
-
-  const liveTtsBackend = useMemo(() => {
-    const synthesizeBeat = courseActions?.synthesizeBeat
-    if (synthesizeBeat === undefined) return undefined
-    return createHostStreamTtsBackend((request, signal) => synthesizeBeat(
-      {
-        beatId: request.beatId,
-        ...(request.voice === undefined ? {} : { voice: request.voice }),
-        ...(request.speechRate === undefined ? {} : { speechRate: request.speechRate }),
-      },
-      signal,
-    ))
-  }, [courseActions?.synthesizeBeat])
-
-  const handleDismissRemoteError = useCallback(() => {
-    setRemoteError(null)
-  }, [])
-
-  const handleToggleFloat = useMemo(() => {
-    if (toggleFloat === undefined || tabInfo === undefined) return undefined
-    return () => {
-      toggleFloat(tabInfo.tab.id, tabInfo.panel.id, tabInfo.panel.isFloating)
-    }
-  }, [toggleFloat, tabInfo])
-
-  const navigationRequest = useMemo(() => {
-    if (tabInfo === undefined) return undefined
-    const rawParams = tabInfo.tab.navigation.params
-    if (!isCourseStageTabParams(rawParams)) return undefined
-    return {
-      revision: tabInfo.tab.navigation.revision,
-      params: rawParams,
-    }
-  }, [tabInfo])
-
-  return (
-    <CourseStageView
-      projection={projection}
-      theme={activeTheme}
-      ttsBackend={liveTtsBackend}
-      audioOutput={audioOutput}
-      audioPreferences={audioPreferences}
-      hostTtsStatus={hostTtsStatus}
-      hostSttStatus={hostSttStatus}
-      onTranscribeVoice={handleTranscribeVoice}
-      onSetPedagogyMode={courseActions?.setPedagogyMode === undefined ? undefined : handleSetPedagogyMode}
-      onSteerCourse={courseActions?.steerCourse === undefined ? undefined : handleSteerCourse}
-      onExportCourse={handleExportCourse}
-      coStudyStatus={coStudyStatus}
-      onShareCoStudy={courseActions?.shareCoStudyClassroom === undefined ? undefined : handleShareCoStudy}
-      onSignInForTts={canOpenSignIn ? openAccountSignIn : undefined}
-      onStartCourse={courseActions === undefined ? undefined : handleStartCourse}
-      onAbortCourse={courseActions === undefined ? undefined : handleAbortCourse}
-      onRaiseHand={courseActions === undefined ? undefined : handleRaiseHand}
-      onResumeFromQa={courseActions === undefined ? undefined : handleResumeFromQa}
-      onSubmitCheckpoint={courseActions === undefined ? undefined : handleSubmitCheckpoint}
-      onSkipCheckpoint={courseActions === undefined ? undefined : handleSkipCheckpoint}
-      onUpdateOutlineChapters={courseActions?.updateOutlineChapters === undefined ? undefined : handleUpdateOutlineChapters}
-      onRunLabCode={courseActions?.runLabCode === undefined ? undefined : handleRunLabCode}
-      onSubmitLabWork={courseActions?.submitLabWork === undefined ? undefined : handleSubmitLabWork}
-      onOpenDocument={openDocumentResource}
-      onOpenWeb={openWebInBrowser}
-      onOpenTerminal={openTerminal}
-      onWidgetAction={courseActions?.submitWidgetAction === undefined ? undefined : handleWidgetAction}
-      liveQaHost={liveQaHost}
-      remoteError={remoteError}
-      onDismissRemoteError={handleDismissRemoteError}
-      isFullscreen={tabInfo?.sidebar.fullscreen ?? false}
-      onToggleFullscreen={toggleFullscreen}
-      isFloating={tabInfo?.panel.isFloating ?? false}
-      onToggleFloat={handleToggleFloat}
-      navigationRequest={navigationRequest}
-      t={t}
-    />
   )
 }

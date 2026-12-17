@@ -21,6 +21,7 @@ import {
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AnnotatedBlock, AnnotatedTerm, CanvasStageModule } from '../../types.ts'
 import type { NS } from '../locales.ts'
+import { useStageMarkdownAndLightboxLabels } from './stage-shared.ts'
 import css from './AnnotatedCanvas.module.css'
 
 /** Inputs of {@link AnnotatedCanvas}. */
@@ -232,18 +233,7 @@ function AnnotatedBlockCard({
 export function AnnotatedCanvas({ module, onAskBlock, t }: AnnotatedCanvasProps): ReactNode {
   const [lightboxImage, setLightboxImage] = useState<{ readonly src: string; readonly alt: string } | null>(null)
 
-  const markdownLabels = useMemo<MarkdownLabels>(() => ({
-    code: {
-      copyLabel: t('code.copyCode'),
-      copiedLabel: t('math.copied'),
-    },
-    footnotes: t('stage.markdownFootnotes'),
-  }), [t])
-
-  const lightboxLabels = useMemo(() => ({
-    dialog: t('canvas.lightboxDialog'),
-    close: t('canvas.lightboxClose'),
-  }), [t])
+  const { markdownLabels, lightboxLabels } = useStageMarkdownAndLightboxLabels(t)
 
   const handleOpenLightbox = useCallback((src: string, alt: string) => {
     setLightboxImage({ src, alt })

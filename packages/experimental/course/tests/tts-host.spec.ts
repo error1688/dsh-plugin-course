@@ -3,10 +3,8 @@ import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import TextToSpeech from '@deepseek-ai/dsh-text-to-speech'
 import type { SynthesisInput, SynthesisProvider, SynthesisProviderId } from '@deepseek-ai/dsh-text-to-speech/types'
-import {
-  CourseError,
-  createHostTextToSpeechBackend,
-} from '../src/index.ts'
+import { CourseError } from '../src/errors.ts'
+import { createHostTextToSpeechBackend } from '../src/tts-host.ts'
 
 function createMockPcmProvider(
   id: SynthesisProviderId,

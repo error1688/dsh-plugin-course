@@ -14,7 +14,8 @@ import { createInitialCourseState, transitionCourseState } from '../src/state-ma
 import { CodeStage } from '../src/client/stage/CodeStage.tsx'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { CourseQaConversation, CourseStageTabTitle } from '../src/client/stage/CourseSlotViews.tsx'
-import { CourseStageTab, CourseStageView } from '../src/client/stage/CourseStage.tsx'
+import { CourseStageView } from '../src/client/stage/CourseStage.tsx'
+import { CourseStageTab } from '../src/client/stage/CourseStageTab.tsx'
 import {
   COURSE_CLIENT_TOOL_NAMES,
   CourseInputDock,

@@ -96,23 +96,23 @@
 }
 
 .backdropCafe {
-  background: linear-gradient(135deg, color-mix(in srgb, #d97706 12%, var(--dsw-alias-card-fill)), var(--dsw-alias-card-fill));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, var(--dsw-alias-card-fill)), var(--dsw-alias-card-fill));
 }
 
 .backdropOffice {
-  background: linear-gradient(135deg, color-mix(in srgb, #2563eb 10%, var(--dsw-alias-card-fill)), var(--dsw-alias-card-fill));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, var(--dsw-alias-card-fill)), var(--dsw-alias-card-fill));
 }
 
 .backdropAirport {
-  background: linear-gradient(135deg, color-mix(in srgb, #0284c7 12%, var(--dsw-alias-card-fill)), var(--dsw-alias-card-fill));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, var(--dsw-alias-card-fill)), var(--dsw-alias-card-fill));
 }
 
 .backdropClinic {
-  background: linear-gradient(135deg, color-mix(in srgb, #059669 11%, var(--dsw-alias-card-fill)), var(--dsw-alias-card-fill));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--dsw-alias-state-success-primary) 11%, var(--dsw-alias-card-fill)), var(--dsw-alias-card-fill));
 }
 
 .backdropStage {
-  background: linear-gradient(135deg, color-mix(in srgb, #7c3aed 11%, var(--dsw-alias-card-fill)), var(--dsw-alias-card-fill));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--dsw-alias-state-error-primary) 11%, var(--dsw-alias-card-fill)), var(--dsw-alias-card-fill));
 }
 
 .sceneHeadingRow {

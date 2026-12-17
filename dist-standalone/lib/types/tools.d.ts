@@ -6,11 +6,11 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { CourseService } from './index.ts';
 /** Lifecycle tool names gating `IDLE -> PLANNING -> TEACHING -> COMPLETED` transitions. */
-export declare const COURSE_LIFECYCLE_TOOL_NAMES: readonly ['course_start_planning', 'course_commit_outline', 'course_complete'];
+export declare const COURSE_LIFECYCLE_TOOL_NAMES: readonly ["course_start_planning", "course_commit_outline", "course_complete"];
 /** Teaching-stage tool names unlocked exclusively during `TEACHING`. */
-export declare const COURSE_TEACHING_TOOL_NAMES: readonly ['math_append_step', 'code_apply_patch', 'stage_mount_sim', 'stage_present', 'stage_patch', 'stage_layout', 'speak_beat', 'checkpoint_prompt'];
+export declare const COURSE_TEACHING_TOOL_NAMES: readonly ["math_append_step", "code_apply_patch", "stage_mount_sim", "stage_present", "stage_patch", "stage_layout", "speak_beat", "checkpoint_prompt"];
 /** Cross-session personal learning memory tool names. */
-export declare const COURSE_MEMORY_TOOL_NAMES: readonly ['learner_memory'];
+export declare const COURSE_MEMORY_TOOL_NAMES: readonly ["learner_memory"];
 /** All tool names registered by `@deepseek-ai/dsh-course`. */
 export declare const COURSE_TOOL_NAMES: readonly ["course_start_planning", "course_commit_outline", "course_complete", "math_append_step", "code_apply_patch", "stage_mount_sim", "stage_present", "stage_patch", "stage_layout", "speak_beat", "checkpoint_prompt", "learner_memory"];
 /**

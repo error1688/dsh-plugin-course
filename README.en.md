@@ -80,15 +80,15 @@ A **Learning Hub** appears in the left sidebar:
 
 ## Install
 
-Requires DSH `0.3.0-alpha.1` or a later 0.3 release. Run:
+Requires DSH `0.3.0-rc.3` or a later 0.3 release. Run:
 
 ```sh
-dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.5.1&path:dist-standalone"
+dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.6.0&path:dist-standalone"
 ```
 
 It is enabled right away; nothing else to configure.
 
-Still on DSH 0.2.x? Replace `#v0.5.1` with `#cc936e47061cc4da303eb6f5c6b29838159c6015` (plugin 0.1.0, the original maths/code/simulation version only).
+Still on DSH `0.3.0-alpha.1`? Replace `#v0.6.0` with `#v0.5.1`. Still on DSH 0.2.x? Replace `#v0.6.0` with `#cc936e47061cc4da303eb6f5c6b29838159c6015` (plugin 0.1.0, the original maths/code/simulation version only).
 
 ## About sound
 
@@ -129,9 +129,9 @@ Developing inside the DSH source:
 
 ```bash
 git clone https://github.com/deepseek-ai/deepseek-harness
-cd deepseek-harness && git checkout dsh-v0.3.0-alpha.1
+cd deepseek-harness && git checkout dsh-v0.3.0-rc.3
 cp -r <this repo>/packages/experimental/course <this repo>/packages/experimental/course-bundle packages/experimental/
-git apply <this repo>/repo-patches/deepseek-harness-dsh-v0.3.0-alpha.1.patch
+git apply <this repo>/repo-patches/deepseek-harness-dsh-v0.3.0-rc.3.patch
 pnpm install
 ```
 

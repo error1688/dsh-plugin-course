@@ -6,7 +6,7 @@ This package combines the course runtime plugin (`@deepseek-ai/dsh-course`), its
 
 ## Compatibility
 
-- `engines.dsh`: `^0.3.0-alpha.1`
+- `engines.dsh`: `^0.3.0-rc.3`
 - Host services supplied by the running DSH installation via `peerDependencies`: `@deepseek-ai/cordis`, `@deepseek-ai/dsh-*`, `@deepseek-ai/dsh-text-to-speech`, `@deepseek-ai/dsh-text-to-speech-deepseek`, `@deepseek-ai/schemastery`, and `zod`.
 
 ## Install in DSH
@@ -14,13 +14,13 @@ This package combines the course runtime plugin (`@deepseek-ai/dsh-course`), its
 Pin a full 40-character commit SHA from this repository so `dsh plugin update` tracks updates cleanly:
 
 ```sh
-dsh plugin --profile web add github:error1688/dsh-plugin-course#<40-char-commit>
+dsh plugin --profile web add github:deepseek-ai/dsh-plugin-course#<40-char-commit>
 ```
 
 If this package lives in a subdirectory of the repository (for example `dist-standalone`), append `&path:<subdir>` (note the colon):
 
 ```sh
-dsh plugin --profile web add "github:error1688/dsh-plugin-course#<40-char-commit>&path:dist-standalone"
+dsh plugin --profile web add "github:deepseek-ai/dsh-plugin-course#<40-char-commit>&path:dist-standalone"
 ```
 
 ## Manage or remove

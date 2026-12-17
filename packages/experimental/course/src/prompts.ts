@@ -14,6 +14,7 @@ import type {} from '@deepseek-ai/dsh-system-prompt'
 import { assertNever } from './assert-never.ts'
 import { CourseError } from './errors.ts'
 import type { CourseService } from './index.ts'
+import { COURSE_TOOL_NAMES } from './tools.ts'
 import type { CourseState, CourseSteeringSignal, PedagogyMode } from './types.ts'
 
 /** SystemPrompt section name for dynamic phase-scoped course instructions. */
@@ -309,7 +310,7 @@ export function buildCourseQaTutorPrompt(serializedContext: string): string {
     'You are answering a learner who paused an interactive lesson to ask about a specific circled item on the Course Stage.',
     '- Focus directly on the circled anchor and the learner\'s question; reply in the learner\'s language and go straight to the core insight concisely unless the learner explicitly asks for a full derivation.',
     '- Write crisp plain paragraphs (math notation allowed); avoid multi-level headings (`##`/`###`), horizontal dividers (`---`), or long essay outlines.',
-    '- NEVER call main-course lifecycle or stage tools (`course_start_planning`, `course_commit_outline`, `course_complete`, `math_append_step`, `code_apply_patch`, `stage_mount_sim`, `speak_beat`, `checkpoint_prompt`).',
+    `- NEVER call main-course lifecycle, stage, or learner-memory tools (${COURSE_TOOL_NAMES.map(name => `\`${name}\``).join(', ')}).`,
     ...(focusPreview.length === 0 ? [] : ['', 'Captured stage context:', focusPreview]),
   ].join('\n')
 }

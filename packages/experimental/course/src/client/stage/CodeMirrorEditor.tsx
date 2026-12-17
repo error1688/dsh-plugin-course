@@ -12,13 +12,13 @@ import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField } fr
 import type { Extension } from '@codemirror/state'
 import { Decoration, EditorView, lineNumbers } from '@codemirror/view'
 import type { DecorationSet } from '@codemirror/view'
-import { HighlightStyle, LanguageDescription, syntaxHighlighting } from '@codemirror/language'
-import { languages } from '@codemirror/language-data'
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { python } from '@codemirror/lang-python'
 import { javascript } from '@codemirror/lang-javascript'
 import type { CodeFileState } from '../../types.ts'
 import type { LatestCodePatchEffect } from '../beat-player.ts'
+import { createStreamLanguageExtension } from './codemirror-stream-langs.ts'
 import css from './CodeStage.module.css'
 
 /** Inputs of {@link CodeMirrorEditor}. */
@@ -86,8 +86,6 @@ const selectedLineField = StateField.define<DecorationSet>({
   provide: field => EditorView.decorations.from(field),
 })
 
-const languageCache = new Map<string, Extension>()
-
 function normalizeLanguageKey(language: string): string {
   const normalized = language.trim().toLowerCase()
   if (normalized === 'py') return 'python'
@@ -98,53 +96,30 @@ function normalizeLanguageKey(language: string): string {
   return normalized
 }
 
-function syncLanguageExtensionFor(languageKey: string): Extension | null {
-  const cached = languageCache.get(languageKey)
-  if (cached !== undefined) return cached
-
-  if (languageKey === 'python') {
-    const ext = python()
-    languageCache.set(languageKey, ext)
-    return ext
-  }
-  if (languageKey === 'typescript') {
-    const ext = javascript({ typescript: true })
-    languageCache.set(languageKey, ext)
-    return ext
-  }
-  if (languageKey === 'tsx') {
-    const ext = javascript({ typescript: true, jsx: true })
-    languageCache.set(languageKey, ext)
-    return ext
-  }
-  if (languageKey === 'javascript' || languageKey === 'jsx') {
-    const ext = javascript({ jsx: languageKey === 'jsx' })
-    languageCache.set(languageKey, ext)
-    return ext
-  }
-  return null
-}
-
-async function resolveAsyncLanguageExtension(
+function resolveLanguageExtension(
+  cache: Map<string, Extension>,
   languageKey: string,
   filePath: string,
-): Promise<Extension> {
-  const syncExt = syncLanguageExtensionFor(languageKey)
-  if (syncExt !== null) return syncExt
+): Extension {
+  const cacheKey = `${languageKey}|${filePath.slice(Math.max(0, filePath.lastIndexOf('.')))}`
+  const cached = cache.get(cacheKey)
+  if (cached !== undefined) return cached
 
-  const desc = LanguageDescription.matchLanguageName(languages, languageKey, true)
-    ?? LanguageDescription.matchFilename(languages, filePath)
-  if (desc === null) {
-    languageCache.set(languageKey, [])
-    return []
+  let ext: Extension
+  if (languageKey === 'python') {
+    ext = python()
+  } else if (languageKey === 'typescript') {
+    ext = javascript({ typescript: true })
+  } else if (languageKey === 'tsx') {
+    ext = javascript({ typescript: true, jsx: true })
+  } else if (languageKey === 'javascript' || languageKey === 'jsx') {
+    ext = javascript({ jsx: languageKey === 'jsx' })
+  } else {
+    ext = createStreamLanguageExtension(languageKey, filePath) ?? []
   }
-  try {
-    const support = await desc.load()
-    languageCache.set(languageKey, support)
-    return support
-  } catch {
-    return []
-  }
+
+  cache.set(cacheKey, ext)
+  return ext
 }
 
 /** Syntax highlight rules bound directly to ui-theme's `--shiki-token-*` variables. */
@@ -266,6 +241,7 @@ export default function CodeMirrorEditor({
   const viewRef = useRef<EditorView | null>(null)
   const languageCompartmentRef = useRef(new Compartment())
   const editableCompartmentRef = useRef(new Compartment())
+  const languageCacheRef = useRef(new Map<string, Extension>())
   const mountedFileRef = useRef<{ path: string; revision: number } | null>(null)
   const appliedLanguageRef = useRef<string | null>(null)
   const applyingExternalRef = useRef(false)
@@ -281,7 +257,7 @@ export default function CodeMirrorEditor({
     if (container === null || viewRef.current !== null) return
 
     const initialLangKey = normalizeLanguageKey(activeFile.language)
-    const initialLang = syncLanguageExtensionFor(initialLangKey) ?? []
+    const initialLang = resolveLanguageExtension(languageCacheRef.current, initialLangKey, activeFile.filePath)
     const state = EditorState.create({
       doc: effectiveContent,
       extensions: [
@@ -321,7 +297,7 @@ export default function CodeMirrorEditor({
     })
     viewRef.current = view
     mountedFileRef.current = { path: activeFile.filePath, revision: activeFile.revision }
-    appliedLanguageRef.current = syncLanguageExtensionFor(initialLangKey) !== null ? initialLangKey : null
+    appliedLanguageRef.current = `${initialLangKey}|${activeFile.filePath}`
 
     return () => {
       view.destroy()
@@ -389,24 +365,15 @@ export default function CodeMirrorEditor({
     view.dispatch({ effects: setSelectedLineEffect.of(selectedLineNumber) })
   }, [selectedLineNumber])
 
-  // Load any language grammar via `@codemirror/language-data` asynchronously when needed.
+  // Reconfigure the syntax grammar synchronously when language or file extension changes.
   const langKey = normalizeLanguageKey(activeFile.language)
   useEffect(() => {
     const view = viewRef.current
-    if (view === null || appliedLanguageRef.current === langKey) return
-    const syncExt = syncLanguageExtensionFor(langKey)
-    if (syncExt !== null) {
-      view.dispatch({ effects: languageCompartmentRef.current.reconfigure(syncExt) })
-      appliedLanguageRef.current = langKey
-      return
-    }
-    let cancelled = false
-    void resolveAsyncLanguageExtension(langKey, activeFile.filePath).then((ext) => {
-      if (cancelled || viewRef.current !== view) return
-      view.dispatch({ effects: languageCompartmentRef.current.reconfigure(ext) })
-      appliedLanguageRef.current = langKey
-    })
-    return () => { cancelled = true }
+    const targetKey = `${langKey}|${activeFile.filePath}`
+    if (view === null || appliedLanguageRef.current === targetKey) return
+    const ext = resolveLanguageExtension(languageCacheRef.current, langKey, activeFile.filePath)
+    view.dispatch({ effects: languageCompartmentRef.current.reconfigure(ext) })
+    appliedLanguageRef.current = targetKey
   }, [langKey, activeFile.filePath])
 
   return <div ref={hostRef} className={css.editorHost} data-testid="course-codemirror-host" />

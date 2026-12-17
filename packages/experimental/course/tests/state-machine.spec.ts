@@ -1,14 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import {
-  COURSE_TRANSITIONS,
-  CourseError,
-  canTransition,
-  createInitialCourseState,
-  DEFAULT_COURSE_CONFIG,
-  transitionCourseState,
-} from '../src/index.ts'
-import type { CourseEvent, CoursePhase, CourseState } from '../src/index.ts'
+import { COURSE_TRANSITIONS } from '../src/state-machine.ts'
+import { CourseError } from '../src/errors.ts'
+import { canTransition, createInitialCourseState, DEFAULT_COURSE_CONFIG, transitionCourseState } from '../src/state-machine.ts'
+import type { CourseEvent, CoursePhase, CourseState } from '../src/types.ts'
 
 const qaId = SessionId('session-qa-1')
 const qaIdOther = SessionId('session-qa-2')

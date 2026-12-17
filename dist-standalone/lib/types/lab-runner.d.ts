@@ -32,6 +32,8 @@ export declare function executeCourseLabCode(ctx: Context, input: {
     readonly language: string;
     readonly content: string;
     readonly maxCodeBytes: number;
+    readonly timeoutMs?: number | undefined;
+    readonly maxOutputBytes?: number | undefined;
     readonly session?: Session | undefined;
     readonly workdir?: string | undefined;
     readonly sandboxPolicy?: ShellExecRequest['sandboxPolicy'];

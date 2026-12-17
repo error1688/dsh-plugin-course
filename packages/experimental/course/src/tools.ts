@@ -8,7 +8,8 @@ import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { defineTool, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
-import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition, ToolRegistry, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import { UserQuestionError } from '@deepseek-ai/dsh-user-questions'
 import { snapshotJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import { CourseError } from './errors.ts'
@@ -24,6 +25,8 @@ import type {
   CoursePane,
   CoursePhase,
   CourseState,
+  LabFileOverlayFields,
+  LabMode,
   SimControl,
   SimParamValue,
   SimReferenceImage,
@@ -82,6 +85,7 @@ function assertAllowedPhase(
   service: CourseService,
   session: Session,
   expectedPhase: CoursePhase | readonly CoursePhase[],
+  callId?: string,
 ): void {
   if (session.header.origin === 'side' || session.header.origin === 'subagent') {
     throw new CourseError(
@@ -89,6 +93,7 @@ function assertAllowedPhase(
       'COURSE_TOOL_FORBIDDEN_IN_STATE',
     )
   }
+  if (service.hasHandledCall(session, callId)) return
   const { phase } = service.getState(session)
   const allowed = Array.isArray(expectedPhase) ? expectedPhase : [expectedPhase]
   if (!allowed.includes(phase)) {
@@ -98,6 +103,96 @@ function assertAllowedPhase(
       'COURSE_TOOL_FORBIDDEN_IN_STATE',
     )
   }
+}
+
+const RUN_OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    command: { type: 'string' },
+    stdout: { type: 'string', required: true },
+    stderr: { type: 'string', required: true },
+    exit_code: { type: 'integer', required: true },
+  },
+} as const
+
+interface RawHunkInput {
+  readonly start_line: number
+  readonly delete_count: number
+  readonly insert_lines: readonly string[]
+  readonly annotation?: string | undefined
+}
+
+interface RawRunOutputInput {
+  readonly command?: string | undefined
+  readonly stdout: string
+  readonly stderr: string
+  readonly exit_code: number
+}
+
+interface RawLabPatchOverlayInput {
+  readonly base_revision?: number | undefined
+  readonly full_content?: string | undefined
+  readonly hunks?: readonly RawHunkInput[] | undefined
+  readonly highlight_lines?: readonly number[] | undefined
+  readonly run_output?: RawRunOutputInput | undefined
+  readonly lab_mode?: LabMode | undefined
+  readonly previous_content?: string | undefined
+  readonly starter_content?: string | undefined
+  readonly runnable?: boolean | undefined
+  readonly local_path?: string | undefined
+}
+
+function normalizeCodeHunks(raw: readonly RawHunkInput[] | undefined): readonly CodeHunk[] | undefined {
+  return raw?.map(hunk => ({
+    start_line: hunk.start_line,
+    delete_count: hunk.delete_count,
+    insert_lines: hunk.insert_lines,
+    ...(hunk.annotation === undefined ? {} : { annotation: hunk.annotation }),
+  }))
+}
+
+function normalizeRunOutput(raw: RawRunOutputInput | undefined): CodeRunOutput | undefined {
+  if (raw === undefined) return undefined
+  return {
+    ...(raw.command === undefined ? {} : { command: raw.command }),
+    stdout: raw.stdout,
+    stderr: raw.stderr,
+    exit_code: raw.exit_code,
+  }
+}
+
+function extractLabOverlayFields(args: RawLabPatchOverlayInput): LabFileOverlayFields {
+  const hunks = normalizeCodeHunks(args.hunks)
+  const runOutput = normalizeRunOutput(args.run_output)
+  return {
+    ...(args.base_revision === undefined ? {} : { baseRevision: args.base_revision }),
+    ...(args.full_content === undefined ? {} : { fullContent: args.full_content }),
+    ...(hunks === undefined ? {} : { hunks }),
+    ...(args.highlight_lines === undefined ? {} : { highlightLines: args.highlight_lines }),
+    ...(runOutput === undefined ? {} : { runOutput }),
+    ...(args.lab_mode === undefined ? {} : { labMode: args.lab_mode }),
+    ...(args.previous_content === undefined ? {} : { previousContent: args.previous_content }),
+    ...(args.starter_content === undefined ? {} : { starterContent: args.starter_content }),
+    ...(args.runnable === undefined ? {} : { runnable: args.runnable }),
+    ...(args.local_path === undefined ? {} : { localPath: args.local_path }),
+  }
+}
+
+const LEGACY_STEM_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'math_append_step',
+  'code_apply_patch',
+  'stage_mount_sim',
+])
+
+function sessionOfScope(scope: ScopeKey | undefined): Session | undefined {
+  if (scope === undefined || typeof scope !== 'object') return undefined
+  if (!('session' in scope)) return undefined
+  const candidate = (scope as { readonly session?: unknown }).session
+  if (typeof candidate === 'object' && candidate !== null && 'id' in candidate && 'header' in candidate) {
+    return candidate as Session
+  }
+  return undefined
 }
 
 function formatAdvisorySuffix(advisories: readonly string[] | undefined): string {
@@ -563,47 +658,46 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
     name: 'course_start_planning',
     host: 'independent',
     description:
-      'Start a course from IDLE or COMPLETED. Set start_mode="instant" for quick conceptual walkthroughs that '
-      + 'enter TEACHING immediately; use default start_mode="planned" for multi-chapter courses with verification '
-      + 'and optional collaborative chapter outline review.',
+      'Start an interactive course from IDLE or COMPLETED (discloses stage tools on the next step). '
+      + 'Use start_mode="instant" to jump directly into TEACHING or default "planned" for outline review.',
     parameters: {
       topic: {
         type: 'string',
         required: true,
-        description: 'Topic of the interactive course to prepare or teach.',
+        description: 'Course topic.',
       },
       title: {
         type: 'string',
-        description: 'Optional course title (used immediately when start_mode is "instant").',
+        description: 'Optional course title (used immediately in instant mode).',
       },
       outline_goal: {
         type: 'string',
-        description: 'Concise learning objectives the learner should master by the end of the lesson.',
+        description: 'Concise learning goal.',
       },
       target_level: {
         type: 'string',
-        description: 'Target audience background or difficulty level (e.g. "beginner", "undergraduate").',
+        description: 'Learner level (e.g. "beginner", "undergraduate").',
       },
       planned_beats_count: {
         type: 'integer',
-        description: 'Estimated number of teaching beats (>= 1) planned for the lesson.',
+        description: 'Estimated teaching beats (>= 1).',
       },
       start_mode: {
         type: 'string',
         enum: ['planned', 'instant'],
         default: 'planned',
-        description: '"planned" enters PLANNING; "instant" skips PLANNING and unlocks teaching tools immediately.',
+        description: '"planned" enters PLANNING; "instant" enters TEACHING immediately.',
       },
       pedagogy_mode: {
         type: 'string',
         enum: PEDAGOGY_MODE_ENUM,
-        description: 'Optional teaching pedagogy mode (lecture, socratic, workshop, feynman, roleplay, podcast, deep_read, drill).',
+        description: 'Teaching pedagogy mode.',
       },
       chapters: OUTLINE_CHAPTERS_SCHEMA,
       request_outline_review: {
         type: 'boolean',
         default: false,
-        description: 'When true with chapters in "planned" mode, prompts the learner via plan-review when supported.',
+        description: 'Prompt learner via plan-review when chapters are supplied in planned mode.',
       },
     },
     output: {
@@ -644,7 +738,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
     isConcurrencySafe: () => false,
     async execute(args, exec) {
       const session = requireSession('course_start_planning', exec)
-      assertAllowedPhase('course_start_planning', service, session, ['IDLE', 'COMPLETED'])
+      assertAllowedPhase('course_start_planning', service, session, ['IDLE', 'COMPLETED'], exec.callId)
       if (args.start_mode === 'instant') {
         const result = service.startInstantTeaching(session, {
           topic: args.topic,
@@ -653,7 +747,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
           ...(args.target_level === undefined ? {} : { targetLevel: args.target_level }),
           ...(args.planned_beats_count === undefined ? {} : { plannedBeatsCount: args.planned_beats_count }),
           ...(args.pedagogy_mode === undefined ? {} : { pedagogyMode: args.pedagogy_mode }),
-        })
+        }, exec.callId)
         const plannedBeats = result.state.outline?.beatsCount ?? result.state.planningBeatsCount
         return {
           ok: true,
@@ -671,7 +765,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         ...(args.planned_beats_count === undefined ? {} : { plannedBeatsCount: args.planned_beats_count }),
         ...(chapters === undefined ? {} : { chapters }),
         ...(args.pedagogy_mode === undefined ? {} : { pedagogyMode: args.pedagogy_mode }),
-      })
+      }, exec.callId)
 
       let outlineReview: 'approved' | 'revised' | 'pending_on_stage' | undefined
       let reviewFeedback: string | undefined
@@ -746,7 +840,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
     host: 'independent',
     description:
       'Commit the verified lesson outline and artifacts during PLANNING, transitioning PLANNING -> TEACHING '
-      + 'and unlocking the 5 teaching stage tools.',
+      + 'and unlocking the course teaching and universal stage tools.',
     parameters: {
       course_id: {
         type: 'string',
@@ -824,7 +918,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
     isConcurrencySafe: () => false,
     execute(args, exec) {
       const session = requireSession('course_commit_outline', exec)
-      assertAllowedPhase('course_commit_outline', service, session, 'PLANNING')
+      assertAllowedPhase('course_commit_outline', service, session, 'PLANNING', exec.callId)
       const verifiedArtifacts: readonly VerifiedArtifact[] | undefined = args.verified_artifacts?.map(
         (artifact, index) => {
           const label = requireNonEmptyString(artifact.label, `verified_artifacts[${index}].label`)
@@ -846,7 +940,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         ...(verifiedArtifacts === undefined ? {} : { verifiedArtifacts }),
         ...(chapters === undefined ? {} : { chapters }),
         ...(args.pedagogy_mode === undefined ? {} : { pedagogyMode: args.pedagogy_mode }),
-      })
+      }, exec.callId)
       const outline = result.state.outline
       return Promise.resolve({
         ok: true,
@@ -898,9 +992,9 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
     isConcurrencySafe: () => false,
     execute(args, exec) {
       const session = requireSession('course_complete', exec)
-      assertAllowedPhase('course_complete', service, session, 'TEACHING')
+      assertAllowedPhase('course_complete', service, session, 'TEACHING', exec.callId)
       const summary = requireNonEmptyString(args.summary, 'summary')
-      const result = service.completeCourse(session, summary)
+      const result = service.completeCourse(session, summary, exec.callId)
       return Promise.resolve({
         ok: true,
         state: 'COMPLETED' as const,
@@ -991,7 +1085,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
     isConcurrencySafe: () => false,
     execute(args, exec) {
       const session = requireSession('math_append_step', exec)
-      assertAllowedPhase('math_append_step', service, session, 'TEACHING')
+      assertAllowedPhase('math_append_step', service, session, 'TEACHING', exec.callId)
       const result = service.applyMathStep(session, {
         beatId: args.beat_id,
         stepId: args.step_id,
@@ -1001,7 +1095,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         ...(args.highlight === undefined ? {} : { highlight: args.highlight }),
         ...(args.derived_from === undefined ? {} : { derivedFrom: args.derived_from }),
         ...(args.clear_board === undefined ? {} : { clearBoard: args.clear_board }),
-      })
+      }, exec.callId)
       const steps = result.state.math.steps
       const advisories = visualAdvisoriesAfterMutation(result.state)
       return Promise.resolve({
@@ -1091,17 +1185,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         items: { type: 'integer' },
         description: '1-based line numbers to highlight for the current explanation.',
       },
-      run_output: {
-        type: 'object',
-        additionalProperties: false,
-        description: 'Optional sandbox execution output to display beside the code.',
-        properties: {
-          command: { type: 'string', description: 'Executed command string.' },
-          stdout: { type: 'string', required: true, description: 'Captured standard output.' },
-          stderr: { type: 'string', required: true, description: 'Captured standard error.' },
-          exit_code: { type: 'integer', required: true, description: 'Process exit code (0 on success).' },
-        },
-      },
+      run_output: RUN_OUTPUT_SCHEMA,
       lab_mode: {
         type: 'string',
         enum: ['observe', 'editable', 'fill-blank', 'diff'],
@@ -1154,38 +1238,15 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
     isConcurrencySafe: () => false,
     execute(args, exec) {
       const session = requireSession('code_apply_patch', exec)
-      assertAllowedPhase('code_apply_patch', service, session, 'TEACHING')
-      const hunks: readonly CodeHunk[] | undefined = args.hunks?.map(hunk => ({
-        start_line: hunk.start_line,
-        delete_count: hunk.delete_count,
-        insert_lines: hunk.insert_lines,
-        ...(hunk.annotation === undefined ? {} : { annotation: hunk.annotation }),
-      }))
-      const runOutput: CodeRunOutput | undefined = args.run_output === undefined
-        ? undefined
-        : {
-          ...(args.run_output.command === undefined ? {} : { command: args.run_output.command }),
-          stdout: args.run_output.stdout,
-          stderr: args.run_output.stderr,
-          exit_code: args.run_output.exit_code,
-        }
+      assertAllowedPhase('code_apply_patch', service, session, 'TEACHING', exec.callId)
 
       const result = service.applyCodePatch(session, {
         beatId: args.beat_id,
         filePath: args.file_path,
         language: args.language,
         mode: args.mode,
-        ...(args.base_revision === undefined ? {} : { baseRevision: args.base_revision }),
-        ...(args.full_content === undefined ? {} : { fullContent: args.full_content }),
-        ...(hunks === undefined ? {} : { hunks }),
-        ...(args.highlight_lines === undefined ? {} : { highlightLines: args.highlight_lines }),
-        ...(runOutput === undefined ? {} : { runOutput }),
-        ...(args.lab_mode === undefined ? {} : { labMode: args.lab_mode }),
-        ...(args.previous_content === undefined ? {} : { previousContent: args.previous_content }),
-        ...(args.starter_content === undefined ? {} : { starterContent: args.starter_content }),
-        ...(args.runnable === undefined ? {} : { runnable: args.runnable }),
-        ...(args.local_path === undefined ? {} : { localPath: args.local_path }),
-      })
+        ...extractLabOverlayFields(args),
+      }, exec.callId)
 
       const normalizedPath = args.file_path.trim()
       const file = result.state.code.files[normalizedPath]
@@ -1293,7 +1354,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
     isConcurrencySafe: () => false,
     execute(args, exec) {
       const session = requireSession('stage_mount_sim', exec)
-      assertAllowedPhase('stage_mount_sim', service, session, 'TEACHING')
+      assertAllowedPhase('stage_mount_sim', service, session, 'TEACHING', exec.callId)
       const protocolCheck = validateSimHtmlBundleProtocol(args.html_bundle)
       if (!protocolCheck.ok) {
         throw new CourseError(protocolCheck.message, 'COURSE_INVALID_INPUT')
@@ -1312,7 +1373,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         ...(args.aspect_ratio === undefined ? {} : { aspectRatio: args.aspect_ratio }),
         ...(args.scrollable === undefined ? {} : { scrollable: args.scrollable }),
         ...(referenceImages === undefined ? {} : { referenceImages }),
-      })
+      }, exec.callId)
 
       const bundleBytes = result.bundleBytes ?? Buffer.byteLength(args.html_bundle, 'utf8')
       const advisories = visualAdvisoriesAfterMutation(result.state, collectSimBundleAdvisories(bundleBytes))
@@ -1383,16 +1444,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       highlight_lines: { type: 'array', items: { type: 'integer' }, description: '1-based lines to highlight in a lab module.' },
       runnable: { type: 'boolean', description: 'Expose one-click Run button on a lab module.' },
       local_path: { type: 'string', description: 'Optional local workspace file path bound to a lab module.' },
-      run_output: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          command: { type: 'string' },
-          stdout: { type: 'string', required: true },
-          stderr: { type: 'string', required: true },
-          exit_code: { type: 'integer', required: true },
-        },
-      },
+      run_output: RUN_OUTPUT_SCHEMA,
       renderer: {
         type: 'string',
         enum: ['canvas', 'svg', 'html', 'webgl', 'audio'],
@@ -1468,7 +1520,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
     isConcurrencySafe: () => false,
     execute(args, exec) {
       const session = requireSession('stage_present', exec)
-      assertAllowedPhase('stage_present', service, session, 'TEACHING')
+      assertAllowedPhase('stage_present', service, session, 'TEACHING', exec.callId)
       if (args.kind === 'studio' && args.html_bundle !== undefined) {
         const protocolCheck = validateSimHtmlBundleProtocol(args.html_bundle)
         if (!protocolCheck.ok) {
@@ -1478,14 +1530,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       const controls = args.controls === undefined ? undefined : normalizeSimControlInputs(args.controls)
       const referenceImages = normalizeReferenceImageInputs(args.reference_images)
       const blocks = args.blocks?.map(normalizeAnnotatedBlockInput)
-      const runOutput: CodeRunOutput | undefined = args.run_output === undefined
-        ? undefined
-        : {
-          ...(args.run_output.command === undefined ? {} : { command: args.run_output.command }),
-          stdout: args.run_output.stdout,
-          stderr: args.run_output.stderr,
-          exit_code: args.run_output.exit_code,
-        }
+      const runOutput = normalizeRunOutput(args.run_output)
 
       const result = service.presentStage(session, {
         beatId: args.beat_id,
@@ -1524,7 +1569,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         ...(args.caption === undefined ? {} : { caption: args.caption }),
         ...(args.widget_type === undefined ? {} : { widgetType: args.widget_type }),
         ...(args.spec === undefined ? {} : { spec: parseJsonObjectRecord(args.spec, 'spec') }),
-      })
+      }, exec.callId)
 
       const normalizedId = args.module_id.trim()
       const scene = result.state.stage
@@ -1599,16 +1644,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       starter_content: { type: 'string' },
       runnable: { type: 'boolean' },
       local_path: { type: 'string' },
-      run_output: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          command: { type: 'string' },
-          stdout: { type: 'string', required: true },
-          stderr: { type: 'string', required: true },
-          exit_code: { type: 'integer', required: true },
-        },
-      },
+      run_output: RUN_OUTPUT_SCHEMA,
       params: {
         type: 'object',
         additionalProperties: true,
@@ -1657,21 +1693,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
     isConcurrencySafe: () => false,
     execute(args, exec) {
       const session = requireSession('stage_patch', exec)
-      assertAllowedPhase('stage_patch', service, session, 'TEACHING')
-      const hunks: readonly CodeHunk[] | undefined = args.hunks?.map(hunk => ({
-        start_line: hunk.start_line,
-        delete_count: hunk.delete_count,
-        insert_lines: hunk.insert_lines,
-        ...(hunk.annotation === undefined ? {} : { annotation: hunk.annotation }),
-      }))
-      const runOutput: CodeRunOutput | undefined = args.run_output === undefined
-        ? undefined
-        : {
-          ...(args.run_output.command === undefined ? {} : { command: args.run_output.command }),
-          stdout: args.run_output.stdout,
-          stderr: args.run_output.stderr,
-          exit_code: args.run_output.exit_code,
-        }
+      assertAllowedPhase('stage_patch', service, session, 'TEACHING', exec.callId)
       const params = args.params === undefined ? undefined : parseSimParamRecord(args.params, 'params')
       const referenceImages = normalizeReferenceImageInputs(args.reference_images)
 
@@ -1687,16 +1709,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         ...(args.file_path === undefined ? {} : { filePath: args.file_path }),
         ...(args.language === undefined ? {} : { language: args.language }),
         ...(args.patch_mode === undefined ? {} : { patchMode: args.patch_mode }),
-        ...(args.base_revision === undefined ? {} : { baseRevision: args.base_revision }),
-        ...(args.full_content === undefined ? {} : { fullContent: args.full_content }),
-        ...(hunks === undefined ? {} : { hunks }),
-        ...(args.highlight_lines === undefined ? {} : { highlightLines: args.highlight_lines }),
-        ...(runOutput === undefined ? {} : { runOutput }),
-        ...(args.lab_mode === undefined ? {} : { labMode: args.lab_mode }),
-        ...(args.previous_content === undefined ? {} : { previousContent: args.previous_content }),
-        ...(args.starter_content === undefined ? {} : { starterContent: args.starter_content }),
-        ...(args.runnable === undefined ? {} : { runnable: args.runnable }),
-        ...(args.local_path === undefined ? {} : { localPath: args.local_path }),
+        ...extractLabOverlayFields(args),
         ...(params === undefined ? {} : { params }),
         ...(referenceImages === undefined ? {} : { referenceImages }),
         ...(args.page === undefined ? {} : { page: args.page }),
@@ -1705,7 +1718,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         ...(args.caption === undefined ? {} : { caption: args.caption }),
         ...(args.preview_image_url === undefined ? {} : { previewImageUrl: args.preview_image_url }),
         ...(args.spec_patch === undefined ? {} : { specPatch: parseJsonObjectRecord(args.spec_patch, 'spec_patch') }),
-      })
+      }, exec.callId)
 
       const normalizedId = args.module_id.trim()
       const mod = result.state.stage?.modules[normalizedId]
@@ -1770,11 +1783,11 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
     isConcurrencySafe: () => false,
     execute(args, exec) {
       const session = requireSession('stage_layout', exec)
-      assertAllowedPhase('stage_layout', service, session, 'TEACHING')
+      assertAllowedPhase('stage_layout', service, session, 'TEACHING', exec.callId)
       const result = service.setStageLayout(session, {
         layout: args.layout,
         ...(args.active_module_ids === undefined ? {} : { activeModuleIds: args.active_module_ids }),
-      })
+      }, exec.callId)
       const scene = result.state.stage
       return Promise.resolve({
         ok: true,
@@ -1876,7 +1889,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
     isConcurrencySafe: () => false,
     execute(args, exec) {
       const session = requireSession('speak_beat', exec)
-      assertAllowedPhase('speak_beat', service, session, 'TEACHING')
+      assertAllowedPhase('speak_beat', service, session, 'TEACHING', exec.callId)
       const currentState = service.getState(session)
       let syncTarget: BeatSyncTarget | undefined
       if (args.sync_target !== undefined) {
@@ -1907,7 +1920,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         ...(args.pause_after_ms === undefined ? {} : { pauseAfterMs: args.pause_after_ms }),
         ...(args.prefetch_hint === undefined ? {} : { prefetchHint: args.prefetch_hint }),
         ...(args.speaker === undefined ? {} : { speaker: args.speaker }),
-      })
+      }, exec.callId)
 
       const committed = result.state.beats.at(-1)
       const spokenText = committed?.spokenScript ?? args.spoken_script.trim()
@@ -2015,7 +2028,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
     isConcurrencySafe: () => false,
     execute(args, exec) {
       const session = requireSession('checkpoint_prompt', exec)
-      assertAllowedPhase('checkpoint_prompt', service, session, 'TEACHING')
+      assertAllowedPhase('checkpoint_prompt', service, session, 'TEACHING', exec.callId)
       const anchor: CheckpointAnchor | undefined = args.anchor === undefined
         ? undefined
         : {
@@ -2033,7 +2046,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         ...(anchor === undefined ? {} : { anchor }),
         ...(args.allow_skip === undefined ? {} : { allowSkip: args.allow_skip }),
         ...(args.hints === undefined ? {} : { hints: args.hints }),
-      })
+      }, exec.callId)
 
       exec.concludeTurn()
       return Promise.resolve({
@@ -2186,19 +2199,78 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
     }),
   })
 
+  const allTools: readonly ToolDefinition[] = [
+    courseStartPlanning,
+    courseCommitOutline,
+    courseComplete,
+    mathAppendStep,
+    codeApplyPatch,
+    stageMountSim,
+    stagePresent,
+    stagePatch,
+    stageLayout,
+    speakBeat,
+    checkpointPrompt,
+    learnerMemory,
+  ]
+
+  const legacyEnabled = service.getConfig().enableLegacyStemTools
+  const enabledTools = legacyEnabled
+    ? allTools
+    : allTools.filter(tool => !LEGACY_STEM_TOOL_NAMES.has(tool.name))
+  const byName = new Map<string, ToolDefinition>(enabledTools.map(tool => [tool.name, tool]))
+  const disclosedSessions = new WeakSet<Session>()
+
+  const isDisclosedForScope = (name: string, scope: ScopeKey | undefined): boolean => {
+    const session = sessionOfScope(scope)
+    if (session === undefined) return true
+    if (session.header.origin === 'side' || session.header.origin === 'subagent') {
+      return false
+    }
+    const state = service.getState(session)
+    if (state.phase !== 'IDLE' || state.outline !== null || state.planningTopic !== null) {
+      disclosedSessions.add(session)
+    }
+    if (disclosedSessions.has(session)) {
+      return true
+    }
+    return name === 'course_start_planning'
+  }
+
+  const progressiveRegistry: Pick<ToolRegistry, 'get' | 'getAll'> = {
+    get(name: string, scope?: ScopeKey): ToolDefinition | undefined {
+      const tool = byName.get(name)
+      if (tool === undefined) return undefined
+      return isDisclosedForScope(name, scope) ? tool : undefined
+    },
+    getAll(scope?: ScopeKey): readonly ToolDefinition[] {
+      const session = sessionOfScope(scope)
+      if (session === undefined) return enabledTools
+      if (session.header.origin === 'side' || session.header.origin === 'subagent') {
+        return []
+      }
+      const state = service.getState(session)
+      if (state.phase !== 'IDLE' || state.outline !== null || state.planningTopic !== null) {
+        disclosedSessions.add(session)
+      }
+      if (disclosedSessions.has(session)) {
+        return enabledTools
+      }
+      return [courseStartPlanning]
+    },
+  }
+
+  if (typeof ctx.tools.include === 'function') {
+    // Bind the inclusion to the caller's fiber so unloading the plugin removes it.
+    // oxlint-disable-next-line typescript/no-misused-promises -- synchronous cleanup preserves Cordis disposer identity
+    return ctx.effect(() => ctx.tools.include(progressiveRegistry), 'course: progressive tools')
+  }
+
+  // Fallback for minimal unit-test mocks that stub only `ctx.tools.register`.
   // oxlint-disable-next-line typescript/no-misused-promises -- synchronous cleanup preserves Cordis disposer identity
   return ctx.effect(function* () {
-    yield ctx.tools.register(courseStartPlanning)
-    yield ctx.tools.register(courseCommitOutline)
-    yield ctx.tools.register(courseComplete)
-    yield ctx.tools.register(mathAppendStep)
-    yield ctx.tools.register(codeApplyPatch)
-    yield ctx.tools.register(stageMountSim)
-    yield ctx.tools.register(stagePresent)
-    yield ctx.tools.register(stagePatch)
-    yield ctx.tools.register(stageLayout)
-    yield ctx.tools.register(speakBeat)
-    yield ctx.tools.register(checkpointPrompt)
-    yield ctx.tools.register(learnerMemory)
+    for (const tool of enabledTools) {
+      yield ctx.tools.register(tool)
+    }
   }, 'course: tools')
 }

@@ -5,8 +5,11 @@
  * - `ctx.agents.createFromData` (`@deepseek-ai/dsh-agent`)
  *
  * Keeps forked Q&A messages isolated in the side child Session (`origin: 'side'`,
- * `parentSession: mainSession.id`) and clears any inherited main-course inbox items
- * before injecting the serialized circled context as the child's first question.
+ * `parentSession: mainSession.id`), clears inherited main-course inbox items and
+ * session-scoped control states (`todos`, `plan`, `goal`), inherits `reasoningEffort`
+ * and `agentPreset`, attaches the child to the source Workspace when available,
+ * guards all main-course tools at `tools/pre-execute`, and injects the serialized
+ * circled context as the child's opening question.
  * @module @deepseek-ai/dsh-course/qa-fork
  */
 
@@ -14,15 +17,18 @@ import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { installModelSelection } from '@deepseek-ai/dsh-agent'
-import type { AgentHandle } from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentHandle } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm/types'
 import { buildForkSeed, SessionSeq } from '@deepseek-ai/dsh-session'
-import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionData } from '@deepseek-ai/dsh-session-data'
+import type {} from '@deepseek-ai/dsh-tools'
 import { CourseError } from './errors.ts'
 import { registerCourseQaTutorPrompt } from './prompts.ts'
 import { serializeQaAnchorContext } from './qa-context.ts'
 import type { SerializedQaContext } from './qa-context.ts'
+import { COURSE_TOOL_NAMES } from './tools.ts'
 import type { CourseState, QaAnchor, SimParamValue } from './types.ts'
 
 /** Inputs for {@link forkCourseQaSession}. */
@@ -43,6 +49,48 @@ export interface ForkCourseQaResult {
   readonly boundary: SessionSeq
   readonly serialized: SerializedQaContext
 }
+
+/** Optional Host `agentPresets` service surface resolved dynamically. */
+interface OptionalAgentPresetsService {
+  resolve(presetId?: string): Promise<{ readonly id: string }>
+  mount(ctx: Context, presetId: string): Promise<void>
+}
+
+/** Optional Host `workspaceRegistry` service surface resolved dynamically. */
+interface OptionalWorkspaceEntry {
+  readonly id: string
+  readonly sessionIds: readonly SessionId[]
+  attachSession(sessionId: SessionId): Promise<void>
+}
+
+interface OptionalWorkspaceRegistryService {
+  list(): readonly OptionalWorkspaceEntry[]
+}
+
+/** Optional Host `sessionQuery` service surface resolved dynamically for ancestor workspace lookup. */
+interface OptionalSessionQueryService {
+  traceSession(sessionId: SessionId): Promise<{
+    readonly ancestors: readonly { readonly header: SessionHeader }[]
+  }>
+}
+
+/** Optional Host `agentDefaultModel` service surface resolved dynamically. */
+interface OptionalAgentDefaultModelService {
+  currentSelection(): {
+    readonly provider: string
+    readonly model: string
+    readonly reasoningEffort?: string
+  }
+}
+
+interface DynamicOptionalContext extends Context {
+  readonly agentPresets?: OptionalAgentPresetsService
+  readonly workspaceRegistry?: OptionalWorkspaceRegistryService
+  readonly sessionQuery?: OptionalSessionQueryService
+  readonly agentDefaultModel?: OptionalAgentDefaultModelService
+}
+
+const FORBIDDEN_QA_TOOLS: ReadonlySet<string> = new Set(COURSE_TOOL_NAMES)
 
 /**
  * Resolve the latest contiguous event `SessionSeq` boundary safe to fork from
@@ -120,12 +168,81 @@ export function serializeHostQaContext(
   )
 }
 
+function hasUnfinishedTodoInEvents(events: readonly SessionEvent[]): boolean {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]
+    if (event === undefined || (event.type as string) !== 'todo/write') continue
+    const data = event.data as { readonly todos?: readonly { readonly status?: string }[] } | undefined
+    return data?.todos?.some(todo => todo.status !== 'completed') === true
+  }
+  return false
+}
+
+/** Clear inherited session-scoped control state (`todos`, `plan`, `goal`) on the forked Q&A child. */
+function dropInheritedQaControlState(
+  agentCtx: Context,
+  agent: Agent,
+  hasUnfinishedTodo: boolean,
+): void {
+  const projections = agentCtx.get('sessionProjections')
+  const { session } = agent
+  const rawValues = projections === undefined
+    ? {}
+    : (projections.getProjections(session, ['todos', 'plan', 'goal'] as never[]).values as {
+      readonly todos?: readonly unknown[]
+      readonly plan?: { readonly active?: boolean; readonly pending?: boolean }
+      readonly goal?: { readonly goal: { readonly id: string; readonly revision: number }; readonly updatedAt: number } | null
+    })
+  const appendRaw = session.append.bind(session) as (type: string, data: Record<string, unknown>) => void
+
+  if ((rawValues.todos?.length ?? 0) > 0 || hasUnfinishedTodo) {
+    appendRaw('todo/write', { todos: [] })
+  }
+  if (rawValues.plan?.active === true || rawValues.plan?.pending === true) {
+    appendRaw('plan/mode', { active: false })
+  }
+  if (rawValues.goal != null) {
+    appendRaw('goal/change', {
+      kind: 'goal/change',
+      version: 1,
+      operation: 'clear',
+      cleared: { id: rawValues.goal.goal.id, revision: rawValues.goal.goal.revision + 1 },
+      clearedAt: Math.max(Date.now(), rawValues.goal.updatedAt),
+    })
+  }
+}
+
+/** Resolve the Workspace that owns `source` (or its nearest ancestor when `sessionQuery` is mounted). */
+async function resolveSourceWorkspace(
+  ctx: DynamicOptionalContext,
+  source: SessionHeader,
+): Promise<OptionalWorkspaceEntry | undefined> {
+  const registry = ctx.get('workspaceRegistry')
+  if (registry === undefined) return undefined
+  const workspaces = registry.list()
+  const direct = workspaces.find(workspace => workspace.sessionIds.includes(source.id))
+  if (direct !== undefined || source.parentSession === undefined) return direct
+  const query = ctx.get('sessionQuery')
+  if (query === undefined) return undefined
+  try {
+    const lineage = await query.traceSession(source.id)
+    for (const ancestor of lineage.ancestors) {
+      const workspace = workspaces.find(candidate => candidate.sessionIds.includes(ancestor.header.id))
+      if (workspace !== undefined) return workspace
+    }
+  } catch (error) {
+    ctx.logger.warn(`course: ancestor workspace lookup failed for "${source.id}": ${String(error)}`)
+  }
+  return undefined
+}
+
 /**
  * Fork an isolated side Q&A child Session from `mainSession` via the verified
  * `ReadonlySessionData.fork(...)` + `ctx.agents.createFromData(...)` path,
- * clear any inherited main-course inbox items in `setup`, and enqueue the
- * serialized circled context as the child Session's opening user question.
- * Main-course timeline events are never polluted by Q&A child messages.
+ * clear inherited main-course inbox items and session control state (`todos`/`plan`/`goal`),
+ * inherit model/reasoning effort and `agentPreset`, attach the child to the source Workspace,
+ * block all course tools at `tools/pre-execute`, and enqueue the serialized circled context
+ * as the child Session's opening user question.
  * @param ctx - Host Cordis context providing `agents`.
  * @param mainSession - live main-course Session being paused for Q&A.
  * @param options - stage state, circled anchor, optional question, and optional explicit child id.
@@ -170,6 +287,24 @@ export async function forkCourseQaSession(
     options.simParamsSnapshot,
   )
 
+  const dynCtx = ctx as DynamicOptionalContext
+  const presets = dynCtx.get('agentPresets')
+  let resolvedPresetId: string | undefined
+  if (presets !== undefined) {
+    const projectedValues: unknown = ctx.get('sessionProjections')
+      ?.getProjections(mainSession, ['agentPreset'] as never[])
+      .values
+    const sourcePreset = readAgentPreset(projectedValues)
+    try {
+      resolvedPresetId = (await presets.resolve(sourcePreset ?? undefined)).id
+    } catch (error) {
+      ctx.logger.warn(`course: failed to resolve agentPreset for Q&A fork "${childId}": ${String(error)}`)
+    }
+  }
+
+  const workspace = await resolveSourceWorkspace(dynCtx, mainSession.header)
+  const hasUnfinishedTodo = hasUnfinishedTodoInEvents(sourceEvents.slice(0, boundary + 1))
+
   let childData: SessionData
   try {
     childData = await sourceView.fork(childId, {
@@ -178,6 +313,7 @@ export async function forkCourseQaSession(
         ...(mainSession.header.cwd === undefined ? {} : { cwd: mainSession.header.cwd }),
         origin: 'side',
         parentSession: mainSession.id,
+        ...(resolvedPresetId === undefined ? {} : { agentPreset: resolvedPresetId }),
       },
     })
   } catch (error) {
@@ -190,6 +326,7 @@ export async function forkCourseQaSession(
 
   const inheritedRoute = agents.get(mainSession.id)?.model.current()
     ?? mainSession.requestHeader()?.config
+    ?? dynCtx.get('agentDefaultModel')?.currentSelection()
 
   let handle: AgentHandle
   try {
@@ -197,15 +334,38 @@ export async function forkCourseQaSession(
       mode: 'create',
       ...(inheritedRoute === undefined
         ? {}
-        : { agentOptions: { provider: inheritedRoute.provider, model: inheritedRoute.model } }),
+        : {
+          agentOptions: {
+            provider: inheritedRoute.provider,
+            model: inheritedRoute.model,
+            ...(inheritedRoute.reasoningEffort === undefined
+              ? {}
+              : { reasoningEffort: brandString<ReasoningEffortId>(inheritedRoute.reasoningEffort) }),
+          },
+        }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
-      setup(agentCtx, agent) {
+      async setup(agentCtx, agent) {
         // Clear any pending main-course inbox items inherited at the fork boundary
         // so the Q&A child agent only answers the learner's circled question.
         agent.inbox.clear()
         // Wire model-selection listener so the forked side agent emits model-switch
         // notices on agent/pre-step just like client-ui-sidechat.
         installModelSelection(agentCtx)
+        if (presets !== undefined && resolvedPresetId !== undefined) {
+          await presets.mount(agentCtx, resolvedPresetId)
+        }
+        dropInheritedQaControlState(agentCtx, agent, hasUnfinishedTodo)
+        // Enforce tool-layer isolation so Q&A child sessions can never invoke course write tools.
+        agentCtx.on('tools/pre-execute', async (exec, next) => {
+          if (FORBIDDEN_QA_TOOLS.has(exec.name)) {
+            return {
+              kind: 'deny' as const,
+              reason: `Course tool "${exec.name}" is forbidden inside a forked Q&A side session.`,
+              info: { name: 'CourseError', code: 'COURSE_TOOL_FORBIDDEN_IN_STATE' },
+            }
+          }
+          return next()
+        })
         if (agentCtx.get('systemPrompt') !== undefined) {
           registerCourseQaTutorPrompt(agentCtx, childId, serialized.promptBlock)
         }
@@ -217,6 +377,16 @@ export async function forkCourseQaSession(
       'COURSE_FORK_FAILED',
       { cause: error },
     )
+  }
+
+  if (workspace !== undefined) {
+    try {
+      await workspace.attachSession(childId)
+    } catch (error) {
+      ctx.logger.warn(
+        `course: Q&A session "${childId}" forked but failed to attach to workspace "${workspace.id}": ${String(error)}`,
+      )
+    }
   }
 
   // Enqueue circled context + question as the Q&A child session's first message (never touches mainSession)
@@ -231,4 +401,11 @@ export async function forkCourseQaSession(
     boundary,
     serialized,
   }
+}
+
+/** Read the optional `agentPreset` projection without depending on its module augmentation. */
+function readAgentPreset(values: unknown): string | undefined {
+  if (typeof values !== 'object' || values === null || !('agentPreset' in values)) return undefined
+  const preset: unknown = values.agentPreset
+  return typeof preset === 'string' ? preset : undefined
 }

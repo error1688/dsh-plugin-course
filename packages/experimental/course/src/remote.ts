@@ -5,10 +5,12 @@
  * @module @deepseek-ai/dsh-course/remote
  */
 
+import { addAbortListener } from 'node:events'
 import type { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
-import { SpeechSynthesisError } from '@deepseek-ai/dsh-text-to-speech'
+import type {} from '@deepseek-ai/dsh-text-to-speech'
+import type { SynthesisFailureCode } from '@deepseek-ai/dsh-text-to-speech/types'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { CourseError } from './errors.ts'
 import type {} from './index.ts'
@@ -24,6 +26,7 @@ import type {
   CourseAbortRequest,
   CourseBeatAudioFrame,
   CourseBrainSnapshot,
+  CourseConfigureVoiceRequest,
   CourseCoStudyShareInfo,
   CourseCoStudyStatus,
   CourseExportRequest,
@@ -79,15 +82,34 @@ function transitionSummary(result: CourseTransitionResult): CourseRemoteTransiti
   }
 }
 
+function speechSynthesisCodeOf(error: unknown): SynthesisFailureCode | undefined {
+  if (error instanceof CourseError && error.code === 'COURSE_TTS_UNAVAILABLE') {
+    return 'service-unavailable'
+  }
+  if (
+    error instanceof Error
+    && error.name === 'SpeechSynthesisError'
+    && 'code' in error
+    && typeof error.code === 'string'
+  ) {
+    return error.code as SynthesisFailureCode
+  }
+  return undefined
+}
+
 function synthesisFailure(error: unknown): RemoteError<'course/synthesis-failed'> {
   const reason = error instanceof Error ? error.message : String(error)
-  const details = error instanceof SpeechSynthesisError ? { reason, code: error.code } : { reason }
+  const code = speechSynthesisCodeOf(error)
+  const details = code === undefined ? { reason } : { reason, code }
   return new RemoteError('course/synthesis-failed', reason, details)
 }
 
 function mapCourseFailure(error: unknown): never {
   if (error instanceof RemoteError) throw error
   if (error instanceof CourseError) {
+    if (error.code === 'COURSE_TTS_UNAVAILABLE') {
+      throw synthesisFailure(error)
+    }
     switch (error.code) {
       case 'COURSE_INVALID_TRANSITION':
       case 'COURSE_TOOL_FORBIDDEN_IN_STATE':
@@ -106,7 +128,7 @@ function mapCourseFailure(error: unknown): never {
         })
     }
   }
-  if (error instanceof SpeechSynthesisError) {
+  if (speechSynthesisCodeOf(error) !== undefined) {
     throw synthesisFailure(error)
   }
   throw error
@@ -115,17 +137,25 @@ function mapCourseFailure(error: unknown): never {
 /**
  * Host Typert Remote controller for the `course` wire namespace.
  * Exposes session-scoped course lifecycle controls, isolated Q&A raising/resuming,
- * TTS status observation, and session-verified beat PCM streaming without allowing
- * browser Clients to synthesize arbitrary unlogged text.
+ * TTS/STT status observation, voice preference configuration, and session-verified
+ * beat PCM streaming without allowing browser Clients to synthesize arbitrary unlogged text.
  */
 export class CourseRemoteController extends TypertRemoteService {
   static inject = ['course', 'sessions']
   private readonly ownerCtx: Context
+  /** Aborts every open Remote stream immediately when the controller unloads. */
+  private readonly lifetime = new AbortController()
 
   /** @param ctx - Host Cordis context carrying `course` and `sessions`. */
   constructor(ctx: Context) {
     super(ctx, 'courseRemote', { namespace: 'course' })
     this.ownerCtx = ctx
+    ctx.effect(
+      () => () => {
+        this.lifetime.abort(new CourseError('course remote withdrawn', 'COURSE_SERVICE_UNLOADING'))
+      },
+      'course: remote streams',
+    )
   }
 
   /**
@@ -140,19 +170,15 @@ export class CourseRemoteController extends TypertRemoteService {
       try {
         const course = this.requireCourse()
         const isInstant = request.startMode === 'instant'
+        const startInput = {
+          topic: request.topic,
+          ...(request.outlineGoal === undefined ? {} : { outlineGoal: request.outlineGoal }),
+          ...(request.targetLevel === undefined ? {} : { targetLevel: request.targetLevel }),
+          ...(request.pedagogyMode === undefined ? {} : { pedagogyMode: request.pedagogyMode }),
+        }
         const result = isInstant
-          ? course.startInstantTeaching(session, {
-            topic: request.topic,
-            ...(request.outlineGoal === undefined ? {} : { outlineGoal: request.outlineGoal }),
-            ...(request.targetLevel === undefined ? {} : { targetLevel: request.targetLevel }),
-            ...(request.pedagogyMode === undefined ? {} : { pedagogyMode: request.pedagogyMode }),
-          })
-          : course.startPlanning(session, {
-            topic: request.topic,
-            ...(request.outlineGoal === undefined ? {} : { outlineGoal: request.outlineGoal }),
-            ...(request.targetLevel === undefined ? {} : { targetLevel: request.targetLevel }),
-            ...(request.pedagogyMode === undefined ? {} : { pedagogyMode: request.pedagogyMode }),
-          })
+          ? course.startInstantTeaching(session, startInput)
+          : course.startPlanning(session, startInput)
         const agent = this.ctx.get('agents')?.get(session.id)
         if (agent !== undefined && agent.status === 'idle') {
           const modeCue = isInstant
@@ -438,7 +464,26 @@ export class CourseRemoteController extends TypertRemoteService {
    */
   @Remote({ mode: 'stream' })
   async *followSttStatus(signal: AbortSignal): AsyncIterable<CourseSttStatus> {
-    yield* followHostSttStatus(this.ownerCtx, signal)
+    const combined = AbortSignal.any([signal, this.lifetime.signal])
+    yield* followHostSttStatus(this.ownerCtx, combined)
+  }
+
+  /**
+   * Persist the preferred Host TTS voice via `ctx.textToSpeech.configure` when available.
+   * @param request - chosen provider voice identifier.
+   * @returns resolves once persisted.
+   */
+  @Remote('configureVoice')
+  async configureVoice(request: CourseConfigureVoiceRequest): Promise<void> {
+    const tts = this.ownerCtx.get('textToSpeech')
+    if (tts === undefined) {
+      throw synthesisFailure(new CourseError('Host ctx.textToSpeech service is not mounted', 'COURSE_TTS_UNAVAILABLE'))
+    }
+    try {
+      await tts.configure({ voice: request.voice })
+    } catch (error) {
+      mapCourseFailure(error)
+    }
   }
 
   /**
@@ -461,8 +506,9 @@ export class CourseRemoteController extends TypertRemoteService {
   }
 
   /**
-   * Stream a short voice sample via Host `ctx.textToSpeech` for plugin settings auditioning.
-   * @param request - requested voice id and optional preview phrase.
+   * Stream a short Host-owned voice sample via `ctx.textToSpeech` for plugin settings auditioning.
+   * The Host owns all sample sentences so Clients cannot submit arbitrary text to billable TTS.
+   * @param request - requested voice id and optional language tag.
    * @param signal - Client cancellation signal.
    * @returns streamed 16-bit mono PCM audio frames.
    */
@@ -471,11 +517,12 @@ export class CourseRemoteController extends TypertRemoteService {
     request: CourseSynthesizeSampleRequest,
     signal: AbortSignal,
   ): AsyncIterable<CourseBeatAudioFrame> {
-    signal.throwIfAborted()
+    const combined = AbortSignal.any([signal, this.lifetime.signal])
+    combined.throwIfAborted()
     try {
-      yield* streamHostSamplePcmFrames(this.ownerCtx, request, signal)
+      yield* streamHostSamplePcmFrames(this.ownerCtx, request, combined)
     } catch (error) {
-      signal.throwIfAborted()
+      combined.throwIfAborted()
       if (error instanceof CourseError) {
         mapCourseFailure(error)
       }
@@ -506,7 +553,8 @@ export class CourseRemoteController extends TypertRemoteService {
    */
   @Remote({ mode: 'stream' })
   async *followBrain(signal: AbortSignal): AsyncIterable<CourseBrainSnapshot> {
-    signal.throwIfAborted()
+    const combined = AbortSignal.any([signal, this.lifetime.signal])
+    combined.throwIfAborted()
     const course = this.requireCourse()
     let wake = Promise.withResolvers<void>()
     let dirty = true
@@ -515,9 +563,9 @@ export class CourseRemoteController extends TypertRemoteService {
       wake.resolve()
     }
     const unsub = course.brain.subscribe(notify)
-    signal.addEventListener('abort', notify, { once: true })
+    using _abortListener = addAbortListener(combined, notify)
     try {
-      while (!signal.aborted) {
+      while (!combined.aborted) {
         if (!dirty) {
           await wake.promise
           continue
@@ -528,7 +576,6 @@ export class CourseRemoteController extends TypertRemoteService {
       }
     } finally {
       unsub()
-      signal.removeEventListener('abort', notify)
     }
   }
 
@@ -634,7 +681,8 @@ export class CourseRemoteController extends TypertRemoteService {
    */
   @Remote({ mode: 'stream' })
   async *followTtsStatus(signal: AbortSignal): AsyncIterable<CourseTtsStatus> {
-    yield* followHostTtsStatus(this.ownerCtx, signal)
+    const combined = AbortSignal.any([signal, this.lifetime.signal])
+    yield* followHostTtsStatus(this.ownerCtx, combined)
   }
 
   /**
@@ -650,7 +698,8 @@ export class CourseRemoteController extends TypertRemoteService {
     request: CourseSynthesizeBeatRequest,
     signal: AbortSignal,
   ): AsyncIterable<CourseBeatAudioFrame> {
-    signal.throwIfAborted()
+    const combined = AbortSignal.any([signal, this.lifetime.signal])
+    combined.throwIfAborted()
     const session = this.requireSession(request.sessionId)
     const state = this.requireCourse().getState(session)
     const beat = state.beats.findLast(entry => entry.beatId === request.beatId)
@@ -677,10 +726,10 @@ export class CourseRemoteController extends TypertRemoteService {
           text: beat.spokenScript,
           ...(resolvedVoice === undefined ? {} : { voice: resolvedVoice }),
         },
-        signal,
+        combined,
       )
     } catch (error) {
-      signal.throwIfAborted()
+      combined.throwIfAborted()
       if (error instanceof CourseError) {
         mapCourseFailure(error)
       }

@@ -1,5 +1,5 @@
 ---
-description: "启用实验性的互动数理与编程课程，并附带独立隔离的语音合成服务组。"
+description: "启用实验性的互动学习剧场课程，并附带独立隔离的语音合成服务组。"
 kind: "package-bundle"
 ---
 
@@ -25,7 +25,7 @@ kind: "package-bundle"
 <a id="use-this-package"></a>
 ## 使用此包
 
-在 **插件** 页面启用该 Bundle，或将其添加到 profile 中。该 Bundle 会挂载互动课程服务（`ctx.course`）、五个教学工具、右侧栏 `course-stage` 标签页，以及配置了 `defaultProvider: deepseek-tts` 的隔离语音合成组。即使与 [`@deepseek-ai/dsh-read-aloud-bundle`](../read-aloud-bundle/README.zh.md) 同时开启，也不会出现 entry ID 重复或语音 Provider 注册冲突。
+在 **插件** 页面启用该 Bundle，或将其添加到 profile 中。该 Bundle 会挂载互动课程服务（`ctx.course`）、按需渐进披露的教学与学习记忆工具、`/course` 命令、右侧栏 `course-stage` 学习剧场与全局学习中心，以及配置了 `defaultProvider: deepseek-tts` 的隔离语音合成组。即使与 [`@deepseek-ai/dsh-read-aloud-bundle`](../read-aloud-bundle/README.zh.md) 同时开启，也不会出现 entry ID 重复或语音 Provider 注册冲突。
 
 -----
 
@@ -44,7 +44,7 @@ kind: "package-bundle"
 <a id="further-exploration"></a>
 ## 进一步探索
 
-- [互动课程插件](../course/README.zh.md) — 状态机、五个教学工具与浏览器舞台实现。
+- [互动课程插件](../course/README.zh.md) — 状态机、通用舞台工具、个人学习大脑与浏览器剧场实现。
 - [语音朗读 Bundle](../read-aloud-bundle/README.zh.md) — 同样使用 DeepSeek 云端合成的实验 Bundle。
 
 -----
@@ -56,7 +56,7 @@ kind: "package-bundle"
 
 #### 模型可见内容
 
-全部面向模型的工具声明（`math_append_step`、`code_apply_patch`、`stage_mount_sim`、`speak_beat`、`checkpoint_prompt`）及 `course` 来源的后续消息均委托给 [`@deepseek-ai/dsh-course`](../course/README.zh.md#model-experience)。组合的语音合成行只返回临时音频，不进入模型请求。
+全部面向模型的渐进式工具声明（`course_start_planning`、`course_commit_outline`、`course_complete`、`stage_present`、`stage_patch`、`stage_layout`、`speak_beat`、`checkpoint_prompt`、`learner_memory` 及可选经典数理工具）与 `course` 来源后续消息均委托给 [`@deepseek-ai/dsh-course`](../course/README.zh.md#model-experience)。组合的语音合成行只返回临时音频，不进入模型请求。
 
 #### Token 影响
 
@@ -70,8 +70,8 @@ kind: "package-bundle"
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **远程 RPC 与流式语音待接线** — 浏览器到宿主的流式 PCM 传输、实时子会话答疑嵌入以及 `/course` 生命周期工具安排在后续阶段完成。
 - **独立音色配置** — 由于 `course-text-to-speech` 与 `read-aloud-bundle` 相互隔离，在语音朗读中保存的音色偏好不会自动同步到 `course-text-to-speech`。
+- **可选宿主服务** — `ctx.speechToText`、`ctx.storageDomain`、`ctx.schedule` 与 `ctx.liveshareShares` 不包含在本 Bundle 中，由 profile 挂载后自动启用。
 
 -----
 
@@ -81,6 +81,6 @@ kind: "package-bundle"
 <details>
 <summary>维护者细节 — 点击展开</summary>
 
-架构与设计说明见 [`../course/DESIGN.md`](../course/DESIGN.md)。
+服务架构与配置上限见 [`@deepseek-ai/dsh-course`](../course/README.zh.md#understand-the-implementation)。
 
 </details>

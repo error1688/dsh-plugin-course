@@ -1,18 +1,18 @@
 {
   "name": "@deepseek-ai/dsh-course",
-  "version": "0.5.1",
-  "description": "Experimental interactive math and programming course bundle with isolated speech synthesis",
+  "version": "0.6.0",
+  "description": "Experimental interactive learning studio bundle with isolated speech synthesis",
   "license": "MIT",
   "icon": "./icon.svg",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/error1688/dsh-plugin-course.git"
+    "url": "git+https://github.com/deepseek-ai/dsh-plugin-course.git"
   },
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
   "engines": {
-    "dsh": "^0.3.0-alpha.1",
+    "dsh": "^0.3.0-rc.3",
     "node": "^24.22.3 || >=26.13.1"
   },
   "exports": {
@@ -53,6 +53,7 @@
     "lib/client.RoleplayStageWidget.js",
     "lib/client.TimelineWidget.js",
     "lib/client.WhiteboardWidget.js",
+    "lib/client.widget-shared.js",
     "lib/typert.host.js",
     "lib/typert.host.d.ts",
     "lib/typert.remote-client.js",
@@ -66,34 +67,46 @@
     "client": {
       "platform": "web",
       "inject": [
+        "@deepseek-ai/dsh-api-gateway",
         "@deepseek-ai/dsh-api-remotes",
         "@deepseek-ai/dsh-api-session-controller",
         "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-shortcuts",
+        "@deepseek-ai/dsh-client-ui-chat",
         "@deepseek-ai/dsh-client-ui-commands",
         "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
         "@deepseek-ai/dsh-client-ui-primitives",
         "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-responsive",
         "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-sidebar",
         "@deepseek-ai/dsh-client-ui-sidebar-right",
         "@deepseek-ai/dsh-client-ui-slots",
-        "@deepseek-ai/dsh-client-ui-theme"
+        "@deepseek-ai/dsh-client-ui-theme",
+        "@deepseek-ai/dsh-client-ui-tool"
+      ],
+      "external": [
+        "@deepseek-ai/dsh-api-gateway/client"
       ]
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.2.0-alpha.4",
-    "@deepseek-ai/dsh-agent": "^0.3.0-alpha.1",
-    "@deepseek-ai/dsh-brand": "^0.3.0-alpha.1",
-    "@deepseek-ai/dsh-llm": "^0.3.0-alpha.1",
-    "@deepseek-ai/dsh-session": "^0.3.0-alpha.1",
-    "@deepseek-ai/dsh-session-data": "^0.3.0-alpha.1",
-    "@deepseek-ai/dsh-session-projection": "^0.3.0-alpha.1",
-    "@deepseek-ai/dsh-session-store": "^0.3.0-alpha.1",
-    "@deepseek-ai/dsh-text-to-speech": "^0.3.0-alpha.1",
-    "@deepseek-ai/dsh-text-to-speech-deepseek": "^0.3.0-alpha.1",
-    "@deepseek-ai/dsh-tools": "^0.3.0-alpha.1",
-    "@deepseek-ai/dsh-typert-protocol": "^0.3.0-alpha.1",
-    "@deepseek-ai/schemastery": "~3.20.0-alpha.4",
+    "@deepseek-ai/cordis": "~4.2.1",
+    "@deepseek-ai/dsh-agent": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-brand": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-error": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-llm": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-session": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-session-data": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-session-projection": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-session-store": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-text-to-speech": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-text-to-speech-deepseek": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-tools": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-typert-protocol": "^0.3.0-rc.3",
+    "@deepseek-ai/schemastery": "~3.20.1",
     "zod": "^4.6.6"
   }
 }

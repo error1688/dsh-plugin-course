@@ -13,12 +13,11 @@ import type { SynthesisAvailability, SynthesisProvider, SynthesisProviderId } fr
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
-import CourseService, {
-  CourseRemoteController,
-  courseStateSchema,
-  createInitialCourseState,
-  pcmFrames,
-} from '../src/index.ts'
+import CourseService from '../src/index.ts'
+import { CourseRemoteController } from '../src/remote.ts'
+import { courseStateSchema } from '../src/projection.ts'
+import { createInitialCourseState } from '../src/state-machine.ts'
+import { pcmFrames } from '../src/remote.ts'
 import { makeStubAgent, MemoryTestSessionDataService } from './helpers.ts'
 
 async function setupRemoteHost(options: { withTts?: boolean } = {}) {
@@ -287,8 +286,10 @@ describe('Phase 5 Round 1: CourseRemoteController & ordered beatFrames projectio
     })
 
     const noTtsStatuses: unknown[] = []
-    for await (const status of noTts.ctx.courseRemote.followTtsStatus(new AbortController().signal)) {
+    const noTtsAc = new AbortController()
+    for await (const status of noTts.ctx.courseRemote.followTtsStatus(noTtsAc.signal)) {
       noTtsStatuses.push(status)
+      noTtsAc.abort()
     }
     expect(noTtsStatuses).toEqual([{ state: 'unavailable' }])
 

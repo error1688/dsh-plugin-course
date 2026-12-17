@@ -8,23 +8,24 @@
  * @module @deepseek-ai/dsh-course/client/stage/CourseStage
  */
 import type { ReactNode } from 'react';
-import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client';
-import type { CodeRunOutput, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseExportFormat, CourseExportValue, CourseOutlineChapter, CourseState, CourseSteeringSignal, CourseSttStatus, CourseTtsStatus, PedagogyMode, QaAnchor, SimParamValue } from '../../types.ts';
-import type { WidgetActionEvent } from '../../widget-protocol.ts';
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client';
+import type { CourseCoStudyShareInfo, CourseCoStudyStatus, CourseExportFormat, CourseExportValue, CourseOutlineChapter, CourseState, CourseSteeringSignal, CourseSttStatus, CourseTtsStatus, PedagogyMode, QaAnchor, SimParamValue } from '../../types.ts';
 import type { MockCourseScript } from '../beat-player.ts';
 import { type TtsPlaybackEngine } from '../audio/tts-backends.ts';
-import { type CourseAudioOutput } from '../audio/pcm-stream-player.ts';
-import { type CourseAudioPreferencesStore } from '../audio/audio-preferences.ts';
-import type { TtsBackend, TtsBackendKind } from '../../tts-types.ts';
+import { CourseAudioOutput } from '../audio/pcm-stream-player.ts';
+import { CourseAudioPreferencesStore } from '../audio/audio-preferences.ts';
+import type { TtsBackend } from '../../tts-types.ts';
 import type { StageSourcePreference } from '../projection-stage.ts';
 import type { CourseStageTabParams } from '../course-tab-definition.ts';
 import type { NS } from '../locales.ts';
-import { type CourseStageTabInjected, type LiveQaHost } from '../qa-live-session.ts';
+import type { LiveQaHost } from '../qa-live-session.ts';
 import type { CourseVoiceTranscriber } from './CourseVoiceButton.tsx';
 import { type SimHostTheme } from './SimStage.tsx';
 import { type CourseStartPreferences } from './CoursePanels.tsx';
+import { type CourseStageSurfaceCallbacks } from './stage-shared.ts';
+export { resolveDisplayedTtsBackend } from './stage-helpers.ts';
 /** Standalone props for {@link CourseStageView}. */
-export interface CourseStageViewProps extends PropsLocale<typeof NS> {
+export interface CourseStageViewProps extends PropsLocale<typeof NS>, CourseStageSurfaceCallbacks {
     /** Live backend projection from `useProjection('course')`; absent/null shows the Idle landing view. */
     readonly projection?: CourseState | null | undefined;
     /** Initial data source preference (`'auto'` uses live projection when active, else Idle hero). */
@@ -88,29 +89,6 @@ export interface CourseStageViewProps extends PropsLocale<typeof NS> {
     readonly onSkipCheckpoint?: ((checkpointId: string) => void | Promise<void>) | undefined;
     /** Optional external hook persisting or confirming learner-edited outline chapters during `PLANNING`. */
     readonly onUpdateOutlineChapters?: ((chapters: readonly CourseOutlineChapter[], confirm: boolean) => void | Promise<void>) | undefined;
-    /** Optional external hook running learner code in an editable Lab module via Host `ctx.shell`. */
-    readonly onRunLabCode?: ((request: {
-        readonly moduleId?: string | undefined;
-        readonly filePath: string;
-        readonly language: string;
-        readonly content: string;
-    }) => Promise<CodeRunOutput>) | undefined;
-    /** Optional external hook submitting learner lab code and output back to the live tutor. */
-    readonly onSubmitLabWork?: ((request: {
-        readonly moduleId?: string | undefined;
-        readonly filePath: string;
-        readonly language: string;
-        readonly content: string;
-        readonly runOutput?: CodeRunOutput | undefined;
-    }) => void | Promise<void>) | undefined;
-    /** Optional callback opening a workspace document/file inside right-Sidebar Document Preview. */
-    readonly onOpenDocument?: ((uri: string, page?: number) => void) | undefined;
-    /** Optional callback opening a web URL inside right-Sidebar Browser. */
-    readonly onOpenWeb?: ((url: string) => void) | undefined;
-    /** Optional callback opening a right-Sidebar Terminal tab beside the Lab. */
-    readonly onOpenTerminal?: (() => void) | undefined;
-    /** Optional external hook sending interactive micro-widget events (and optional visual snapshots) to Host. */
-    readonly onWidgetAction?: ((event: WidgetActionEvent) => void | Promise<void>) | undefined;
     /** Optional live Q&A embedded conversation host (`SessionProvider` + `retainSession` + slot renderer). */
     readonly liveQaHost?: LiveQaHost | undefined;
     /** Optional remote action error message displayed above the stage. */
@@ -131,22 +109,6 @@ export interface CourseStageViewProps extends PropsLocale<typeof NS> {
         readonly params: CourseStageTabParams;
     } | undefined;
 }
-/** Composed right-Sidebar tab props for {@link CourseStageTab}. */
-export type CourseStageTabProps = PropsRuntime<'sidebar.right.pane.tab'> & PropsRenderSlots<'course.qa.conversation'> & Partial<InjectFace<CourseStageTabInjected>> & PropsLocale<typeof NS>;
-/**
- * Resolve which TTS backend is active for status reporting
- * (`'host-text-to-speech' | 'browser-speech-synthesis' | 'silent-timer'`).
- * @param params - voice toggle, autoplay state, active queue backend, Host status, and local capabilities.
- * @returns resolved backend kind for status presentation.
- */
-export declare function resolveDisplayedTtsBackend(params: {
-    readonly voiceEnabled: boolean;
-    readonly autoplaySilentFallback: boolean;
-    readonly activeBackend: TtsBackendKind | null;
-    readonly hostTtsStatus: CourseTtsStatus | undefined;
-    readonly primaryBackendAvailable: boolean;
-    readonly browserSpeechAvailable: boolean;
-}): TtsBackendKind;
 /**
  * Render the three-in-one course stage from either the live Host Session
  * Projection, the clean Idle landing screen, or the optional Pendulum Mock Demo.
@@ -154,12 +116,3 @@ export declare function resolveDisplayedTtsBackend(params: {
  * @returns interactive classroom stage shell.
  */
 export declare function CourseStageView({ projection, initialSourcePreference, script, theme, voiceEnabled: controlledVoiceEnabled, initialVoiceEnabled, onVoiceEnabledChange, ttsBackend, ttsPlayer, audioOutput, hostTtsStatus, hostSttStatus, onTranscribeVoice, audioPreferences, onSetPedagogyMode, onSteerCourse, onExportCourse, coStudyStatus, onShareCoStudy, onSignInForTts, skipHistoricalOnAttach, onStartCourse, onAbortCourse, onRaiseHand, onResumeFromQa, onSubmitCheckpoint, onSkipCheckpoint, onUpdateOutlineChapters, onRunLabCode, onSubmitLabWork, onOpenDocument, onOpenWeb, onOpenTerminal, onWidgetAction, liveQaHost, remoteError, onDismissRemoteError, isFullscreen, onToggleFullscreen, isFloating, onToggleFloat, navigationRequest, t, }: CourseStageViewProps): ReactNode;
-/**
- * Right-Sidebar tab body registered under `sidebar.right.pane.tab` with key
- * `@deepseek-ai/dsh-course`. Subscribes to the Session's `'course'` projection
- * via `useProjection('course')` and the active DSH theme via `useTheme(s => s.active)`,
- * wiring live `course` Remote actions and the embedded native Q&A child-session host.
- * @param props - composed slot runtime, Session projection hook, theme hook, remote actions, and locale props.
- * @returns three-in-one course stage tab body.
- */
-export declare function CourseStageTab({ useProjection, useTheme, useTabInfo, SessionProvider, renderSlot, courseActions, retainQaSession, audioOutput, ttsStatus, sttStatus, audioPreferences, accountSignInAvailable, openAccountSignIn, toggleFullscreen, toggleFloat, onStageVisibilityChange, openDocumentResource, openWebInBrowser, openTerminal, t, }: CourseStageTabProps): ReactNode;

@@ -36,35 +36,35 @@ export declare function isCourseAutoOpenPhase(phase: CoursePhase | undefined): b
  */
 export declare function observeCourseAutoOpen(ctx: Context): () => void;
 /**
- * Mirror Host `course.followTtsStatus` into a shared observable snapshot store
+ * Mirror Host `course.followTtsStatus` into a reconnecting observable snapshot store
  * (mirrors `packages/experimental/client-ui-read-aloud/src/client/status.ts`).
- * Falls back cleanly to `{ state: 'unavailable' }` if the stream ends or is absent.
+ * Falls back cleanly to `{ state: 'unavailable' }` if the stream drops or is absent.
  * @param ctx - Client Cordis context owning `remote.course`.
- * @returns observable status store and disposer cancelling the stream.
+ * @returns observable status store and async disposer joining the stream.
  */
 export declare function observeCourseTtsStatus(ctx: Context): {
     readonly state: ObservableSnapshot<CourseTtsStatus>;
-    readonly dispose: () => void;
+    readonly dispose: () => Promise<void>;
 };
 /**
- * Mirror Host `course.followSttStatus` into a shared observable snapshot store.
- * Falls back cleanly to `{ available: false, languages: [] }` if the stream ends or is absent.
+ * Mirror Host `course.followSttStatus` into a reconnecting observable snapshot store.
+ * Falls back cleanly to `{ available: false, languages: [] }` if the stream drops or is absent.
  * @param ctx - Client Cordis context owning `remote.course`.
- * @returns observable STT status store and disposer cancelling the stream.
+ * @returns observable STT status store and async disposer joining the stream.
  */
 export declare function observeCourseSttStatus(ctx: Context): {
     readonly state: ObservableSnapshot<CourseSttStatus>;
-    readonly dispose: () => void;
+    readonly dispose: () => Promise<void>;
 };
 /**
- * Mirror Host `course.followBrain` into a shared observable store powering the
+ * Mirror Host `course.followBrain` into a reconnecting observable store powering the
  * left-sidebar due-review badge and Learning Hub main panel.
  * @param ctx - Client Cordis context owning `remote.course`.
- * @returns observable brain store and disposer cancelling the stream.
+ * @returns observable brain store and async disposer joining the stream.
  */
 export declare function observeCourseBrain(ctx: Context): {
     readonly state: ObservableSnapshot<CourseBrainSnapshot>;
-    readonly dispose: () => void;
+    readonly dispose: () => Promise<void>;
 };
 /**
  * Mount the generated `course` Remote, then register the locale dictionaries,

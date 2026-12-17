@@ -7,7 +7,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import { pcmFrames } from './tts-host.ts';
-import type { CourseAbortRequest, CourseBeatAudioFrame, CourseBrainSnapshot, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseExportRequest, CourseExportValue, CourseGetCoStudyStatusRequest, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseResumeFromQaRequest, CourseReviewCardRequest, CourseReviewCardValue, CourseRunLabRequest, CourseRunLabValue, CourseScheduleReviewRequest, CourseScheduleReviewValue, CourseSetPedagogyModeRequest, CourseShareCoStudyRequest, CourseSkipCheckpointRequest, CourseStartRequest, CourseSteerRequest, CourseSttStatus, CourseSubmitCheckpointRequest, CourseSubmitLabRequest, CourseSubmitWidgetActionRequest, CourseSubmitWidgetActionValue, CourseSynthesizeBeatRequest, CourseSynthesizeSampleRequest, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTtsStatus, CourseUpdateOutlineChaptersRequest, CourseUpdateProfileRequest, CourseUpsertMasteryRequest, LearnerProfile, MasteryNode } from './types.ts';
+import type { CourseAbortRequest, CourseBeatAudioFrame, CourseBrainSnapshot, CourseConfigureVoiceRequest, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseExportRequest, CourseExportValue, CourseGetCoStudyStatusRequest, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseResumeFromQaRequest, CourseReviewCardRequest, CourseReviewCardValue, CourseRunLabRequest, CourseRunLabValue, CourseScheduleReviewRequest, CourseScheduleReviewValue, CourseSetPedagogyModeRequest, CourseShareCoStudyRequest, CourseSkipCheckpointRequest, CourseStartRequest, CourseSteerRequest, CourseSttStatus, CourseSubmitCheckpointRequest, CourseSubmitLabRequest, CourseSubmitWidgetActionRequest, CourseSubmitWidgetActionValue, CourseSynthesizeBeatRequest, CourseSynthesizeSampleRequest, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTtsStatus, CourseUpdateOutlineChaptersRequest, CourseUpdateProfileRequest, CourseUpsertMasteryRequest, LearnerProfile, MasteryNode } from './types.ts';
 export { pcmFrames };
 declare module '@deepseek-ai/cordis' {
     interface Context {
@@ -18,12 +18,14 @@ declare module '@deepseek-ai/cordis' {
 /**
  * Host Typert Remote controller for the `course` wire namespace.
  * Exposes session-scoped course lifecycle controls, isolated Q&A raising/resuming,
- * TTS status observation, and session-verified beat PCM streaming without allowing
- * browser Clients to synthesize arbitrary unlogged text.
+ * TTS/STT status observation, voice preference configuration, and session-verified
+ * beat PCM streaming without allowing browser Clients to synthesize arbitrary unlogged text.
  */
 export declare class CourseRemoteController extends TypertRemoteService {
     static inject: string[];
     private readonly ownerCtx;
+    /** Aborts every open Remote stream immediately when the controller unloads. */
+    private readonly lifetime;
     /** @param ctx - Host Cordis context carrying `course` and `sessions`. */
     constructor(ctx: Context);
     /**
@@ -116,6 +118,12 @@ export declare class CourseRemoteController extends TypertRemoteService {
      */
     followSttStatus(signal: AbortSignal): AsyncIterable<CourseSttStatus>;
     /**
+     * Persist the preferred Host TTS voice via `ctx.textToSpeech.configure` when available.
+     * @param request - chosen provider voice identifier.
+     * @returns resolves once persisted.
+     */
+    configureVoice(request: CourseConfigureVoiceRequest): Promise<void>;
+    /**
      * Transcribe learner-recorded WAV audio through Host `ctx.speechToText`.
      * @param request - base64 WAV audio payload and optional language hint.
      * @param signal - Client cancellation signal.
@@ -123,8 +131,9 @@ export declare class CourseRemoteController extends TypertRemoteService {
      */
     transcribeVoice(request: CourseTranscribeVoiceRequest, signal: AbortSignal): Promise<CourseTranscribeVoiceValue>;
     /**
-     * Stream a short voice sample via Host `ctx.textToSpeech` for plugin settings auditioning.
-     * @param request - requested voice id and optional preview phrase.
+     * Stream a short Host-owned voice sample via `ctx.textToSpeech` for plugin settings auditioning.
+     * The Host owns all sample sentences so Clients cannot submit arbitrary text to billable TTS.
+     * @param request - requested voice id and optional language tag.
      * @param signal - Client cancellation signal.
      * @returns streamed 16-bit mono PCM audio frames.
      */

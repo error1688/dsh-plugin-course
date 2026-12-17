@@ -12,7 +12,7 @@
  */
 export function assertNever(value: never, label?: string): never {
   if (label !== undefined && label.length > 0) {
-    throw new Error(`Unexpected ${label}: ${String(value)}`)
+    throw /* plain-error: Exhaustive discriminated-union invariant; unreachable for validated inputs. */ new Error(`Unexpected ${label}: ${String(value)}`)
   }
-  throw new Error(`Unexpected value: ${String(value)}`)
+  throw /* plain-error: Exhaustive discriminated-union invariant; unreachable for validated inputs. */ new Error(`Unexpected value: ${String(value)}`)
 }

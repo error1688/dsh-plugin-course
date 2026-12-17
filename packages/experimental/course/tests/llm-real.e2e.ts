@@ -14,14 +14,13 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import CourseService, {
-  buildCourseQaTutorPrompt,
-  checkPureSpokenScript,
-  collectSpokenScriptAdvisories,
-  COURSE_SKILL_NAME,
-  serializeHostQaContext,
-  validateSimHtmlBundleProtocol,
-} from '../src/index.ts'
+import CourseService from '../src/index.ts'
+import { buildCourseQaTutorPrompt } from '../src/prompts.ts'
+import { checkPureSpokenScript } from '../src/tts-types.ts'
+import { collectSpokenScriptAdvisories } from '../src/validators.ts'
+import { COURSE_SKILL_NAME } from '../src/prompts.ts'
+import { serializeHostQaContext } from '../src/qa-fork.ts'
+import { validateSimHtmlBundleProtocol } from '../src/sim-protocol.ts'
 
 /**
  * Real-LLM integration test for `@deepseek-ai/dsh-course`.

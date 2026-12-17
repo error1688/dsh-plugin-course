@@ -9,9 +9,9 @@ function withoutPlugin(option: UserConfig['plugins'], name: string): UserConfig[
 }
 
 /**
- * Keep CodeMirror 6 and `@codemirror/language-data` in one self-contained lazy chunk
- * (`lib/client.CodeMirrorEditor.js`) so nested grammar dynamic imports do not fragment
- * across CJS client chunks or bloat the main `lib/client.js` entry.
+ * Keep CodeMirror 6 and its bundled grammars in one self-contained lazy chunk
+ * (`lib/client.CodeMirrorEditor.js`) so syntax-highlighting dependencies stay
+ * out of the main `lib/client.js` entry.
  */
 function codeMirrorLazyChunk(config: UserConfig): NonNullable<UserConfig['plugins']> {
   const sourceEntry = join(import.meta.dirname, 'src/client/stage/CodeMirrorEditor.tsx')

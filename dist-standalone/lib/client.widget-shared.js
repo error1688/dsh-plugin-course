@@ -1,0 +1,2 @@
+
+window.__ModuleLoader__.load({id:`@deepseek-ai/dsh-course`,chunk:`client.widget-shared.js`,factory:require=>{var module={exports:{}};var exports=module.exports;function deterministicPairSwap(items){if(items.length<=1)return items;const copy=[...items];for(let i=0;i<copy.length-1;i+=2){const a=copy[i];const b=copy[i+1];if(a!==void 0&&b!==void 0){copy[i]=b;copy[i+1]=a}}return copy}Object.defineProperty(exports,"t",{enumerable:true,get:function(){return deterministicPairSwap}});return module.exports}});

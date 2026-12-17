@@ -1,7 +1,7 @@
 /**
  * Export `@deepseek-ai/dsh-course` and `@deepseek-ai/dsh-course-bundle` as a single
  * self-contained standalone DSH plugin bundle ready for git-hosted installation
- * (e.g. `dsh plugin add github:error1688/dsh-plugin-course#<commit>`).
+ * (e.g. `dsh plugin add github:<owner>/<repo>#<commit>`).
  *
  * Prebuilt `lib/` artifacts are copied and all build scripts are omitted so pnpm 11
  * does not reject git-hosted installation under `ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED`.
@@ -43,7 +43,7 @@ interface StandaloneOptions {
   version: string
 }
 
-const DEFAULT_REPO = 'error1688/dsh-plugin-course'
+const DEFAULT_REPO = 'deepseek-ai/dsh-plugin-course'
 
 const REQUIRED_LIB_FILES = [
   'index.js',

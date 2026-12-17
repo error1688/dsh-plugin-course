@@ -6,7 +6,7 @@
  * @module @deepseek-ai/dsh-course/client/widgets/WhiteboardWidget
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, PointerEvent, ReactNode } from 'react'
 import clsx from 'clsx'
 import {
@@ -76,6 +76,8 @@ function renderGridOverlay(
   width: number,
   height: number,
   dark: boolean,
+  dotsPatternId: string,
+  gridPatternId: string,
 ): ReactNode {
   const stroke = dark ? 'rgba(226, 232, 240, 0.16)' : 'rgba(15, 23, 42, 0.12)'
   const strong = dark ? 'rgba(226, 232, 240, 0.28)' : 'rgba(15, 23, 42, 0.22)'
@@ -86,22 +88,22 @@ function renderGridOverlay(
       return (
         <>
           <defs>
-            <pattern id="wb-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+            <pattern id={dotsPatternId} width="24" height="24" patternUnits="userSpaceOnUse">
               <circle cx="12" cy="12" r="1.2" fill={stroke} />
             </pattern>
           </defs>
-          <rect width={width} height={height} fill="url(#wb-dots)" />
+          <rect width={width} height={height} fill={`url(#${dotsPatternId})`} />
         </>
       )
     case 'square':
       return (
         <>
           <defs>
-            <pattern id="wb-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+            <pattern id={gridPatternId} width="32" height="32" patternUnits="userSpaceOnUse">
               <path d="M 32 0 L 0 0 0 32" fill="none" stroke={stroke} strokeWidth="1" />
             </pattern>
           </defs>
-          <rect width={width} height={height} fill="url(#wb-grid)" />
+          <rect width={width} height={height} fill={`url(#${gridPatternId})`} />
         </>
       )
     case 'rule-of-thirds':
@@ -146,7 +148,7 @@ function renderGridOverlay(
   }
 }
 
-function renderAiStroke(stroke: WhiteboardStroke): ReactNode {
+function renderAiStroke(stroke: WhiteboardStroke, arrowheadId: string): ReactNode {
   const color = stroke.color ?? '#2563eb'
   const sw = stroke.strokeWidth ?? 2.5
   const opacity = stroke.opacity ?? 0.92
@@ -180,7 +182,7 @@ function renderAiStroke(stroke: WhiteboardStroke): ReactNode {
           strokeWidth={sw}
           strokeLinecap="round"
           opacity={opacity}
-          markerEnd={stroke.kind === 'arrow' ? 'url(#wb-arrowhead)' : undefined}
+          markerEnd={stroke.kind === 'arrow' ? `url(#${arrowheadId})` : undefined}
           className={css.aiStrokeAnimated}
         />
       )
@@ -235,7 +237,11 @@ function renderAiStroke(stroke: WhiteboardStroke): ReactNode {
   }
 }
 
-function renderUserStroke(stroke: UserStroke, bg: WhiteboardBackground): ReactNode {
+function renderUserStroke(
+  stroke: UserStroke,
+  bg: WhiteboardBackground,
+  arrowheadId: string,
+): ReactNode {
   const color = stroke.kind === 'eraser' ? backgroundHex(bg) : stroke.color
   if (stroke.kind === 'text') {
     const pt = stroke.points[0]
@@ -268,7 +274,7 @@ function renderUserStroke(stroke: UserStroke, bg: WhiteboardBackground): ReactNo
         strokeWidth={stroke.strokeWidth}
         strokeLinecap="round"
         opacity={stroke.opacity}
-        markerEnd="url(#wb-arrowhead)"
+        markerEnd={`url(#${arrowheadId})`}
       />
     )
   }
@@ -489,7 +495,7 @@ function captureWhiteboardSnapshot(
       name: region === undefined ? 'whiteboard-full.png' : 'whiteboard-crop.png',
       ...(region === undefined ? {} : { region }),
     }
-  } catch {
+  } catch (_rasterUnavailable) {
     // Fallback for headless environments without a native 2D raster backend.
     return {
       mediaType: 'image/png',
@@ -511,6 +517,10 @@ export default function WhiteboardWidget({
   onWidgetAction,
   t,
 }: CourseWidgetComponentProps): ReactNode {
+  const svgInstanceId = useId().replace(/:/g, '-')
+  const dotsPatternId = `wb-dots-${svgInstanceId}`
+  const gridPatternId = `wb-grid-${svgInstanceId}`
+  const arrowheadId = `wb-arrowhead-${svgInstanceId}`
   const spec = useMemo(() => parseWhiteboardSpec(module.spec), [module.spec])
   const svgRef = useRef<SVGSVGElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -980,7 +990,7 @@ export default function WhiteboardWidget({
           >
             <defs>
               <marker
-                id="wb-arrowhead"
+                id={arrowheadId}
                 markerWidth="10"
                 markerHeight="7"
                 refX="9"
@@ -990,13 +1000,13 @@ export default function WhiteboardWidget({
                 <polygon points="0 0, 10 3.5, 0 7" fill="currentColor" />
               </marker>
             </defs>
-            {renderGridOverlay(effectiveGrid, spec.width, spec.height, spec.background === 'dark')}
+            {renderGridOverlay(effectiveGrid, spec.width, spec.height, spec.background === 'dark', dotsPatternId, gridPatternId)}
             <g data-layer="ai-strokes">
-              {visibleAiStrokes.map(renderAiStroke)}
+              {visibleAiStrokes.map(stroke => renderAiStroke(stroke, arrowheadId))}
             </g>
             <g data-layer="user-strokes">
-              {userStrokes.map(stroke => renderUserStroke(stroke, spec.background))}
-              {activeStroke !== null && renderUserStroke(activeStroke, spec.background)}
+              {userStrokes.map(stroke => renderUserStroke(stroke, spec.background, arrowheadId))}
+              {activeStroke !== null && renderUserStroke(activeStroke, spec.background, arrowheadId)}
             </g>
             {cropRect !== null && (
               <rect

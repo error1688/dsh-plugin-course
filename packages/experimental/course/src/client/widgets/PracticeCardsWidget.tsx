@@ -30,22 +30,40 @@ import {
   type PracticeCard,
 } from '../../widget-protocol.ts'
 import type { CourseWidgetComponentProps } from './WidgetRegistry.tsx'
+import { deterministicPairSwap } from './widget-shared.ts'
 import css from './PracticeCardsWidget.module.css'
 
 type CardOutcome = 'mastered' | 'review'
 
-function deterministicShuffle<T>(items: readonly T[]): readonly T[] {
-  if (items.length <= 1) return items
-  const copy = [...items]
-  for (let i = 0; i < copy.length - 1; i += 2) {
-    const a = copy[i]
-    const b = copy[i + 1]
-    if (a !== undefined && b !== undefined) {
-      copy[i] = b
-      copy[i + 1] = a
-    }
-  }
-  return copy
+function PracticeCheckFooter({
+  checked,
+  score,
+  explanation,
+  onCheck,
+  t,
+}: {
+  readonly checked: boolean
+  readonly score?: { readonly correct: number; readonly total: number } | undefined
+  readonly explanation?: string | undefined
+  readonly onCheck: () => void
+  readonly t: CourseWidgetComponentProps['t']
+}): ReactNode {
+  return (
+    <>
+      <div className={css.actionRow}>
+        <button type="button" className={css.primaryBtn} data-testid="practice-check-btn" onClick={onCheck}>
+          <IconCheckOutlineRegular size={13} />
+          <span>{t('widget.check')}</span>
+        </button>
+        {checked && score !== undefined && (
+          <span>{t('widget.practice.scoreResult', { correct: score.correct, total: score.total })}</span>
+        )}
+      </div>
+      {checked && explanation !== undefined && (
+        <div className={css.explanationBox}>{explanation}</div>
+      )}
+    </>
+  )
 }
 
 function normalizeAnswer(value: string): string {
@@ -128,7 +146,7 @@ function DragSortView({
   readonly onOutcome: (outcome: CardOutcome) => void
   readonly t: CourseWidgetComponentProps['t']
 }): ReactNode {
-  const [order, setOrder] = useState<readonly string[]>(() => deterministicShuffle(card.items.map(i => i.id)))
+  const [order, setOrder] = useState<readonly string[]>(() => deterministicPairSwap(card.items.map(i => i.id)))
   const [checked, setChecked] = useState(false)
   const labelById = useMemo(() => new Map(card.items.map(i => [i.id, i.label])), [card.items])
 
@@ -147,10 +165,10 @@ function DragSortView({
 
   const correctCount = order.filter((id, idx) => card.correctOrder[idx] === id).length
 
-  const handleCheck = () => {
+  const handleCheck = useCallback(() => {
     setChecked(true)
     onOutcome(correctCount === card.correctOrder.length ? 'mastered' : 'review')
-  }
+  }, [card.correctOrder.length, correctCount, onOutcome])
 
   return (
     <>
@@ -190,18 +208,13 @@ function DragSortView({
           )
         })}
       </div>
-      <div className={css.actionRow}>
-        <button type="button" className={css.primaryBtn} data-testid="practice-check-btn" onClick={handleCheck}>
-          <IconCheckOutlineRegular size={13} />
-          <span>{t('widget.check')}</span>
-        </button>
-        {checked && (
-          <span>{t('widget.practice.scoreResult', { correct: correctCount, total: card.correctOrder.length })}</span>
-        )}
-      </div>
-      {checked && card.explanation !== undefined && (
-        <div className={css.explanationBox}>{card.explanation}</div>
-      )}
+      <PracticeCheckFooter
+        checked={checked}
+        score={{ correct: correctCount, total: card.correctOrder.length }}
+        explanation={card.explanation}
+        onCheck={handleCheck}
+        t={t}
+      />
     </>
   )
 }
@@ -215,7 +228,7 @@ function MatchingView({
   readonly onOutcome: (outcome: CardOutcome) => void
   readonly t: CourseWidgetComponentProps['t']
 }): ReactNode {
-  const rightChoices = useMemo(() => deterministicShuffle(card.pairs), [card.pairs])
+  const rightChoices = useMemo(() => deterministicPairSwap(card.pairs), [card.pairs])
   const [selectedLeft, setSelectedLeft] = useState<string | null>(null)
   const [matches, setMatches] = useState<Readonly<Record<string, string>>>({})
   const [checked, setChecked] = useState(false)
@@ -229,10 +242,10 @@ function MatchingView({
 
   const correctCount = card.pairs.filter(pair => matches[pair.id] === pair.id).length
 
-  const handleCheck = () => {
+  const handleCheck = useCallback(() => {
     setChecked(true)
     onOutcome(correctCount === card.pairs.length ? 'mastered' : 'review')
-  }
+  }, [card.pairs.length, correctCount, onOutcome])
 
   return (
     <>
@@ -281,18 +294,13 @@ function MatchingView({
           })}
         </div>
       </div>
-      <div className={css.actionRow}>
-        <button type="button" className={css.primaryBtn} data-testid="practice-check-btn" onClick={handleCheck}>
-          <IconCheckOutlineRegular size={13} />
-          <span>{t('widget.check')}</span>
-        </button>
-        {checked && (
-          <span>{t('widget.practice.scoreResult', { correct: correctCount, total: card.pairs.length })}</span>
-        )}
-      </div>
-      {checked && card.explanation !== undefined && (
-        <div className={css.explanationBox}>{card.explanation}</div>
-      )}
+      <PracticeCheckFooter
+        checked={checked}
+        score={{ correct: correctCount, total: card.pairs.length }}
+        explanation={card.explanation}
+        onCheck={handleCheck}
+        t={t}
+      />
     </>
   )
 }
@@ -320,10 +328,10 @@ function CategorizeView({
     setChecked(false)
   }
 
-  const handleCheck = () => {
+  const handleCheck = useCallback(() => {
     setChecked(true)
     onOutcome(correctCount === card.items.length ? 'mastered' : 'review')
-  }
+  }, [card.items.length, correctCount, onOutcome])
 
   return (
     <>
@@ -387,18 +395,13 @@ function CategorizeView({
           )
         })}
       </div>
-      <div className={css.actionRow}>
-        <button type="button" className={css.primaryBtn} data-testid="practice-check-btn" onClick={handleCheck}>
-          <IconCheckOutlineRegular size={13} />
-          <span>{t('widget.check')}</span>
-        </button>
-        {checked && (
-          <span>{t('widget.practice.scoreResult', { correct: correctCount, total: card.items.length })}</span>
-        )}
-      </div>
-      {checked && card.explanation !== undefined && (
-        <div className={css.explanationBox}>{card.explanation}</div>
-      )}
+      <PracticeCheckFooter
+        checked={checked}
+        score={{ correct: correctCount, total: card.items.length }}
+        explanation={card.explanation}
+        onCheck={handleCheck}
+        t={t}
+      />
     </>
   )
 }
@@ -426,20 +429,20 @@ function ClozeMatrixView({
     return card.template.split(/(\{\{[^{}]+\}\})/g)
   }, [card.template])
 
-  const isBlankCorrect = (blankId: string): boolean => {
+  const isBlankCorrect = useCallback((blankId: string): boolean => {
     const spec = blankById.get(blankId)
     if (spec === undefined) return false
     const input = normalizeAnswer(blankValues[blankId] ?? '')
     const accepted = [spec.answer, ...(spec.accepted ?? [])].map(normalizeAnswer)
     return accepted.includes(input)
-  }
+  }, [blankById, blankValues])
 
-  const isMatrixCellCorrect = (rowId: string, colIdx: number, expected: string): boolean => {
+  const isMatrixCellCorrect = useCallback((rowId: string, colIdx: number, expected: string): boolean => {
     const key = `${rowId}:${colIdx}`
     return normalizeAnswer(matrixValues[key] ?? '') === normalizeAnswer(expected)
-  }
+  }, [matrixValues])
 
-  const handleCheck = () => {
+  const handleCheck = useCallback(() => {
     let total = 0
     let correct = 0
     for (const blank of card.blanks ?? []) {
@@ -456,7 +459,7 @@ function ClozeMatrixView({
     }
     setChecked(true)
     onOutcome(total > 0 && correct === total ? 'mastered' : 'review')
-  }
+  }, [card.blanks, card.rows, isBlankCorrect, isMatrixCellCorrect, onOutcome])
 
   return (
     <>
@@ -531,15 +534,12 @@ function ClozeMatrixView({
         </table>
       )}
 
-      <div className={css.actionRow}>
-        <button type="button" className={css.primaryBtn} data-testid="practice-check-btn" onClick={handleCheck}>
-          <IconCheckOutlineRegular size={13} />
-          <span>{t('widget.check')}</span>
-        </button>
-      </div>
-      {checked && card.explanation !== undefined && (
-        <div className={css.explanationBox}>{card.explanation}</div>
-      )}
+      <PracticeCheckFooter
+        checked={checked}
+        explanation={card.explanation}
+        onCheck={handleCheck}
+        t={t}
+      />
     </>
   )
 }

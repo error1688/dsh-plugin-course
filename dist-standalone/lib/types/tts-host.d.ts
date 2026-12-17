@@ -1,6 +1,6 @@
 /**
- * Host-side TTS adapters backed by the repository's `@deepseek-ai/dsh-text-to-speech`
- * (`ctx.textToSpeech`) service.
+ * Host-side TTS and STT adapters backed by optional `@deepseek-ai/dsh-text-to-speech`
+ * (`ctx.textToSpeech`) and `@deepseek-ai/dsh-experimental-speech-to-text` (`ctx.speechToText`).
  * @module @deepseek-ai/dsh-course/tts-host
  */
 import type { Context } from '@deepseek-ai/cordis';
@@ -12,6 +12,24 @@ import type { TtsBackend } from './tts-types.ts';
 export declare const PCM_FRAME_MS = 200;
 /** Bytes per sample for headerless 16-bit signed little-endian mono PCM (`pcm-s16le`). */
 export declare const PCM_SAMPLE_BYTES = 2;
+/** Default maximum accepted WAV payload size for `course.transcribeVoice` (10 MiB). */
+export declare const STT_MAX_WAV_BYTES: number;
+/** Default maximum accepted PCM recording duration for `course.transcribeVoice` (120 seconds). */
+export declare const STT_MAX_DURATION_SECONDS = 120;
+/**
+ * Host-owned sample sentences used for plugin-settings voice auditioning, keyed by
+ * primary language tag. The Host owns every sample sentence so Clients cannot submit
+ * arbitrary text to billable cloud TTS through `course.synthesizeSample`.
+ */
+export declare const VOICE_SAMPLE_TEXTS: ReadonlyMap<string, string>;
+/** Default fallback sample sentence when no matching language entry exists. */
+export declare const VOICE_SAMPLE_DEFAULT_TEXT: string;
+/**
+ * Resolve the Host-owned sample sentence for a requested BCP-47 or short language tag.
+ * @param language - optional language tag (e.g. `'zh-CN'`, `'en'`, `'ja'`).
+ * @returns fixed Host-owned preview sentence.
+ */
+export declare function resolveVoiceSampleText(language?: string): string;
 /**
  * Compute whole-sample byte size for one PCM frame at `sampleRate`.
  * @param sampleRate - audio samples per second.
@@ -22,7 +40,6 @@ export declare function pcmFrameByteLength(sampleRate: number, frameMs?: number)
 /**
  * Re-cut an arbitrary 16-bit mono PCM byte stream into fixed-size whole-sample
  * frames (plus one final shorter whole-sample frame; any trailing odd byte is dropped).
- * Mirrors `packages/experimental/read-aloud/src/frames.ts`.
  * @param audio - 16-bit PCM byte chunks in playback order.
  * @param frameBytes - positive even byte size for each full frame.
  * @returns async generator yielding whole-sample PCM frames.
@@ -37,8 +54,8 @@ export declare function pcmFrames(audio: AsyncIterable<Uint8Array>, frameBytes: 
 export declare function ttsStatusOfSnapshot(snapshot: SynthesisSnapshot): CourseTtsStatus;
 /**
  * Follow Host `ctx.textToSpeech` availability and voice list, emitting the initial
- * status followed only by distinct changes (mirrors `ReadAloudController.follow`).
- * Yields `{ state: 'unavailable' }` when `ctx.textToSpeech` is unmounted.
+ * status followed only by distinct changes. Continues observing across dynamic
+ * `textToSpeech` mount/unmount cycles until `signal` aborts.
  * @param ctx - Host Cordis context.
  * @param signal - observation cancellation signal.
  * @returns deduplicated {@link CourseTtsStatus} stream.
@@ -61,10 +78,6 @@ export interface StreamHostBeatPcmOptions {
  * @returns stream of {@link CourseBeatAudioFrame} frames carrying server `sampleRate`.
  */
 export declare function streamHostBeatPcmFrames(ctx: Context, options: StreamHostBeatPcmOptions, signal: AbortSignal): AsyncGenerator<CourseBeatAudioFrame>;
-/** Default sample text synthesized when previewing a TTS voice in plugin settings. */
-export declare const VOICE_SAMPLE_DEFAULT_TEXT = "\u4F60\u597D\uFF0C\u6211\u662F\u4F60\u7684\u4EA4\u4E92\u5F0F\u8BFE\u7A0B\u52A9\u6559\uFF0C\u4ECA\u5929\u4E00\u8D77\u628A\u65B0\u77E5\u8BC6\u5F7B\u5E95\u5F04\u61C2\u3002";
-/** Maximum accepted WAV payload size for `course.transcribeVoice` (10 MiB). */
-export declare const STT_MAX_WAV_BYTES: number;
 /**
  * Resolve the concrete TTS voice identifier for one spoken beat given its optional
  * dual-voice `speaker` role (`host` / `cohost` / `character_a` / `character_b`)
@@ -76,9 +89,9 @@ export declare const STT_MAX_WAV_BYTES: number;
  */
 export declare function resolveVoiceForBeatSpeaker(speaker: BeatSpeaker | undefined, requestedVoice: string | undefined, availableVoices?: readonly string[]): string | undefined;
 /**
- * Stream a short voice sample through Host `ctx.textToSpeech` for plugin settings auditioning.
+ * Stream a short Host-owned voice sample through `ctx.textToSpeech` for plugin settings auditioning.
  * @param ctx - Host Cordis context.
- * @param request - requested voice id and optional preview phrase.
+ * @param request - requested voice id and optional language tag selecting the Host sample sentence.
  * @param signal - cancellation signal.
  * @returns streamed 16-bit mono PCM audio frames.
  */
@@ -91,20 +104,35 @@ export declare function streamHostSamplePcmFrames(ctx: Context, request: CourseS
 export declare function sttStatusOfSnapshot(snapshot: SpeechSnapshot): CourseSttStatus;
 /**
  * Follow Host `ctx.speechToText` availability, yielding distinct status changes.
- * Emits `{ available: false, languages: [] }` when `ctx.speechToText` is unmounted.
+ * Continues observing across dynamic `speechToText` mount/unmount cycles until `signal` aborts.
  * @param ctx - Host Cordis context.
  * @param signal - observation cancellation signal.
  * @returns deduplicated {@link CourseSttStatus} stream.
  */
 export declare function followHostSttStatus(ctx: Context, signal: AbortSignal): AsyncGenerator<CourseSttStatus>;
 /**
+ * Validate a RIFF/WAVE PCM container and verify its recording duration stays within
+ * `maxDurationSeconds` before passing bytes to Host `ctx.speechToText`.
+ * @param audio - decoded WAV bytes.
+ * @param maxDurationSeconds - maximum allowed recording duration in seconds.
+ * @throws {CourseError} with code `'COURSE_INVALID_INPUT'` when the container or duration is invalid.
+ */
+export declare function validateCourseWave(audio: Uint8Array, maxDurationSeconds?: number): void;
+/** Optional validation limits for {@link transcribeHostVoice}. */
+export interface TranscribeHostVoiceLimits {
+    readonly maxWavBytes?: number | undefined;
+    readonly maxDurationSeconds?: number | undefined;
+}
+/**
  * Transcribe recorded 16-bit mono WAV audio through Host `ctx.speechToText`.
+ * Enforces encoded length caps before decoding, canonical base64, and WAV header/duration checks.
  * @param ctx - Host Cordis context.
- * @param request - base64-encoded WAV payload and optional language hint.
+ * @param request - canonical base64-encoded WAV payload and optional language hint.
  * @param signal - cancellation signal.
+ * @param limits - optional byte and duration limits from plugin config.
  * @returns transcribed text and timing metadata.
  */
-export declare function transcribeHostVoice(ctx: Context, request: CourseTranscribeVoiceRequest, signal: AbortSignal): Promise<CourseTranscribeVoiceValue>;
+export declare function transcribeHostVoice(ctx: Context, request: CourseTranscribeVoiceRequest, signal: AbortSignal, limits?: TranscribeHostVoiceLimits): Promise<CourseTranscribeVoiceValue>;
 /**
  * Compute exact playback duration in milliseconds for headerless 16-bit mono PCM
  * (`encoding: 'pcm-s16le'`, 2 bytes per sample).

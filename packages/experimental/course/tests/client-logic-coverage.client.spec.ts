@@ -14,7 +14,6 @@ import { createInitialCourseState, transitionCourseState } from '../src/state-ma
 import {
   CourseAudioOutput,
   decodeBase64Pcm,
-  getSharedCourseAudioOutput,
   type AudioBufferLike,
   type AudioBufferSourceNodeLike,
   type AudioContextLike,
@@ -634,7 +633,7 @@ describe('Client audio coverage: tts-backends, pcm-stream-player, tts-queue', ()
 
   it('covers CourseAudioOutput unlock, pause/resume, fallback, errors, and dispose', async () => {
     expect(decodeBase64Pcm('').byteLength).toBe(0)
-    expect(getSharedCourseAudioOutput()).toBe(getSharedCourseAudioOutput())
+    expect(new CourseAudioOutput()).not.toBe(new CourseAudioOutput())
 
     // Unsupported AudioContext (null and throwing)
     const unsupportedOut = new CourseAudioOutput({ createContext: () => null })
@@ -1232,7 +1231,7 @@ describe('Client state & controller coverage: live-beat-buffer and beat-player',
     const ttsObs = observeCourseTtsStatus(fakeCtx as never)
     await flushMicrotasks()
     expect(ttsObs.state.getSnapshot().state).toBe('unavailable')
-    ttsObs.dispose()
+    await ttsObs.dispose()
 
     // 8. LiveBeatBufferController preserves earlier math steps after clearBoard: true and clears caches on new course
     let cs = createInitialCourseState()

@@ -51,13 +51,15 @@ export declare function exportCourseAnkiCsv(state: CourseState): string;
  * Render a 100% self-contained single-file offline interactive HTML courseware bundle
  * (zero network dependencies, tabbed Notes / Timeline & Outline / Interactive Flip Flashcards).
  * @param state - projected course state.
+ * @param language - optional BCP-47 language code; auto-detects Chinese vs English from content when omitted.
  * @returns complete HTML5 document string.
  */
-export declare function exportCourseOfflineHtml(state: CourseState): string;
+export declare function exportCourseOfflineHtml(state: CourseState, language?: string): string;
 /**
  * Build a complete take-away export artifact in the requested format (`markdown`, `anki_csv`, or `offline_html`).
  * @param state - projected course state.
  * @param format - target export format.
+ * @param language - optional BCP-47 language code for localized offline HTML chrome.
  * @returns filename, MIME type, and serialized file contents.
  */
-export declare function buildCourseExportArtifact(state: CourseState, format: CourseExportFormat): CourseExportValue;
+export declare function buildCourseExportArtifact(state: CourseState, format: CourseExportFormat, language?: string): CourseExportValue;

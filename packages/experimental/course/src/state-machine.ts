@@ -52,6 +52,13 @@ export const DEFAULT_COURSE_CONFIG: CourseConfig = {
   maxCodeBytes: 256 * 1024,
   maxSimBundleBytes: 256 * 1024,
   maxSpokenScriptChars: 600,
+  sttMaxWavBytes: 10 * 1024 * 1024,
+  sttMaxDurationSeconds: 120,
+  labRunTimeoutMs: 10_000,
+  labRunMaxOutputBytes: 32_768,
+  widgetSnapshotMaxBytes: 1_500_000,
+  enableLegacyStemTools: true,
+  customSkillsDir: '',
 }
 
 /**

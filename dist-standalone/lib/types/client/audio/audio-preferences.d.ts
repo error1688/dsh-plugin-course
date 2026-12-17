@@ -6,8 +6,8 @@
  */
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store';
 import { type CoursePlaybackRate } from './wsola.ts';
-/** User-selectable TTS voice mode (`dual` alternates `stella` and `tide` per beat speaker). */
-export type CourseVoiceMode = 'dual' | 'stella' | 'tide';
+/** User-selectable TTS voice mode (`'dual'` alternates per speaker, or a provider voice id). */
+export type CourseVoiceMode = 'dual' | (string & {});
 /** Snapshot of persistent Course audio preferences. */
 export interface CourseAudioPreferences {
     readonly voiceMode: CourseVoiceMode;
@@ -35,7 +35,3 @@ export declare class CourseAudioPreferencesStore implements ObservableSnapshot<C
     /** Reset preferences to {@link DEFAULT_COURSE_AUDIO_PREFERENCES}. */
     reset(): void;
 }
-/** Return the browser-wide singleton {@link CourseAudioPreferencesStore}. */
-export declare function getSharedCourseAudioPreferences(): CourseAudioPreferencesStore;
-/** Reset the shared preferences store singleton (intended for unit tests). */
-export declare function resetSharedCourseAudioPreferences(): void;

@@ -1,5 +1,5 @@
 /**
- * Pure ordered per-beat visual buffering queue (Decision 5-A):
+ * Pure ordered per-beat visual buffering queue:
  * when a single model turn emits multiple beats rapidly into `projection.beatFrames`,
  * this module buffers them in commit order and slices Math Board, Code Stage,
  * Interactive Sim, narration captions, and Checkpoint visibility to the currently

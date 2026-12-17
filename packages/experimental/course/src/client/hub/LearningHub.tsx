@@ -168,12 +168,16 @@ function buildStarMapSpec(
     id: 'brain-root',
     label: rootTitle,
     badge: `${nodes.length}`,
-    color: '#2563eb',
+    color: 'var(--dsw-alias-state-business-primary)',
   }]
 
   for (const node of nodes) {
     const tier = masteryTierOfScore(node.score)
-    const color = tier === 'mastered' ? '#16a34a' : tier === 'learning' ? '#2563eb' : '#d97706'
+    const color = tier === 'mastered'
+      ? 'var(--dsw-alias-state-success-primary)'
+      : tier === 'learning'
+        ? 'var(--dsw-alias-state-business-primary)'
+        : 'var(--dsw-alias-state-warn-primary)'
     mappedNodes.push({
       id: node.conceptId,
       label: node.label,

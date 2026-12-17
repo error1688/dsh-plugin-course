@@ -2,15 +2,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
-import {
-  AnnotatedCanvas,
-  CodeStage,
-  CourseStageView,
-  CourseToolCard,
-  en,
-  SimStage,
-  SourceStage,
-} from '../src/client/index.ts'
+import { AnnotatedCanvas } from '../src/client/stage/AnnotatedCanvas.tsx'
+import { CodeStage } from '../src/client/stage/CodeStage.tsx'
+import { CourseStageView } from '../src/client/stage/CourseStage.tsx'
+import { CourseToolCard } from '../src/client/stage/CourseWorkspaceViews.tsx'
+import { en } from '../src/client/locales.ts'
+import { SimStage } from '../src/client/stage/SimStage.tsx'
+import { SourceStage } from '../src/client/stage/SourceStage.tsx'
 import type { ComponentType } from 'react'
 import type { CourseLocaleKey } from '../src/client/locales.ts'
 import { createInitialCourseState, transitionCourseState } from '../src/state-machine.ts'

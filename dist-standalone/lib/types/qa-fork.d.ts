@@ -5,8 +5,11 @@
  * - `ctx.agents.createFromData` (`@deepseek-ai/dsh-agent`)
  *
  * Keeps forked Q&A messages isolated in the side child Session (`origin: 'side'`,
- * `parentSession: mainSession.id`) and clears any inherited main-course inbox items
- * before injecting the serialized circled context as the child's first question.
+ * `parentSession: mainSession.id`), clears inherited main-course inbox items and
+ * session-scoped control states (`todos`, `plan`, `goal`), inherits `reasoningEffort`
+ * and `agentPreset`, attaches the child to the source Workspace when available,
+ * guards all main-course tools at `tools/pre-execute`, and injects the serialized
+ * circled context as the child's opening question.
  * @module @deepseek-ai/dsh-course/qa-fork
  */
 import type { Context } from '@deepseek-ai/cordis';
@@ -62,9 +65,10 @@ export declare function serializeHostQaContext(state: CourseState, anchor: QaAnc
 /**
  * Fork an isolated side Q&A child Session from `mainSession` via the verified
  * `ReadonlySessionData.fork(...)` + `ctx.agents.createFromData(...)` path,
- * clear any inherited main-course inbox items in `setup`, and enqueue the
- * serialized circled context as the child Session's opening user question.
- * Main-course timeline events are never polluted by Q&A child messages.
+ * clear inherited main-course inbox items and session control state (`todos`/`plan`/`goal`),
+ * inherit model/reasoning effort and `agentPreset`, attach the child to the source Workspace,
+ * block all course tools at `tools/pre-execute`, and enqueue the serialized circled context
+ * as the child Session's opening user question.
  * @param ctx - Host Cordis context providing `agents`.
  * @param mainSession - live main-course Session being paused for Q&A.
  * @param options - stage state, circled anchor, optional question, and optional explicit child id.

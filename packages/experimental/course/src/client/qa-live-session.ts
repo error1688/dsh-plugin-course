@@ -1,6 +1,6 @@
 /**
  * Live Q&A child-session retention, embedded Conversation slot contract, and
- * `turn/end` summary candidate extraction for Decision 2-A.
+ * `turn/end` summary candidate extraction for isolated Q&A side sessions.
  * @module @deepseek-ai/dsh-course/client/qa-live-session
  */
 
@@ -16,6 +16,7 @@ import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { SessionProviderComponent } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AssistantMessage } from '@deepseek-ai/dsh-llm/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { CourseError } from '../errors.ts'
 import type { RemoteResult, RemoteStreamHandle } from '@deepseek-ai/dsh-typert-protocol'
 import type {
   CourseBeatAudioFrame,
@@ -263,7 +264,9 @@ export function waitForSessionListed(
   signal: AbortSignal,
 ): Promise<void> {
   if (signal.aborted) {
-    return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error('aborted'))
+    return Promise.reject(
+      signal.reason instanceof Error ? signal.reason : new CourseError('Q&A session wait aborted', 'COURSE_QA_STREAM_ERROR'),
+    )
   }
   if (list.getSnapshot().byId[sessionId] !== undefined) {
     return Promise.resolve()
@@ -275,7 +278,9 @@ export function waitForSessionListed(
     }
     const onAbort = (): void => {
       cleanup()
-      reject(signal.reason instanceof Error ? signal.reason : new Error('aborted'))
+      reject(
+        signal.reason instanceof Error ? signal.reason : new CourseError('Q&A session wait aborted', 'COURSE_QA_STREAM_ERROR'),
+      )
     }
     const unsubscribe = list.subscribe(() => {
       if (list.getSnapshot().byId[sessionId] !== undefined) {
@@ -306,7 +311,7 @@ export async function retainCourseQaSession(
 ): Promise<SessionReference> {
   await waitForSessionListed(sessions.list, qaSessionId, signal)
   if (signal.aborted) {
-    throw signal.reason instanceof Error ? signal.reason : new Error('aborted')
+    throw signal.reason instanceof Error ? signal.reason : new CourseError('Q&A session retain aborted', 'COURSE_QA_STREAM_ERROR')
   }
   const reference = sessions.retain(qaSessionId, {
     source: 'courseQa',

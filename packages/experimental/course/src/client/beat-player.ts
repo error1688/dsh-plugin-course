@@ -88,13 +88,8 @@ export interface MockQaSessionState {
   readonly resumeCursor: MockQaResumeCursor
 }
 
-/** Complete immutable state of the Mock Beat Player and three-in-one stage. */
-export interface BeatPlayerState {
-  readonly script: MockCourseScript
-  /** Current beat index (`-1` before beat 0 starts; `0..beats.length-1` during playback). */
-  readonly currentBeatIndex: number
-  readonly isPlaying: boolean
-  readonly layoutMode: StageLayoutMode
+/** Shared three-pane stage snapshot fields common to mock playback and live projections. */
+export interface StagePaneSnapshotFields {
   readonly activePane: CoursePane
   readonly mathSteps: readonly MathStep[]
   readonly highlightedMathStepId: string | null
@@ -103,6 +98,15 @@ export interface BeatPlayerState {
   readonly latestCodePatch: LatestCodePatchEffect | null
   readonly sim: SimStageState | null
   readonly simParams: Readonly<Record<string, SimParamValue>>
+}
+
+/** Complete immutable state of the Mock Beat Player and three-in-one stage. */
+export interface BeatPlayerState extends StagePaneSnapshotFields {
+  readonly script: MockCourseScript
+  /** Current beat index (`-1` before beat 0 starts; `0..beats.length-1` during playback). */
+  readonly currentBeatIndex: number
+  readonly isPlaying: boolean
+  readonly layoutMode: StageLayoutMode
   readonly currentBeat: MockCourseBeat | null
   readonly raisedQuestion: RaisedStageQuestion | null
   readonly activeQa: MockQaSessionState | null

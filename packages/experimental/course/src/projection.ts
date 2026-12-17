@@ -5,18 +5,20 @@
  */
 
 import { z } from 'zod'
-import { SessionId } from '@deepseek-ai/dsh-session'
-import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import { isJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import type {
+  CourseBeatFrame,
   CodeFileState,
   CompactCodeFileState,
   CompactCourseState,
   CompactSimStageState,
   CompactStageModule,
   CompactStageSceneState,
+  CourseProjectionUnitState,
   CourseRecordPayload,
   CourseState,
   SimStageState,
@@ -27,7 +29,10 @@ import type {
 /** Plugin record type written to the Session log after every committed transition. */
 export const COURSE_STATE_RECORD = 'plugin:course/state' as const
 
-const sessionIdSchema = z.string().min(1).transform(value => SessionId(value))
+/** Maximum number of recent tool `callId`s retained in projection recovery state. */
+const MAX_TRACKED_CALL_IDS = 256
+
+const sessionIdSchema = z.string().min(1).transform(value => brandString<SessionId>(value))
 const coursePhaseSchema = z.enum(['IDLE', 'PLANNING', 'TEACHING', 'PAUSED_QA', 'CHECKPOINT', 'COMPLETED'])
 const coursePaneSchema = z.enum(['math', 'code', 'sim'])
 const verifiedArtifactKindSchema = z.enum([
@@ -464,19 +469,8 @@ const courseEventTypeSchema = z.enum([
   'ABORT_COURSE',
 ])
 
-const compactCodeFileStateSchema = z.object({
-  filePath: z.string(),
-  language: z.string(),
+const compactCodeFileStateSchema = codeFileStateSchema.extend({
   content: z.string().nullable(),
-  revision: z.number().int().nonnegative(),
-  highlightLines: z.array(z.number().int().positive()),
-  lastAnnotations: z.array(z.object({ line: z.number().int().positive(), text: z.string() }).strict()),
-  runOutput: codeRunOutputSchema.nullable(),
-  mode: labModeSchema.optional(),
-  previousContent: z.string().optional(),
-  starterContent: z.string().optional(),
-  runnable: z.boolean().optional(),
-  localPath: z.string().optional(),
 }).strict()
 
 const compactCodeStageStateSchema = z.object({
@@ -484,52 +478,20 @@ const compactCodeStageStateSchema = z.object({
   files: z.record(z.string(), compactCodeFileStateSchema),
 }).strict()
 
-const compactSimStageStateSchema = z.object({
-  simId: z.string(),
-  beatId: z.string(),
-  title: z.string(),
-  renderer: simRendererSchema,
+const compactSimStageStateSchema = simStageStateSchema.extend({
   htmlBundle: z.string().nullable(),
-  controls: z.array(simControlSchema),
-  params: z.record(z.string(), simParamValueSchema),
-  autoPlay: z.boolean(),
-  aspectRatio: simAspectRatioSchema,
-  scrollable: z.boolean().optional(),
-  referenceImages: z.array(simReferenceImageSchema).optional(),
-  mountRevision: z.number().int().positive(),
 }).strict()
 
-const compactCanvasStageModuleSchema = z.object({
-  kind: z.literal('canvas'),
-  moduleId: z.string(),
-  beatId: z.string(),
-  title: z.string(),
-  subtitle: z.string().optional(),
+const compactCanvasStageModuleSchema = canvasStageModuleSchema.extend({
   markdown: z.string().nullable().optional(),
-  blocks: z.array(annotatedBlockSchema),
-  highlightedBlockId: z.string().nullable(),
-  revision: z.number().int().positive(),
 }).strict()
 
-const compactLabStageModuleSchema = z.object({
-  kind: z.literal('lab'),
-  moduleId: z.string(),
-  beatId: z.string(),
-  title: z.string(),
-  activeFilePath: z.string().nullable(),
+const compactLabStageModuleSchema = labStageModuleSchema.extend({
   files: z.record(z.string(), compactCodeFileStateSchema),
-  mode: labModeSchema,
-  runnable: z.boolean(),
-  revision: z.number().int().positive(),
 }).strict()
 
-const compactStudioStageModuleSchema = z.object({
-  kind: z.literal('studio'),
-  moduleId: z.string(),
-  beatId: z.string(),
-  title: z.string(),
+const compactStudioStageModuleSchema = studioStageModuleSchema.extend({
   sim: compactSimStageStateSchema,
-  revision: z.number().int().positive(),
 }).strict()
 
 const compactStageModuleSchema = z.discriminatedUnion('kind', [
@@ -547,11 +509,19 @@ const compactStageSceneStateSchema = z.object({
   modules: z.record(z.string(), compactStageModuleSchema),
 }).strict()
 
+const compactMathBoardStateSchema = z.object({
+  steps: z.array(mathStepSchema).nullable(),
+  highlightedStepId: z.string().nullable(),
+}).strict()
+
 const compactCourseStateSchema: z.ZodType<CompactCourseState> = z.object({
   ...courseStateBaseFields,
+  math: compactMathBoardStateSchema,
   code: compactCodeStageStateSchema,
   sim: compactSimStageStateSchema.nullable(),
   stage: compactStageSceneStateSchema.optional(),
+  beats: z.array(beatEntrySchema).nullable(),
+  beatFrames: z.array(courseBeatFrameSchema).nullable().optional(),
 }).strict()
 
 /** Zod schema validating one committed `plugin:course/state` record payload (v1 full or v2 deduplicated). */
@@ -565,12 +535,14 @@ export const courseRecordSchema: z.ZodType<CourseRecordPayload> = z.discriminate
     version: z.literal(2),
     eventType: courseEventTypeSchema,
     state: compactCourseStateSchema,
+    callId: z.string().optional(),
   }).strict(),
 ])
 
 /**
- * Deduplicate unchanged heavy fields (`sim.htmlBundle` and unchanged `code.files[*].content`)
- * against the prior committed state before appending a `plugin:course/state` v2 record.
+ * Deduplicate unchanged heavy fields (`sim.htmlBundle`, `code.files[*].content`,
+ * `stage.modules[*]`, `math.steps`, `beats`, and `beatFrames`) against the prior committed
+ * state before appending a `plugin:course/state` v2 record.
  * @param previous - previously committed course state, or `null` for the first record.
  * @param next - new post-transition course state.
  * @returns compact course state safe to re-hydrate in {@link createCourseProjection}.
@@ -641,13 +613,42 @@ export function compactCourseStateForRecord(
     }
   }
 
+  const unchangedMathSteps = previous !== null
+    && previous.math.steps.length === next.math.steps.length
+    && (previous.math.steps === next.math.steps
+      || (previous.math.steps.at(-1)?.stepId === next.math.steps.at(-1)?.stepId
+        && previous.math.steps.at(-1)?.latex === next.math.steps.at(-1)?.latex))
+
+  const unchangedBeats = previous !== null
+    && previous.beats.length === next.beats.length
+    && (previous.beats === next.beats
+      || (previous.beats.at(-1)?.beatId === next.beats.at(-1)?.beatId
+        && previous.beats.at(-1)?.spokenScript === next.beats.at(-1)?.spokenScript))
+
+  // Records written before beat frames existed may lack the field at runtime.
+  type MaybeFrames = { readonly beatFrames?: readonly CourseBeatFrame[] | undefined }
+  const prevFrames = (previous as MaybeFrames | null)?.beatFrames
+  const nextFrames = (next as MaybeFrames).beatFrames
+  const unchangedBeatFrames = previous !== null
+    && prevFrames !== undefined
+    && nextFrames !== undefined
+    && prevFrames.length === nextFrames.length
+    && (prevFrames === nextFrames
+      || prevFrames.at(-1)?.beatId === nextFrames.at(-1)?.beatId)
+
   return {
     ...next,
+    math: {
+      highlightedStepId: next.math.highlightedStepId,
+      steps: unchangedMathSteps ? null : next.math.steps,
+    },
     code: {
       activeFilePath: next.code.activeFilePath,
       files: compactFiles,
     },
     sim: compactSim,
+    beats: unchangedBeats ? null : next.beats,
+    ...(nextFrames === undefined ? {} : { beatFrames: unchangedBeatFrames ? null : nextFrames }),
     ...(compactStage === undefined ? {} : { stage: compactStage }),
   }
 }
@@ -749,24 +750,53 @@ function hydrateCompactCourseState(
     hydratedStage = resolved
   }
 
-  const { stage: _compactStage, ...compactRest } = compact
+  const mathSteps = compact.math.steps === null ? previous?.math.steps : compact.math.steps
+  if (mathSteps === undefined) return null
+
+  const beats = compact.beats === null ? previous?.beats : compact.beats
+  if (beats === undefined) return null
+
+  const beatFrames = compact.beatFrames === null
+    ? previous?.beatFrames
+    : (compact.beatFrames ?? previous?.beatFrames ?? [])
+  if (beatFrames === undefined) return null
+
+  const { stage: _compactStage, beatFrames: _compactBeatFrames, ...compactRest } = compact
   return {
     ...compactRest,
+    math: {
+      highlightedStepId: compact.math.highlightedStepId,
+      steps: mathSteps,
+    },
     code: {
       activeFilePath: compact.code.activeFilePath,
       files,
     },
     sim,
+    beats,
+    beatFrames,
     ...(hydratedStage === undefined ? {} : { stage: hydratedStage }),
   }
 }
 
-type CourseProjection = ProjectionDefinition<'course', CourseState | null>
+const courseProjectionUnitStateSchema: z.ZodType<CourseProjectionUnitState> = z.object({
+  state: courseStateSchema.nullable(),
+  handledCallIds: z.array(z.string()),
+}).strict()
+
+function appendCallId(existing: readonly string[], callId: string | undefined): readonly string[] {
+  if (callId === undefined || callId.length === 0 || existing.includes(callId)) return existing
+  const next = [...existing, callId]
+  return next.length > MAX_TRACKED_CALL_IDS ? next.slice(next.length - MAX_TRACKED_CALL_IDS) : next
+}
+
+type CourseProjection = ProjectionDefinition<'course', CourseProjectionUnitState>
 
 /**
  * Create the `course` Session projection definition registered on `ctx.sessionProjections`.
- * A forked child session clears live QA/checkpoint locks at its inherited cut so Q&A branches
- * remain read-only snapshots of the parent stage without inheriting the parent's pause lock.
+ * Separates bounded internal idempotency recovery state (`handledCallIds`) from the
+ * client wire view (`CourseState | null`). A forked child session clears live QA/checkpoint
+ * locks at its inherited cut so Q&A branches remain read-only snapshots of the parent stage.
  * @returns complete projection definition with client wire view excluded from Session summaries.
  */
 export function createCourseProjection(): CourseProjection & {
@@ -774,30 +804,46 @@ export function createCourseProjection(): CourseProjection & {
 } {
   return {
     key: 'course',
-    stateVersion: 1,
-    stateSchema: courseStateSchema.nullable(),
+    stateVersion: 2,
+    stateSchema: courseProjectionUnitStateSchema,
     wire: {
       viewSchema: courseStateSchema.nullable(),
-      view: state => state,
+      view: unit => unit.state,
       summary: false,
     },
-    init: (_header: SessionHeader): CourseState | null => null,
-    apply: (state: CourseState | null, event: SessionEvent): CourseState | null => {
+    init: (_header: SessionHeader): CourseProjectionUnitState => ({
+      state: null,
+      handledCallIds: [],
+    }),
+    apply: (unit: CourseProjectionUnitState, event: SessionEvent): CourseProjectionUnitState => {
       if (event.type === 'session/end-seed' && event.data.inherited === true) {
-        if (state === null) return null
+        if (unit.state === null) return unit
         return {
-          ...state,
-          phase: 'IDLE',
-          activeCheckpoint: null,
-          activeQa: null,
+          state: {
+            ...unit.state,
+            phase: 'IDLE',
+            activeCheckpoint: null,
+            activeQa: null,
+          },
+          handledCallIds: [],
         }
       }
       const record = pluginRecordOf(event)
-      if (record?.type !== COURSE_STATE_RECORD) return state
+      if (record?.type !== COURSE_STATE_RECORD) return unit
       const parsed = courseRecordSchema.safeParse(record.data)
-      if (!parsed.success) return state
-      if (parsed.data.version === 1) return parsed.data.state
-      return hydrateCompactCourseState(state, parsed.data.state) ?? state
+      if (!parsed.success) return unit
+      if (parsed.data.version === 1) {
+        return {
+          state: parsed.data.state,
+          handledCallIds: unit.handledCallIds,
+        }
+      }
+      const nextState = hydrateCompactCourseState(unit.state, parsed.data.state)
+      if (nextState === null) return unit
+      return {
+        state: nextState,
+        handledCallIds: appendCallId(unit.handledCallIds, parsed.data.callId),
+      }
     },
   }
 }

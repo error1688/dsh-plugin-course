@@ -8,8 +8,8 @@
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import { isCoursePlaybackRate, type CoursePlaybackRate } from './wsola.ts'
 
-/** User-selectable TTS voice mode (`dual` alternates `stella` and `tide` per beat speaker). */
-export type CourseVoiceMode = 'dual' | 'stella' | 'tide'
+/** User-selectable TTS voice mode (`'dual'` alternates per speaker, or a provider voice id). */
+export type CourseVoiceMode = 'dual' | (string & {})
 
 /** Snapshot of persistent Course audio preferences. */
 export interface CourseAudioPreferences {
@@ -28,7 +28,7 @@ export const DEFAULT_COURSE_AUDIO_PREFERENCES: CourseAudioPreferences = {
 }
 
 function isVoiceMode(value: unknown): value is CourseVoiceMode {
-  return value === 'dual' || value === 'stella' || value === 'tide'
+  return typeof value === 'string' && value.trim().length > 0
 }
 
 function loadPersistedPreferences(): CourseAudioPreferences {
@@ -122,17 +122,4 @@ export class CourseAudioPreferencesStore implements ObservableSnapshot<CourseAud
   reset(): void {
     this.update(DEFAULT_COURSE_AUDIO_PREFERENCES)
   }
-}
-
-let sharedPreferencesStore: CourseAudioPreferencesStore | null = null
-
-/** Return the browser-wide singleton {@link CourseAudioPreferencesStore}. */
-export function getSharedCourseAudioPreferences(): CourseAudioPreferencesStore {
-  sharedPreferencesStore ??= new CourseAudioPreferencesStore()
-  return sharedPreferencesStore
-}
-
-/** Reset the shared preferences store singleton (intended for unit tests). */
-export function resetSharedCourseAudioPreferences(): void {
-  sharedPreferencesStore = null
 }

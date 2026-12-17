@@ -3,7 +3,7 @@
   flex-direction: column;
   gap: 14px;
   padding: 14px 0 4px;
-  border-top: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.08));
+  border-top: 1px solid var(--dsw-alias-border-l1);
 }
 
 .headingRow {
@@ -17,13 +17,24 @@
   margin: 0;
   font-size: 13px;
   font-weight: 500;
-  color: var(--dsw-alias-label-primary, #111827);
+  color: var(--dsw-alias-label-primary);
 }
 
 .statusTags {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.signInRow {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
 }
 
 .fieldRow {
@@ -44,12 +55,12 @@
 .fieldLabel {
   font-size: 13px;
   font-weight: 500;
-  color: var(--dsw-alias-label-primary, #111827);
+  color: var(--dsw-alias-label-primary);
 }
 
 .fieldHint {
   font-size: 12px;
-  color: var(--dsw-alias-label-tertiary, #6b7280);
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .controls {
@@ -62,5 +73,25 @@
 .errorText {
   margin: 0;
   font-size: 12px;
-  color: var(--dsw-alias-state-error-primary, #dc2626);
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.billing {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.link {
+  color: var(--dsw-alias-state-business-primary);
+  text-decoration: none;
+  align-self: flex-start;
+}
+
+.link:hover {
+  text-decoration: underline;
 }

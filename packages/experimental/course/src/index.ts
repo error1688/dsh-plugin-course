@@ -1,11 +1,12 @@
 /**
  * Interactive course service (`ctx.course`): owns the per-Session explicit
  * teaching state machine (`IDLE | PLANNING | TEACHING | PAUSED_QA | CHECKPOINT | COMPLETED`),
- * durable `plugin:course/state` records, Session projection, and five teaching tools.
+ * durable `plugin:course/state` records, Session projection, Personal Learning Brain,
+ * and progressively disclosed lifecycle, universal stage, and learner-memory tools.
  * @module @deepseek-ai/dsh-course
  */
 
-import { Context, Service } from '@deepseek-ai/cordis'
+import { Context, FiberState, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-experimental-liveshare'
@@ -59,6 +60,7 @@ import type {
   CourseExportFormat,
   CourseExportValue,
   CourseOutlineChapter,
+  CourseProjectionUnitState,
   CourseReviewCardRequest,
   CourseReviewCardValue,
   CourseRunLabValue,
@@ -90,226 +92,6 @@ import type {
 export type * from './types.ts'
 export { CourseError } from './errors.ts'
 export type { CourseErrorCode } from './errors.ts'
-export {
-  executeCourseLabCode,
-  LAB_RUN_MAX_OUTPUT_BYTES,
-  LAB_RUN_TIMEOUT_MS,
-  resolveLabCommand,
-} from './lab-runner.ts'
-export { COURSE_COMMAND_DEFINITION_ID, registerCourseCommand } from './command.ts'
-export {
-  COURSE_TRANSITIONS,
-  canTransition,
-  createInitialCourseState,
-  DEFAULT_COURSE_CONFIG,
-  transitionCourseState,
-} from './state-machine.ts'
-export {
-  COURSE_STATE_RECORD,
-  courseRecordSchema,
-  courseStateSchema,
-  createCourseProjection,
-} from './projection.ts'
-export {
-  COURSE_LIFECYCLE_TOOL_NAMES,
-  COURSE_MEMORY_TOOL_NAMES,
-  COURSE_TEACHING_TOOL_NAMES,
-  COURSE_TOOL_NAMES,
-  registerCourseTools,
-} from './tools.ts'
-export {
-  buildCourseQaTutorPrompt,
-  COURSE_BUNDLED_SKILL_NAMES,
-  COURSE_PEDAGOGY_SKILL_NAMES,
-  COURSE_PROMPT_SECTION_NAME,
-  COURSE_QA_TUTOR_SECTION_NAME,
-  COURSE_SKILL_NAME,
-  loadAllCourseSkills,
-  loadCourseSkillMarkdown,
-  parseCourseSkillMarkdown,
-  registerCoursePrompts,
-  registerCourseQaTutorPrompt,
-  registerCourseSkill,
-  registerCourseSkills,
-  renderCoursePhasePrompt,
-  resolveCourseSkillPath,
-  resolveCourseSkillsDir,
-} from './prompts.ts'
-export type {
-  LoadedCourseSkill,
-  ParsedCourseSkill,
-  RegisterCourseSkillsOptions,
-} from './prompts.ts'
-export {
-  SIM_HTML_REQUIRED_KEYWORDS,
-  validateSimHtmlBundleProtocol,
-} from './sim-protocol.ts'
-export type { SimHtmlProtocolCheckResult } from './sim-protocol.ts'
-export {
-  COURSE_WAVE1_WIDGET_TYPES,
-  isCourseWave1WidgetType,
-  mergeWidgetSpecPatch,
-  parseMindmapSpec,
-  parsePracticeCardsSpec,
-  parseRoleplaySpec,
-  parseTimelineSpec,
-  parseWhiteboardSpec,
-  summarizeWidgetForQa,
-  WIDGET_SNAPSHOT_MAX_BYTES,
-} from './widget-protocol.ts'
-export type {
-  CategorizePracticeCard,
-  ClozeBlankSpec,
-  ClozeMatrixPracticeCard,
-  CourseWidgetType,
-  DragSortPracticeCard,
-  FlashcardPracticeCard,
-  MatchingPracticeCard,
-  MatrixRowSpec,
-  MindmapEdge,
-  MindmapLayout,
-  MindmapNode,
-  MindmapWidgetSpec,
-  PracticeCard,
-  PracticeCardsWidgetSpec,
-  RoleplayBackdropStyle,
-  RoleplayObjective,
-  RoleplayPhrase,
-  RoleplayRole,
-  RoleplayTurn,
-  RoleplayWidgetSpec,
-  TimelineCausalLink,
-  TimelineEra,
-  TimelineEvent,
-  TimelineTrack,
-  TimelineWidgetSpec,
-  WhiteboardBackground,
-  WhiteboardGridKind,
-  WhiteboardStroke,
-  WhiteboardStrokeKind,
-  WhiteboardWidgetSpec,
-  WidgetActionEvent,
-  WidgetActionType,
-  WidgetSnapshotImage,
-  WidgetSnapshotMediaType,
-  WidgetSnapshotRegion,
-} from './widget-protocol.ts'
-export {
-  applyAndValidateWidgetPatch,
-  mindmapSpecSchema,
-  practiceCardsSpecSchema,
-  roleplaySpecSchema,
-  timelineSpecSchema,
-  validateWidgetSpec,
-  whiteboardSpecSchema,
-  WIDGET_SPEC_ADVISORY_MAX_BYTES,
-} from './widget-schemas.ts'
-export {
-  decodeWidgetSnapshotImage,
-  persistWidgetSnapshotAttachment,
-} from './widget-vision.ts'
-export type { DecodedWidgetSnapshot } from './widget-vision.ts'
-export {
-  applyCodeHunks,
-  collectConsecutiveVisualAdvisories,
-  collectSimBundleAdvisories,
-  collectSpokenScriptAdvisories,
-  CONSECUTIVE_VISUAL_ADVISORY_THRESHOLD,
-  isValidHexColor,
-  parseXyPadValue,
-  requireNonEmptyString,
-  SIM_BUNDLE_ADVISORY_MAX_BYTES,
-  splitCodeLines,
-  SPOKEN_SCRIPT_ADVISORY_MAX_CHARS,
-  utf8ByteLength,
-  validateAnnotatedBlocks,
-  validateOutlineChapters,
-  validateReferenceImages,
-  validateSafeMediaUrl,
-  validateSafeSourceUri,
-  validateSimControls,
-  validateSpokenScript,
-} from './validators.ts'
-export type { CodePatchApplication, ValidatedSimControls } from './validators.ts'
-export {
-  checkPureSpokenScript,
-  clampSpeechRate,
-  estimateSpokenDurationMs,
-} from './tts-types.ts'
-export type {
-  SpokenScriptCheckResult,
-  TtsBackend,
-  TtsBackendKind,
-  TtsPreparedAudio,
-  TtsSynthesizeRequest,
-} from './tts-types.ts'
-export {
-  buildMockQaAnswerChunks,
-  serializeQaAnchorContext,
-} from './qa-context.ts'
-export type {
-  QaContextStageSnapshot,
-  SerializedQaContext,
-} from './qa-context.ts'
-export {
-  buildCourseQaForkSeed,
-  forkCourseQaSession,
-  selectCourseForkBoundary,
-  serializeHostQaContext,
-} from './qa-fork.ts'
-export type {
-  ForkCourseQaOptions,
-  ForkCourseQaResult,
-} from './qa-fork.ts'
-export {
-  buildCourseExportArtifact,
-  buildCourseFlashcardsWidgetSpec,
-  exportCourseAnkiCsv,
-  exportCourseMarkdown,
-  exportCourseOfflineHtml,
-  extractCourseFlashcards,
-  synthesizeCourseMindmapSpec,
-} from './export.ts'
-export type { CourseStudyCard } from './export.ts'
-export {
-  computeFsrsIntervalDays,
-  computeFsrsRetrievability,
-  createFsrsCard,
-  isFsrsCardDue,
-  masteryTierOfScore,
-  scheduleFsrsReview,
-} from './fsrs.ts'
-export type {
-  CreateFsrsCardInput,
-  FsrsCard,
-  FsrsCardState,
-  FsrsRating,
-  FsrsReviewOutcome,
-} from './fsrs.ts'
-export {
-  COURSE_BRAIN_DOMAIN_SPEC,
-  CourseBrainStore,
-  createDefaultLearnerProfile,
-} from './brain-store.ts'
-export { CourseRemoteController, pcmFrames } from './remote.ts'
-export {
-  createHostTextToSpeechBackend,
-  followHostSttStatus,
-  followHostTtsStatus,
-  PCM_FRAME_MS,
-  PCM_SAMPLE_BYTES,
-  pcmFrameByteLength,
-  pcmS16LeDurationMs,
-  resolveVoiceForBeatSpeaker,
-  STT_MAX_WAV_BYTES,
-  streamHostBeatPcmFrames,
-  streamHostSamplePcmFrames,
-  sttStatusOfSnapshot,
-  transcribeHostVoice,
-  ttsStatusOfSnapshot,
-  VOICE_SAMPLE_DEFAULT_TEXT,
-} from './tts-host.ts'
-export type { StreamHostBeatPcmOptions } from './tts-host.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -447,27 +229,45 @@ export interface ResumeFromQaInput {
 
 /**
  * Cordis service (`ctx.course`) coordinating per-Session course state machines,
- * durable `plugin:course/state` records, Session projections, and the five teaching tools.
+ * durable `plugin:course/state` records, Session projections, Personal Learning Brain,
+ * and progressively disclosed lifecycle, universal stage, and learner-memory tools.
  */
 export class CourseService extends Service {
   static inject = ['sessions', 'sessionProjections', 'tools']
-  static Config = z.object({
+  static Config: z<CourseConfig> = z.object({
     maxLatexBytes: z.number().step(1).min(256).default(DEFAULT_COURSE_CONFIG.maxLatexBytes)
       .description('Maximum UTF-8 byte length of a single Math Board LaTeX step.'),
     maxCodeBytes: z.number().step(1).min(1024).default(DEFAULT_COURSE_CONFIG.maxCodeBytes)
-      .description('Maximum UTF-8 byte length of a single Code Stage file buffer.'),
+      .description('Maximum UTF-8 byte length of a single Code Stage or Lab file buffer.'),
     maxSimBundleBytes: z.number().step(1).min(1024).default(DEFAULT_COURSE_CONFIG.maxSimBundleBytes)
-      .description('Maximum UTF-8 byte length of an Interactive Sim HTML bundle.'),
+      .description('Maximum UTF-8 byte length of an Interactive Sim or Studio HTML bundle.'),
     maxSpokenScriptChars: z.number().step(1).min(32).default(DEFAULT_COURSE_CONFIG.maxSpokenScriptChars)
       .description('Maximum character count of a single spoken beat narration.'),
-    customSkillsDir: z.string()
-      .description('Optional filesystem directory containing user-authored Markdown pedagogy skills.'),
+    sttMaxWavBytes: z.number().step(1).min(1024).default(DEFAULT_COURSE_CONFIG.sttMaxWavBytes)
+      .description('Maximum decoded WAV byte length accepted by course.transcribeVoice.'),
+    sttMaxDurationSeconds: z.number().min(1).default(DEFAULT_COURSE_CONFIG.sttMaxDurationSeconds)
+      .description('Maximum WAV recording duration in seconds accepted by course.transcribeVoice.'),
+    labRunTimeoutMs: z.number().step(1).min(500).default(DEFAULT_COURSE_CONFIG.labRunTimeoutMs)
+      .description('Execution timeout in milliseconds for Host ctx.shell lab runs.'),
+    labRunMaxOutputBytes: z.number().step(1).min(1024).default(DEFAULT_COURSE_CONFIG.labRunMaxOutputBytes)
+      .description('Maximum captured stdout/stderr bytes for Host ctx.shell lab runs.'),
+    widgetSnapshotMaxBytes: z.number().step(1).min(4096).default(DEFAULT_COURSE_CONFIG.widgetSnapshotMaxBytes)
+      .description('Maximum decoded image byte size accepted for widget visual snapshots.'),
+    enableLegacyStemTools: z.boolean().default(DEFAULT_COURSE_CONFIG.enableLegacyStemTools)
+      .description('Whether to disclose legacy STEM stage tools alongside universal stage tools during teaching.'),
+    customSkillsDir: z.string().default(DEFAULT_COURSE_CONFIG.customSkillsDir)
+      .description('Optional filesystem directory containing user-authored Markdown pedagogy skills (empty string disables).'),
   })
 
-  private projectionHandle: ProjectionHandle<CourseState | null> | undefined
+  private projectionHandle: ProjectionHandle<CourseProjectionUnitState> | undefined
   private readonly ownerCtx: Context
-  private readonly sessionLocks = new WeakMap<Session, Promise<void>>()
+  private readonly sessionLocks = new Map<SessionId, Promise<void>>()
   private readonly qaInterruptedSessions = new WeakSet<Session>()
+  private readonly activeQaHandles = new Map<
+    SessionId,
+    { readonly qaSessionId: SessionId; readonly handle: { dispose(): Promise<void> } }
+  >()
+  private readonly pendingCleanups = new Set<Promise<void>>()
   private readonly config: CourseConfig
   /** Host TTS backend backed by optional `ctx.textToSpeech`. */
   readonly ttsBackend: TtsBackend
@@ -478,7 +278,7 @@ export class CourseService extends Service {
    * @param ctx - owning Cordis context.
    * @param config - validated plugin limits; defaults to {@link DEFAULT_COURSE_CONFIG}.
    */
-  constructor(ctx: Context, config: Partial<CourseConfig> = {}) {
+  constructor(ctx: Context, config: Partial<CourseConfig> = DEFAULT_COURSE_CONFIG) {
     super(ctx, 'course')
     this.ownerCtx = ctx
     this.config = {
@@ -486,23 +286,52 @@ export class CourseService extends Service {
       maxCodeBytes: config.maxCodeBytes ?? DEFAULT_COURSE_CONFIG.maxCodeBytes,
       maxSimBundleBytes: config.maxSimBundleBytes ?? DEFAULT_COURSE_CONFIG.maxSimBundleBytes,
       maxSpokenScriptChars: config.maxSpokenScriptChars ?? DEFAULT_COURSE_CONFIG.maxSpokenScriptChars,
-      ...(config.customSkillsDir === undefined || config.customSkillsDir.trim().length === 0
-        ? {}
-        : { customSkillsDir: config.customSkillsDir.trim() }),
+      sttMaxWavBytes: config.sttMaxWavBytes ?? DEFAULT_COURSE_CONFIG.sttMaxWavBytes,
+      sttMaxDurationSeconds: config.sttMaxDurationSeconds ?? DEFAULT_COURSE_CONFIG.sttMaxDurationSeconds,
+      labRunTimeoutMs: config.labRunTimeoutMs ?? DEFAULT_COURSE_CONFIG.labRunTimeoutMs,
+      labRunMaxOutputBytes: config.labRunMaxOutputBytes ?? DEFAULT_COURSE_CONFIG.labRunMaxOutputBytes,
+      widgetSnapshotMaxBytes: config.widgetSnapshotMaxBytes ?? DEFAULT_COURSE_CONFIG.widgetSnapshotMaxBytes,
+      enableLegacyStemTools: config.enableLegacyStemTools ?? DEFAULT_COURSE_CONFIG.enableLegacyStemTools,
+      customSkillsDir: (config.customSkillsDir ?? DEFAULT_COURSE_CONFIG.customSkillsDir).trim(),
     }
     this.ttsBackend = createHostTextToSpeechBackend(ctx, this.config.maxSpokenScriptChars)
     this.brain = new CourseBrainStore()
   }
 
+  /** Read resolved validated plugin configuration. */
+  getConfig(): CourseConfig {
+    return this.config
+  }
+
+  private active(): boolean {
+    return this.ctx.fiber.state === FiberState.ACTIVE
+  }
+
+  private assertActive(operation: string): void {
+    if (!this.active()) {
+      throw new CourseError(
+        `course service is unloading; refusing "${operation}"`,
+        'COURSE_SERVICE_UNLOADING',
+      )
+    }
+  }
+
   protected async [Service.init](): Promise<void> {
-    this.projectionHandle = await this.ctx.sessionProjections.register(createCourseProjection())
+    let handle!: ProjectionHandle<CourseProjectionUnitState>
+    const projectionOwner = this.ctx.plugin({
+      name: 'course-projection',
+      apply: async (scope: Context) => {
+        handle = await scope.sessionProjections.register(createCourseProjection())
+      },
+    })
+    await projectionOwner
     this.ctx.fiber.assertActive()
+    this.projectionHandle = handle
+
     await this.brain.open(this.ownerCtx)
     this.ctx.fiber.assertActive()
-    this.ctx.effect(() => async () => {
-      await this.brain.close()
-    }, 'course: brain store')
-    registerCourseTools(this.ctx, this)
+
+    const disposeTools = registerCourseTools(this.ctx, this)
     this.ctx.inject(['systemPrompt'], (scope) => {
       registerCoursePrompts(scope, this)
     })
@@ -512,7 +341,36 @@ export class CourseService extends Service {
     this.ctx.inject(['commands'], (scope) => {
       registerCourseCommand(scope, this)
     })
-    new CourseRemoteController(this.ownerCtx)
+
+    const remoteOwner = this.ownerCtx.plugin(CourseRemoteController)
+
+    // `ctx.effect` runs generator cleanups in reverse yield order:
+    // 1. unregister tools & dispose Remote controller so new calls/streams stop immediately
+    // 2. drain in-flight per-session mutations
+    // 3. dispose remaining forked Q&A handles & pending cleanups
+    // 4. close Personal Learning Brain storage domain
+    // 5. release the Session projection last
+    this.ctx.effect(function* (this: CourseService) {
+      yield () => projectionOwner.dispose()
+      yield async () => {
+        await this.brain.close()
+      }
+      yield async () => {
+        const entries = [...this.activeQaHandles.entries()]
+        this.activeQaHandles.clear()
+        await Promise.allSettled(entries.map(([, entry]) => entry.handle.dispose()))
+        while (this.pendingCleanups.size > 0) {
+          await Promise.allSettled([...this.pendingCleanups])
+        }
+      }
+      yield async () => {
+        while (this.sessionLocks.size > 0) {
+          await Promise.allSettled([...this.sessionLocks.values()])
+        }
+      }
+      yield () => remoteOwner.dispose()
+      yield disposeTools
+    }.bind(this), 'course: ordered lifecycle teardown')
   }
 
   /**
@@ -522,25 +380,48 @@ export class CourseService extends Service {
    * @returns immutable current {@link CourseState}.
    */
   getState(session: Session): CourseState {
-    const projected = this.projectionHandle?.stateOf(session)
+    const projected = this.projectionHandle?.stateOf(session).state
     return projected ?? createInitialCourseState()
   }
 
   /**
+   * Check whether a tool `callId` has already committed a transition on `session`.
+   * @param session - target Session.
+   * @param callId - tool execution call identifier.
+   * @returns true if `callId` is present in the Session's projected recovery window.
+   */
+  hasHandledCall(session: Session, callId: string | undefined): boolean {
+    if (callId === undefined || callId.length === 0) return false
+    return this.projectionHandle?.stateOf(session).handledCallIds.includes(callId) === true
+  }
+
+  /**
    * Execute one explicit state-machine transition and commit the resulting state
-   * to the Session log as a `plugin:course/state` record.
+   * to the Session log as a `plugin:course/state` record. When `callId` was already
+   * committed on `session`, returns the existing state idempotently without re-writing.
    * @param session - target Session.
    * @param event - state-machine event to apply.
+   * @param callId - optional tool execution call id for retry idempotency.
    * @returns transition result with previous/next phases and committed state.
    */
-  dispatch(session: Session, event: CourseEvent): CourseTransitionResult {
-    const projected = this.projectionHandle?.stateOf(session) ?? null
+  dispatch(session: Session, event: CourseEvent, callId?: string): CourseTransitionResult {
+    const unit = this.projectionHandle?.stateOf(session)
+    const projected = unit?.state ?? null
     const current = projected ?? createInitialCourseState()
+    if (callId !== undefined && callId.length > 0 && unit?.handledCallIds.includes(callId) === true) {
+      return {
+        state: current,
+        previousPhase: current.phase,
+        nextPhase: current.phase,
+        eventType: event.type,
+      }
+    }
     const result = transitionCourseState(current, event, this.config)
     appendPluginRecord(session, COURSE_STATE_RECORD, {
       version: 2,
       eventType: event.type,
       state: compactCourseStateForRecord(projected, result.state),
+      ...(callId === undefined || callId.length === 0 ? {} : { callId }),
     })
     this.brain.syncCourseState(session.id, result.state, event.type)
     return result
@@ -552,7 +433,7 @@ export class CourseService extends Service {
    * @param input - topic and optional planning goal/target level.
    * @returns committed transition result.
    */
-  startPlanning(session: Session, input: StartPlanningInput): CourseTransitionResult {
+  startPlanning(session: Session, input: StartPlanningInput, callId?: string): CourseTransitionResult {
     return this.dispatch(session, {
       type: 'START_PLANNING',
       topic: input.topic,
@@ -561,16 +442,17 @@ export class CourseService extends Service {
       ...(input.plannedBeatsCount === undefined ? {} : { plannedBeatsCount: input.plannedBeatsCount }),
       ...(input.chapters === undefined ? {} : { chapters: input.chapters }),
       ...(input.pedagogyMode === undefined ? {} : { pedagogyMode: input.pedagogyMode }),
-    })
+    }, callId)
   }
 
   /**
    * Fast-launch directly into `TEACHING` from `IDLE` or `COMPLETED` without blocking on `PLANNING`.
    * @param session - target Session.
    * @param input - topic and optional title, goal, target level, or beat estimate.
+   * @param callId - optional tool call id for idempotent retries.
    * @returns committed transition result.
    */
-  startInstantTeaching(session: Session, input: StartInstantTeachingInput): CourseTransitionResult {
+  startInstantTeaching(session: Session, input: StartInstantTeachingInput, callId?: string): CourseTransitionResult {
     return this.dispatch(session, {
       type: 'START_INSTANT_TEACHING',
       topic: input.topic,
@@ -580,7 +462,7 @@ export class CourseService extends Service {
       ...(input.targetLevel === undefined ? {} : { targetLevel: input.targetLevel }),
       ...(input.plannedBeatsCount === undefined ? {} : { plannedBeatsCount: input.plannedBeatsCount }),
       ...(input.pedagogyMode === undefined ? {} : { pedagogyMode: input.pedagogyMode }),
-    })
+    }, callId)
   }
 
   /**
@@ -654,7 +536,7 @@ export class CourseService extends Service {
    * @param input - verified course outline metadata.
    * @returns committed transition result.
    */
-  commitOutline(session: Session, input: CommitOutlineInput): CourseTransitionResult {
+  commitOutline(session: Session, input: CommitOutlineInput, callId?: string): CourseTransitionResult {
     return this.dispatch(session, {
       type: 'COMMIT_OUTLINE',
       courseId: input.courseId,
@@ -663,91 +545,97 @@ export class CourseService extends Service {
       ...(input.verifiedArtifacts === undefined ? {} : { verifiedArtifacts: input.verifiedArtifacts }),
       ...(input.chapters === undefined ? {} : { chapters: input.chapters }),
       ...(input.pedagogyMode === undefined ? {} : { pedagogyMode: input.pedagogyMode }),
-    })
+    }, callId)
   }
 
   /**
    * Append a KaTeX derivation step during `TEACHING`.
    * @param session - target Session.
    * @param payload - step parameters.
+   * @param callId - optional tool call id for idempotent retries.
    * @returns committed transition result.
    */
-  applyMathStep(session: Session, payload: MathAppendStepPayload): CourseTransitionResult {
+  applyMathStep(session: Session, payload: MathAppendStepPayload, callId?: string): CourseTransitionResult {
     return this.dispatch(session, {
       type: 'STAGE_MUTATION',
       tool: 'math_append_step',
       payload,
-    })
+    }, callId)
   }
 
   /**
    * Apply a full replace or incremental hunk patch to the Code Stage during `TEACHING`.
    * @param session - target Session.
    * @param payload - code patch parameters.
+   * @param callId - optional tool call id for idempotent retries.
    * @returns committed transition result including affected line numbers.
    */
-  applyCodePatch(session: Session, payload: CodeApplyPatchPayload): CourseTransitionResult {
+  applyCodePatch(session: Session, payload: CodeApplyPatchPayload, callId?: string): CourseTransitionResult {
     return this.dispatch(session, {
       type: 'STAGE_MUTATION',
       tool: 'code_apply_patch',
       payload,
-    })
+    }, callId)
   }
 
   /**
    * Mount a sandboxed Canvas/SVG simulation on the Interactive Sim pane during `TEACHING`.
    * @param session - target Session.
    * @param payload - simulation bundle and control definitions.
+   * @param callId - optional tool call id for idempotent retries.
    * @returns committed transition result including UTF-8 bundle size.
    */
-  mountSim(session: Session, payload: StageMountSimPayload): CourseTransitionResult {
+  mountSim(session: Session, payload: StageMountSimPayload, callId?: string): CourseTransitionResult {
     return this.dispatch(session, {
       type: 'STAGE_MUTATION',
       tool: 'stage_mount_sim',
       payload,
-    })
+    }, callId)
   }
 
   /**
    * Present or replace a polymorphic universal stage module (`canvas`, `lab`, `studio`, `source`, or `widget`) during `TEACHING`.
    * @param session - target Session.
    * @param payload - module payload and layout intent.
+   * @param callId - optional tool call id for idempotent retries.
    * @returns committed transition result.
    */
-  presentStage(session: Session, payload: StagePresentPayload): CourseTransitionResult {
+  presentStage(session: Session, payload: StagePresentPayload, callId?: string): CourseTransitionResult {
     return this.dispatch(session, {
       type: 'STAGE_MUTATION',
       tool: 'stage_present',
       payload,
-    })
+    }, callId)
   }
 
   /**
    * Apply a surgical incremental update to an already-mounted stage module during `TEACHING`.
    * @param session - target Session.
    * @param payload - incremental patch fields matching the target module kind.
+   * @param callId - optional tool call id for idempotent retries.
    * @returns committed transition result.
    */
-  patchStage(session: Session, payload: StagePatchPayload): CourseTransitionResult {
+  patchStage(session: Session, payload: StagePatchPayload, callId?: string): CourseTransitionResult {
     return this.dispatch(session, {
       type: 'STAGE_MUTATION',
       tool: 'stage_patch',
       payload,
-    })
+    }, callId)
   }
 
   /**
    * Arrange active modules across `focus`, `split-horizontal`, `split-vertical`, or `gallery` during `TEACHING`.
    * @param session - target Session.
    * @param payload - layout mode and optional ordered visible module ids.
+   * @param callId - optional tool call id for idempotent retries.
    * @returns committed transition result.
    */
-  setStageLayout(session: Session, payload: StageLayoutPayload): CourseTransitionResult {
+  setStageLayout(session: Session, payload: StageLayoutPayload, callId?: string): CourseTransitionResult {
     return this.dispatch(session, {
       type: 'STAGE_MUTATION',
       tool: 'stage_layout',
       payload,
-    })
+    }, callId)
   }
 
   /**
@@ -762,6 +650,8 @@ export class CourseService extends Service {
       language: input.language,
       content: input.content,
       maxCodeBytes: this.config.maxCodeBytes,
+      timeoutMs: this.config.labRunTimeoutMs,
+      maxOutputBytes: this.config.labRunMaxOutputBytes,
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     })
   }
@@ -867,7 +757,11 @@ export class CourseService extends Service {
       let imageBlock: ImageBlock | null = null
       let imageNote = ''
       if (input.snapshotImage !== undefined) {
-        const persisted = await persistWidgetSnapshotAttachment(this.ownerCtx, input.snapshotImage)
+        const persisted = await persistWidgetSnapshotAttachment(
+          this.ownerCtx,
+          input.snapshotImage,
+          this.config.widgetSnapshotMaxBytes,
+        )
         const region = input.snapshotImage.region
         const regionText = region === undefined
           ? 'full canvas'
@@ -920,7 +814,7 @@ export class CourseService extends Service {
    * @param input - beat text, sync target, and pacing fields.
    * @returns committed transition result.
    */
-  speakBeat(session: Session, input: SpeakBeatInput): CourseTransitionResult {
+  speakBeat(session: Session, input: SpeakBeatInput, callId?: string): CourseTransitionResult {
     return this.dispatch(session, {
       type: 'SPEAK_BEAT',
       beatId: input.beatId,
@@ -930,16 +824,17 @@ export class CourseService extends Service {
       ...(input.pauseAfterMs === undefined ? {} : { pauseAfterMs: input.pauseAfterMs }),
       ...(input.prefetchHint === undefined ? {} : { prefetchHint: input.prefetchHint }),
       ...(input.speaker === undefined ? {} : { speaker: input.speaker }),
-    })
+    }, callId)
   }
 
   /**
    * Open an interactive checkpoint and transition `TEACHING -> CHECKPOINT`.
    * @param session - target Session.
    * @param input - checkpoint question and metadata.
+   * @param callId - optional tool call id for idempotent retries.
    * @returns committed transition result.
    */
-  enterCheckpoint(session: Session, input: EnterCheckpointInput): CourseTransitionResult {
+  enterCheckpoint(session: Session, input: EnterCheckpointInput, callId?: string): CourseTransitionResult {
     return this.dispatch(session, {
       type: 'ENTER_CHECKPOINT',
       checkpointId: input.checkpointId,
@@ -951,7 +846,7 @@ export class CourseService extends Service {
       ...(input.anchor === undefined ? {} : { anchor: input.anchor }),
       ...(input.allowSkip === undefined ? {} : { allowSkip: input.allowSkip }),
       ...(input.hints === undefined ? {} : { hints: input.hints }),
-    })
+    }, callId)
   }
 
   /**
@@ -1059,7 +954,7 @@ export class CourseService extends Service {
           if (input.signal.reason instanceof Error) {
             throw input.signal.reason
           }
-          throw new Error('raiseHand aborted')
+          throw new CourseError('raiseHand aborted', 'COURSE_FORK_FAILED')
         }
         const result = this.dispatch(session, {
           type: 'RAISE_HAND',
@@ -1071,6 +966,13 @@ export class CourseService extends Service {
           ...(input.simParamsSnapshot === undefined ? {} : { simParamsSnapshot: input.simParamsSnapshot }),
           audioOffsetMs: input.audioOffsetMs,
         })
+        if (forkedHandle !== undefined) {
+          const prior = this.activeQaHandles.get(session.id)
+          if (prior !== undefined) {
+            this.scheduleHandleDispose(prior.qaSessionId, prior.handle)
+          }
+          this.activeQaHandles.set(session.id, { qaSessionId: resolvedQaSessionId, handle: forkedHandle })
+        }
         const agent = this.ctx.get('agents')?.get(session.id)
         if (agent !== undefined && agent.status === 'running') {
           agent.cancel({ kind: 'hook', reason: 'course-paused-qa' }, { keepInbox: true })
@@ -1116,12 +1018,13 @@ export class CourseService extends Service {
    * @returns committed transition result.
    */
   resumeFromQa(session: Session, input: ResumeFromQaInput): Promise<CourseTransitionResult> {
-    return this.runSerialized(session, () => {
+    return this.runSerialized(session, async () => {
       const result = this.dispatch(session, {
         type: 'RESUME_FROM_QA',
         qaSessionId: input.qaSessionId,
         ...(input.summaryNote === undefined ? {} : { summaryNote: input.summaryNote }),
       })
+      await this.disposeActiveQaHandle(session.id, input.qaSessionId)
       const wasInterrupted = this.qaInterruptedSessions.delete(session)
       const note = input.summaryNote?.trim()
       const agent = this.ctx.get('agents')?.get(session.id)
@@ -1238,7 +1141,10 @@ export class CourseService extends Service {
     request: CourseTranscribeVoiceRequest,
     signal: AbortSignal,
   ): Promise<CourseTranscribeVoiceValue> {
-    return transcribeHostVoice(this.ownerCtx, request, signal)
+    return transcribeHostVoice(this.ownerCtx, request, signal, {
+      maxWavBytes: this.config.sttMaxWavBytes,
+      maxDurationSeconds: this.config.sttMaxDurationSeconds,
+    })
   }
 
   /**
@@ -1438,12 +1344,13 @@ export class CourseService extends Service {
    * @param summary - optional final course summary.
    * @returns committed transition result.
    */
-  completeCourse(session: Session, summary?: string): CourseTransitionResult {
+  completeCourse(session: Session, summary?: string, callId?: string): CourseTransitionResult {
     const result = this.dispatch(session, {
       type: 'COMPLETE_COURSE',
       ...(summary === undefined ? {} : { summary }),
-    })
+    }, callId)
     this.qaInterruptedSessions.delete(session)
+    this.detachAndDisposeActiveQaHandle(session.id)
     return result
   }
 
@@ -1459,6 +1366,7 @@ export class CourseService extends Service {
       reason,
     })
     this.qaInterruptedSessions.delete(session)
+    this.detachAndDisposeActiveQaHandle(session.id)
     return result
   }
 
@@ -1475,19 +1383,53 @@ export class CourseService extends Service {
     return this.ttsBackend.synthesize(request, signal)
   }
 
-  /** Serialize asynchronous Session mutations so concurrent UI clicks cannot race. */
+  private scheduleHandleDispose(qaSessionId: SessionId, handle: { dispose(): Promise<void> }): void {
+    const task = Promise.resolve()
+      .then(() => handle.dispose())
+      .catch((error: unknown) => {
+        this.ctx.logger.warn(`course: failed to dispose Q&A handle "${qaSessionId}": ${String(error)}`)
+      })
+      .finally(() => {
+        this.pendingCleanups.delete(task)
+      })
+    this.pendingCleanups.add(task)
+  }
+
+  private detachAndDisposeActiveQaHandle(sessionId: SessionId): void {
+    const entry = this.activeQaHandles.get(sessionId)
+    if (entry === undefined) return
+    this.activeQaHandles.delete(sessionId)
+    this.scheduleHandleDispose(entry.qaSessionId, entry.handle)
+  }
+
+  private async disposeActiveQaHandle(sessionId: SessionId, qaSessionId?: SessionId): Promise<void> {
+    const entry = this.activeQaHandles.get(sessionId)
+    if (entry === undefined) return
+    if (qaSessionId !== undefined && entry.qaSessionId !== qaSessionId) return
+    this.activeQaHandles.delete(sessionId)
+    try {
+      await entry.handle.dispose()
+    } catch (error) {
+      this.ctx.logger.warn(`course: failed to dispose Q&A handle "${entry.qaSessionId}": ${String(error)}`)
+    }
+  }
+
+  /** Serialize asynchronous Session mutations so concurrent UI clicks cannot race and unload drains them. */
   private async runSerialized<T>(session: Session, operation: () => Promise<T> | T): Promise<T> {
-    const previous = this.sessionLocks.get(session) ?? Promise.resolve()
+    this.assertActive('session-mutation')
+    const key = session.id
+    const previous = this.sessionLocks.get(key) ?? Promise.resolve()
     const gate = Promise.withResolvers<void>()
     const tail = previous.then(() => gate.promise)
-    this.sessionLocks.set(session, tail)
+    this.sessionLocks.set(key, tail)
     await previous
     try {
+      this.assertActive('session-mutation')
       return await operation()
     } finally {
       gate.resolve()
-      if (this.sessionLocks.get(session) === tail) {
-        this.sessionLocks.delete(session)
+      if (this.sessionLocks.get(key) === tail) {
+        this.sessionLocks.delete(key)
       }
     }
   }

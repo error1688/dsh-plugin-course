@@ -24,7 +24,6 @@ installJsdomResizeObserverFallback()
 import {
   CourseAudioOutput,
   PCM_LEAD_SECONDS,
-  resetSharedCourseAudioOutput,
   type AudioBufferLike,
   type AudioBufferSourceNodeLike,
   type AudioContextLike,
@@ -45,7 +44,6 @@ import type { CourseBeatAudioFrame, CourseState, CourseTtsStatus } from '../src/
 
 afterEach(() => {
   cleanup()
-  resetSharedCourseAudioOutput()
 })
 
 const t: TranslateNS<typeof NS> = (key, params) => {
@@ -742,7 +740,7 @@ describe('CourseAudioOutput seamless PCM streaming and Autoplay unlock state mac
     await waitFor(() => {
       expect(observed.state.getSnapshot().state).toBe('ready')
     })
-    observed.dispose()
+    await observed.dispose()
     expect(streamDisposed).toHaveBeenCalled()
 
     // Full mountCourse wires accountSignIn.open() when optional accountSignIn service is mounted

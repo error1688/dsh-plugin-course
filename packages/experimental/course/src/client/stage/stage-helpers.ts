@@ -1,0 +1,176 @@
+/**
+ * Pure formatting, guard, and browser-download helpers shared by
+ * {@link CourseStageView} and {@link CourseStageTab}.
+ * @module @deepseek-ai/dsh-course/client/stage/stage-helpers
+ */
+
+import type { StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type {
+  CourseExportValue,
+  CoursePhase,
+  CourseRemoteQaAnchor,
+  CourseStageViewMode,
+  CourseSteeringSignal,
+  CourseTtsStatus,
+  PedagogyMode,
+  QaAnchor,
+} from '../../types.ts'
+import type { TtsBackendKind } from '../../tts-types.ts'
+import type { CourseStageTabParams } from '../course-tab-definition.ts'
+import type { CourseLocaleKey } from '../locales.ts'
+
+/** Convert a client {@link QaAnchor} into a wire-clean {@link CourseRemoteQaAnchor}. */
+export function toRemoteQaAnchor(anchor: QaAnchor): CourseRemoteQaAnchor {
+  return {
+    pane: anchor.pane,
+    ...(anchor.refId === undefined ? {} : { refId: anchor.refId }),
+    ...(anchor.lines === undefined ? {} : { lines: anchor.lines }),
+    ...(anchor.excerpt === undefined ? {} : { excerpt: anchor.excerpt }),
+    ...(anchor.moduleId === undefined ? {} : { moduleId: anchor.moduleId }),
+    ...(anchor.moduleKind === undefined ? {} : { moduleKind: anchor.moduleKind }),
+  }
+}
+
+/** Map a {@link CoursePhase} to a DSH {@link StateDotState} indicator. */
+export function phaseDotState(phase: CoursePhase | null): StateDotState {
+  switch (phase) {
+    case 'PLANNING': return 'ongoing'
+    case 'TEACHING':
+    case 'COMPLETED': return 'done'
+    case 'CHECKPOINT':
+    case 'PAUSED_QA': return 'warning'
+    case 'IDLE':
+    case null: return 'idle'
+  }
+}
+
+/** Map an active TTS backend kind to its localized label key. */
+export function audioBackendLocaleKey(kind: TtsBackendKind | null): CourseLocaleKey | null {
+  switch (kind) {
+    case 'host-text-to-speech': return 'stage.audioBackendHost'
+    case 'browser-speech-synthesis': return 'stage.audioBackendSpeech'
+    case 'silent-timer': return 'stage.audioBackendSilent'
+    case null: return null
+  }
+}
+
+/**
+ * Resolve which TTS backend is active for status reporting
+ * (`'host-text-to-speech' | 'browser-speech-synthesis' | 'silent-timer'`).
+ * @param params - voice toggle, autoplay state, active queue backend, Host status, and local capabilities.
+ * @returns resolved backend kind for status presentation.
+ */
+export function resolveDisplayedTtsBackend(params: {
+  readonly voiceEnabled: boolean
+  readonly autoplaySilentFallback: boolean
+  readonly activeBackend: TtsBackendKind | null
+  readonly hostTtsStatus: CourseTtsStatus | undefined
+  readonly primaryBackendAvailable: boolean
+  readonly browserSpeechAvailable: boolean
+}): TtsBackendKind {
+  if (!params.voiceEnabled || params.autoplaySilentFallback) {
+    return 'silent-timer'
+  }
+  if (params.activeBackend !== null) {
+    return params.activeBackend
+  }
+  if (params.hostTtsStatus !== undefined) {
+    if (params.hostTtsStatus.state === 'ready') return 'host-text-to-speech'
+    return params.browserSpeechAvailable ? 'browser-speech-synthesis' : 'silent-timer'
+  }
+  if (params.primaryBackendAvailable) {
+    return 'host-text-to-speech'
+  }
+  return params.browserSpeechAvailable ? 'browser-speech-synthesis' : 'silent-timer'
+}
+
+/** Return `true` when keyboard events target an input, textarea, select, or editor. */
+export function isEditableShortcutTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  const tag = target.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
+  if (target.isContentEditable) return true
+  if (target.closest('[contenteditable="true"], .cm-editor') !== null) return true
+  return false
+}
+
+/** Runtime guard validating sidebar tab navigation parameters for the course stage. */
+export function isCourseStageTabParams(value: unknown): value is CourseStageTabParams {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const record = value as Record<string, unknown>
+  if (record.beatId !== undefined && typeof record.beatId !== 'string') return false
+  if (
+    record.pane !== undefined
+    && record.pane !== 'math'
+    && record.pane !== 'code'
+    && record.pane !== 'sim'
+  ) {
+    return false
+  }
+  if (record.moduleId !== undefined && typeof record.moduleId !== 'string') return false
+  if (record.pendingSelectionExcerpt !== undefined && typeof record.pendingSelectionExcerpt !== 'string') {
+    return false
+  }
+  return (
+    record.beatId !== undefined
+    || record.pane !== undefined
+    || record.moduleId !== undefined
+    || record.pendingSelectionExcerpt !== undefined
+  )
+}
+
+/** Ordered list of selectable pedagogy modes and their locale keys. */
+export const PEDAGOGY_MODES: readonly { readonly id: PedagogyMode; readonly labelKey: CourseLocaleKey }[] = [
+  { id: 'lecture', labelKey: 'mode.lecture' },
+  { id: 'socratic', labelKey: 'mode.socratic' },
+  { id: 'workshop', labelKey: 'mode.workshop' },
+  { id: 'feynman', labelKey: 'mode.feynman' },
+  { id: 'roleplay', labelKey: 'mode.roleplay' },
+  { id: 'podcast', labelKey: 'mode.podcast' },
+  { id: 'deep_read', labelKey: 'mode.deepRead' },
+  { id: 'drill', labelKey: 'mode.drill' },
+]
+
+/** Ordered list of ambient mid-lesson steering chips and their locale keys. */
+export const STEERING_SIGNALS: readonly {
+  readonly id: CourseSteeringSignal
+  readonly labelKey: CourseLocaleKey
+}[] = [
+  { id: 'slower', labelKey: 'steer.slower' },
+  { id: 'faster', labelKey: 'steer.faster' },
+  { id: 'analogy', labelKey: 'steer.analogy' },
+  { id: 'hands_on', labelKey: 'steer.handsOn' },
+]
+
+/** Ordered list of course multi-view tabs and their locale keys. */
+export const STAGE_VIEW_TABS: readonly {
+  readonly id: CourseStageViewMode
+  readonly labelKey: CourseLocaleKey
+}[] = [
+  { id: 'theater', labelKey: 'view.theater' },
+  { id: 'notes', labelKey: 'view.notes' },
+  { id: 'mindmap', labelKey: 'view.mindmap' },
+  { id: 'audio', labelKey: 'view.audio' },
+  { id: 'flashcards', labelKey: 'view.flashcards' },
+]
+
+/** Resolve the localized label key for a {@link PedagogyMode}. */
+export function pedagogyModeLabelKey(mode: PedagogyMode): CourseLocaleKey {
+  return PEDAGOGY_MODES.find(item => item.id === mode)?.labelKey ?? 'mode.lecture'
+}
+
+/** Trigger an immediate browser file download for an exported course artifact. */
+export function triggerBrowserDownload(artifact: CourseExportValue): void {
+  if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+    return
+  }
+  const blob = new Blob([artifact.content], { type: artifact.mimeType })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = artifact.filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}

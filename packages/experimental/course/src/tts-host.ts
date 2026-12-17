@@ -1,12 +1,14 @@
 /**
- * Host-side TTS adapters backed by the repository's `@deepseek-ai/dsh-text-to-speech`
- * (`ctx.textToSpeech`) service.
+ * Host-side TTS and STT adapters backed by optional `@deepseek-ai/dsh-text-to-speech`
+ * (`ctx.textToSpeech`) and `@deepseek-ai/dsh-experimental-speech-to-text` (`ctx.speechToText`).
  * @module @deepseek-ai/dsh-course/tts-host
  */
 
+import { Buffer } from 'node:buffer'
+import { addAbortListener } from 'node:events'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SpeechSnapshot } from '@deepseek-ai/dsh-experimental-speech-to-text'
-import { SpeechSynthesisError } from '@deepseek-ai/dsh-text-to-speech'
+import type {} from '@deepseek-ai/dsh-text-to-speech'
 import type {
   SynthesisProviderView,
   SynthesisSnapshot,
@@ -47,6 +49,52 @@ export const PCM_FRAME_MS = 200
 /** Bytes per sample for headerless 16-bit signed little-endian mono PCM (`pcm-s16le`). */
 export const PCM_SAMPLE_BYTES = 2
 
+/** Default maximum accepted WAV payload size for `course.transcribeVoice` (10 MiB). */
+export const STT_MAX_WAV_BYTES = 10 * 1024 * 1024
+
+/** Default maximum accepted PCM recording duration for `course.transcribeVoice` (120 seconds). */
+export const STT_MAX_DURATION_SECONDS = 120
+
+/**
+ * Host-owned sample sentences used for plugin-settings voice auditioning, keyed by
+ * primary language tag. The Host owns every sample sentence so Clients cannot submit
+ * arbitrary text to billable cloud TTS through `course.synthesizeSample`.
+ */
+export const VOICE_SAMPLE_TEXTS: ReadonlyMap<string, string> = new Map([
+  ['zh', '你好，我是你的交互式课程助教，今天一起把新知识彻底弄懂。'],
+  ['en', 'Hello, I am your interactive course tutor. Let us master something new together today.'],
+  ['ja', 'こんにちは、インタラクティブ講座のチューターです。今日も一緒に新しい知識を学びましょう。'],
+  ['ko', '안녕하세요, 인터랙티브 강좌 튜터입니다. 오늘도 새로운 개념을 함께 익혀 봅시다.'],
+  ['fr', 'Bonjour, je suis votre tuteur de cours interactif. Explorons un nouveau sujet ensemble.'],
+  ['de', 'Hallo, ich bin dein interaktiver Kurstutor. Lass uns heute gemeinsam etwas Neues lernen.'],
+  ['es', 'Hola, soy tu tutor de curso interactivo. Aprendamos juntos algo nuevo hoy.'],
+  ['pt', 'Olá, sou o seu tutor de curso interativo. Vamos dominar algo novo juntos hoje.'],
+  ['ru', 'Здравствуйте, я ваш интерактивный преподаватель. Давайте вместе разберём новую тему.'],
+])
+
+/** Default fallback sample sentence when no matching language entry exists. */
+export const VOICE_SAMPLE_DEFAULT_TEXT = VOICE_SAMPLE_TEXTS.get('en') ?? 'Hello, I am your interactive course tutor. Let us master something new together today.'
+
+/**
+ * Resolve the Host-owned sample sentence for a requested BCP-47 or short language tag.
+ * @param language - optional language tag (e.g. `'zh-CN'`, `'en'`, `'ja'`).
+ * @returns fixed Host-owned preview sentence.
+ */
+export function resolveVoiceSampleText(language?: string): string {
+  const normalized = language?.trim().toLowerCase()
+  if (normalized === undefined || normalized.length === 0) {
+    return VOICE_SAMPLE_DEFAULT_TEXT
+  }
+  const exact = VOICE_SAMPLE_TEXTS.get(normalized)
+  if (exact !== undefined) return exact
+  const primary = normalized.split(/[-_]/)[0]
+  if (primary !== undefined) {
+    const matched = VOICE_SAMPLE_TEXTS.get(primary)
+    if (matched !== undefined) return matched
+  }
+  return VOICE_SAMPLE_DEFAULT_TEXT
+}
+
 /**
  * Compute whole-sample byte size for one PCM frame at `sampleRate`.
  * @param sampleRate - audio samples per second.
@@ -60,7 +108,6 @@ export function pcmFrameByteLength(sampleRate: number, frameMs = PCM_FRAME_MS): 
 /**
  * Re-cut an arbitrary 16-bit mono PCM byte stream into fixed-size whole-sample
  * frames (plus one final shorter whole-sample frame; any trailing odd byte is dropped).
- * Mirrors `packages/experimental/read-aloud/src/frames.ts`.
  * @param audio - 16-bit PCM byte chunks in playback order.
  * @param frameBytes - positive even byte size for each full frame.
  * @returns async generator yielding whole-sample PCM frames.
@@ -86,6 +133,29 @@ export async function* pcmFrames(
 
 function selectedProviderOf(snapshot: SynthesisSnapshot): SynthesisProviderView | undefined {
   return snapshot.providers.find(provider => provider.id === snapshot.selected)
+}
+
+/** Wait until Cordis emits an `internal/service` change for `serviceName` or `signal` aborts. */
+function waitForServiceChange(
+  ctx: Context,
+  serviceName: string,
+  signal: AbortSignal,
+): Promise<void> {
+  if (signal.aborted) return Promise.resolve()
+  return new Promise<void>((resolve) => {
+    let settled = false
+    const done = (): void => {
+      if (settled) return
+      settled = true
+      offService()
+      abortDisp[Symbol.dispose]()
+      resolve()
+    }
+    const offService = ctx.on('internal/service', (name) => {
+      if (name === serviceName) done()
+    })
+    const abortDisp = addAbortListener(signal, done)
+  })
 }
 
 /**
@@ -114,10 +184,26 @@ export function ttsStatusOfSnapshot(snapshot: SynthesisSnapshot): CourseTtsStatu
   }
 }
 
+/** Build a filter that passes a status only when its JSON form differs from the previous one. */
+function createChangeFilter<T>(): (status: T) => T | undefined {
+  let lastKey: string | undefined
+  return (status) => {
+    const key = JSON.stringify(status)
+    if (key === lastKey) return undefined
+    lastKey = key
+    return status
+  }
+}
+
+/** Read an abort flag through a call so narrowing from an earlier loop check does not apply. */
+function isAborted(signal: AbortSignal): boolean {
+  return signal.aborted
+}
+
 /**
  * Follow Host `ctx.textToSpeech` availability and voice list, emitting the initial
- * status followed only by distinct changes (mirrors `ReadAloudController.follow`).
- * Yields `{ state: 'unavailable' }` when `ctx.textToSpeech` is unmounted.
+ * status followed only by distinct changes. Continues observing across dynamic
+ * `textToSpeech` mount/unmount cycles until `signal` aborts.
  * @param ctx - Host Cordis context.
  * @param signal - observation cancellation signal.
  * @returns deduplicated {@link CourseTtsStatus} stream.
@@ -127,18 +213,38 @@ export async function* followHostTtsStatus(
   signal: AbortSignal,
 ): AsyncGenerator<CourseTtsStatus> {
   signal.throwIfAborted()
-  const tts = ctx.get('textToSpeech')
-  if (tts === undefined) {
-    yield { state: 'unavailable' }
-    return
-  }
-  let lastKey: string | undefined
-  for await (const snapshot of tts.follow(signal)) {
-    const status = ttsStatusOfSnapshot(snapshot)
-    const key = JSON.stringify(status)
-    if (key === lastKey) continue
-    lastKey = key
-    yield status
+  const nextIfChanged = createChangeFilter<CourseTtsStatus>()
+
+  while (!signal.aborted) {
+    const tts = ctx.get('textToSpeech')
+    if (tts === undefined) {
+      const status = nextIfChanged({ state: 'unavailable' })
+      if (status !== undefined) yield status
+      await waitForServiceChange(ctx, 'textToSpeech', signal)
+      continue
+    }
+
+    const innerAbort = new AbortController()
+    const offService = ctx.on('internal/service', (name) => {
+      if (name === 'textToSpeech' && ctx.get('textToSpeech') !== tts) {
+        innerAbort.abort()
+      }
+    })
+    const combined = AbortSignal.any([signal, innerAbort.signal])
+    try {
+      for await (const snapshot of tts.follow(combined)) {
+        const status = nextIfChanged(ttsStatusOfSnapshot(snapshot))
+        if (status !== undefined) yield status
+      }
+    } catch (error) {
+      if (isAborted(signal)) return
+      if (!innerAbort.signal.aborted) throw error
+    } finally {
+      offService()
+    }
+    if (!isAborted(signal) && ctx.get('textToSpeech') === tts) {
+      return
+    }
   }
 }
 
@@ -172,15 +278,15 @@ export async function* streamHostBeatPcmFrames(
 
   const tts = ctx.get('textToSpeech')
   if (tts === undefined) {
-    throw new SpeechSynthesisError('service-unavailable', 'Host ctx.textToSpeech service is not mounted')
+    throw new CourseError('Host ctx.textToSpeech service is not mounted', 'COURSE_TTS_UNAVAILABLE')
   }
 
   const snapshot = tts.snapshot()
   const provider = selectedProviderOf(snapshot)
   if (provider === undefined) {
-    throw new SpeechSynthesisError(
-      'service-unavailable',
+    throw new CourseError(
       `Speech synthesis provider is unavailable: ${snapshot.selected}`,
+      'COURSE_TTS_UNAVAILABLE',
     )
   }
 
@@ -206,12 +312,6 @@ export async function* streamHostBeatPcmFrames(
     }
   }
 }
-
-/** Default sample text synthesized when previewing a TTS voice in plugin settings. */
-export const VOICE_SAMPLE_DEFAULT_TEXT = '你好，我是你的交互式课程助教，今天一起把新知识彻底弄懂。'
-
-/** Maximum accepted WAV payload size for `course.transcribeVoice` (10 MiB). */
-export const STT_MAX_WAV_BYTES = 10 * 1024 * 1024
 
 /**
  * Resolve the concrete TTS voice identifier for one spoken beat given its optional
@@ -251,9 +351,9 @@ export function resolveVoiceForBeatSpeaker(
 }
 
 /**
- * Stream a short voice sample through Host `ctx.textToSpeech` for plugin settings auditioning.
+ * Stream a short Host-owned voice sample through `ctx.textToSpeech` for plugin settings auditioning.
  * @param ctx - Host Cordis context.
- * @param request - requested voice id and optional preview phrase.
+ * @param request - requested voice id and optional language tag selecting the Host sample sentence.
  * @param signal - cancellation signal.
  * @returns streamed 16-bit mono PCM audio frames.
  */
@@ -262,7 +362,7 @@ export async function* streamHostSamplePcmFrames(
   request: CourseSynthesizeSampleRequest,
   signal: AbortSignal,
 ): AsyncGenerator<CourseBeatAudioFrame> {
-  const sampleText = request.text?.trim() || VOICE_SAMPLE_DEFAULT_TEXT
+  const sampleText = resolveVoiceSampleText(request.language)
   const tts = ctx.get('textToSpeech')
   const availableVoices = tts === undefined ? undefined : selectedProviderOf(tts.snapshot())?.voices
   const voice = resolveVoiceForBeatSpeaker('host', request.voice, availableVoices)
@@ -297,7 +397,7 @@ export function sttStatusOfSnapshot(snapshot: SpeechSnapshot): CourseSttStatus {
 
 /**
  * Follow Host `ctx.speechToText` availability, yielding distinct status changes.
- * Emits `{ available: false, languages: [] }` when `ctx.speechToText` is unmounted.
+ * Continues observing across dynamic `speechToText` mount/unmount cycles until `signal` aborts.
  * @param ctx - Host Cordis context.
  * @param signal - observation cancellation signal.
  * @returns deduplicated {@link CourseSttStatus} stream.
@@ -307,49 +407,171 @@ export async function* followHostSttStatus(
   signal: AbortSignal,
 ): AsyncGenerator<CourseSttStatus> {
   signal.throwIfAborted()
-  const stt = ctx.get('speechToText')
-  if (stt === undefined) {
-    yield { available: false, languages: [] }
-    return
-  }
-  let lastKey: string | undefined
-  for await (const snapshot of stt.follow(signal)) {
-    const status = sttStatusOfSnapshot(snapshot)
-    const key = JSON.stringify(status)
-    if (key === lastKey) continue
-    lastKey = key
-    yield status
+  const nextIfChanged = createChangeFilter<CourseSttStatus>()
+
+  while (!signal.aborted) {
+    const stt = ctx.get('speechToText')
+    if (stt === undefined) {
+      const status = nextIfChanged({ available: false, languages: [] })
+      if (status !== undefined) yield status
+      await waitForServiceChange(ctx, 'speechToText', signal)
+      continue
+    }
+
+    const innerAbort = new AbortController()
+    const offService = ctx.on('internal/service', (name) => {
+      if (name === 'speechToText' && ctx.get('speechToText') !== stt) {
+        innerAbort.abort()
+      }
+    })
+    const combined = AbortSignal.any([signal, innerAbort.signal])
+    try {
+      for await (const snapshot of stt.follow(combined)) {
+        const status = nextIfChanged(sttStatusOfSnapshot(snapshot))
+        if (status !== undefined) yield status
+      }
+    } catch (error) {
+      if (isAborted(signal)) return
+      if (!innerAbort.signal.aborted) throw error
+    } finally {
+      offService()
+    }
+    if (!isAborted(signal) && ctx.get('speechToText') === stt) {
+      return
+    }
   }
 }
 
 /**
+ * Validate a RIFF/WAVE PCM container and verify its recording duration stays within
+ * `maxDurationSeconds` before passing bytes to Host `ctx.speechToText`.
+ * @param audio - decoded WAV bytes.
+ * @param maxDurationSeconds - maximum allowed recording duration in seconds.
+ * @throws {CourseError} with code `'COURSE_INVALID_INPUT'` when the container or duration is invalid.
+ */
+export function validateCourseWave(
+  audio: Uint8Array,
+  maxDurationSeconds: number = STT_MAX_DURATION_SECONDS,
+): void {
+  if (audio.byteLength < 44) {
+    throw new CourseError('recorded audio must be a valid RIFF/WAVE container (minimum 44 bytes)', 'COURSE_INVALID_INPUT')
+  }
+  const view = new DataView(audio.buffer, audio.byteOffset, audio.byteLength)
+  const riff = String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3))
+  const wave = String.fromCharCode(view.getUint8(8), view.getUint8(9), view.getUint8(10), view.getUint8(11))
+  if (riff !== 'RIFF' || wave !== 'WAVE') {
+    throw new CourseError('recorded audio header must start with RIFF/WAVE', 'COURSE_INVALID_INPUT')
+  }
+  let offset = 12
+  let audioFormat: number | undefined
+  let channels: number | undefined
+  let sampleRate: number | undefined
+  let bitsPerSample: number | undefined
+  let dataSize: number | undefined
+
+  while (offset + 8 <= audio.byteLength) {
+    const chunkId = String.fromCharCode(
+      view.getUint8(offset),
+      view.getUint8(offset + 1),
+      view.getUint8(offset + 2),
+      view.getUint8(offset + 3),
+    )
+    const chunkSize = view.getUint32(offset + 4, true)
+    const bodyStart = offset + 8
+    const bodyEnd = bodyStart + chunkSize
+    if (bodyEnd > audio.byteLength) {
+      throw new CourseError(`WAV chunk "${chunkId}" extends past buffer end`, 'COURSE_INVALID_INPUT')
+    }
+    if (chunkId === 'fmt ' && chunkSize >= 16) {
+      audioFormat = view.getUint16(bodyStart, true)
+      channels = view.getUint16(bodyStart + 2, true)
+      sampleRate = view.getUint32(bodyStart + 4, true)
+      bitsPerSample = view.getUint16(bodyStart + 14, true)
+    } else if (chunkId === 'data') {
+      dataSize = chunkSize
+    }
+    offset = bodyEnd + (chunkSize % 2)
+  }
+
+  if (
+    audioFormat !== 1
+    || channels === undefined
+    || channels < 1
+    || channels > 2
+    || sampleRate === undefined
+    || sampleRate < 8000
+    || sampleRate > 48000
+    || bitsPerSample !== 16
+  ) {
+    throw new CourseError(
+      'recorded WAV audio must use 16-bit PCM encoding (1-2 channels, 8-48 kHz)',
+      'COURSE_INVALID_INPUT',
+    )
+  }
+  if (dataSize === undefined || dataSize < channels * 2) {
+    throw new CourseError('recorded WAV audio contains no PCM data samples', 'COURSE_INVALID_INPUT')
+  }
+  const bytesPerSecond = sampleRate * channels * (bitsPerSample / 8)
+  const durationSeconds = dataSize / bytesPerSecond
+  if (durationSeconds > maxDurationSeconds) {
+    throw new CourseError(
+      `recorded WAV duration (${durationSeconds.toFixed(1)}s) exceeds limit (${maxDurationSeconds}s)`,
+      'COURSE_INVALID_INPUT',
+    )
+  }
+}
+
+/** Optional validation limits for {@link transcribeHostVoice}. */
+export interface TranscribeHostVoiceLimits {
+  readonly maxWavBytes?: number | undefined
+  readonly maxDurationSeconds?: number | undefined
+}
+
+/**
  * Transcribe recorded 16-bit mono WAV audio through Host `ctx.speechToText`.
+ * Enforces encoded length caps before decoding, canonical base64, and WAV header/duration checks.
  * @param ctx - Host Cordis context.
- * @param request - base64-encoded WAV payload and optional language hint.
+ * @param request - canonical base64-encoded WAV payload and optional language hint.
  * @param signal - cancellation signal.
+ * @param limits - optional byte and duration limits from plugin config.
  * @returns transcribed text and timing metadata.
  */
 export async function transcribeHostVoice(
   ctx: Context,
   request: CourseTranscribeVoiceRequest,
   signal: AbortSignal,
+  limits: TranscribeHostVoiceLimits = {},
 ): Promise<CourseTranscribeVoiceValue> {
   signal.throwIfAborted()
   const stt = ctx.get('speechToText')
   if (stt === undefined) {
     throw new CourseError('Host speech-to-text service is not mounted', 'COURSE_INVALID_INPUT')
   }
+  const maxWavBytes = limits.maxWavBytes ?? STT_MAX_WAV_BYTES
+  const maxDurationSeconds = limits.maxDurationSeconds ?? STT_MAX_DURATION_SECONDS
   const encoded = request.audioBase64.trim()
   if (encoded.length === 0) {
     throw new CourseError('audioBase64 must be non-empty', 'COURSE_INVALID_INPUT')
   }
-  const audioBytes = new Uint8Array(Buffer.from(encoded, 'base64'))
-  if (audioBytes.byteLength === 0 || audioBytes.byteLength > STT_MAX_WAV_BYTES) {
+  const maxEncodedChars = Math.ceil(maxWavBytes / 3) * 4
+  if (encoded.length > maxEncodedChars) {
     throw new CourseError(
-      `recorded WAV audio size (${audioBytes.byteLength} bytes) must be within 1..${STT_MAX_WAV_BYTES} bytes`,
+      `recorded WAV encoded payload exceeds limit (${maxWavBytes} bytes)`,
       'COURSE_INVALID_INPUT',
     )
   }
+  const decodedBuffer = Buffer.from(encoded, 'base64')
+  if (decodedBuffer.toString('base64') !== encoded) {
+    throw new CourseError('recorded WAV audio must use canonical base64 encoding', 'COURSE_INVALID_INPUT')
+  }
+  const audioBytes = new Uint8Array(decodedBuffer.buffer, decodedBuffer.byteOffset, decodedBuffer.byteLength)
+  if (audioBytes.byteLength === 0 || audioBytes.byteLength > maxWavBytes) {
+    throw new CourseError(
+      `recorded WAV audio size (${audioBytes.byteLength} bytes) must be within 1..${maxWavBytes} bytes`,
+      'COURSE_INVALID_INPUT',
+    )
+  }
+  validateCourseWave(audioBytes, maxDurationSeconds)
   const language = request.language?.trim()
   const spec = stt.resolve({
     audio: audioBytes,
@@ -408,10 +630,7 @@ export function createHostTextToSpeechBackend(
 
       const tts = ctx.get('textToSpeech')
       if (tts === undefined) {
-        throw new SpeechSynthesisError(
-          'service-unavailable',
-          'Host ctx.textToSpeech service is not mounted',
-        )
+        throw new CourseError('Host ctx.textToSpeech service is not mounted', 'COURSE_TTS_UNAVAILABLE')
       }
 
       const spec = tts.resolve(

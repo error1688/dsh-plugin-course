@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Cours interactif",
-    "description": "Tableau mathématique, scène de code, simulation isolée et narration vocale synchronisés avec des sous-sessions de questions.",
+    "description": "Studio d’apprentissage universel avec canevas annoté, laboratoires de code, widgets déclaratifs, simulations isolées, narration à deux voix et sous-sessions de questions.",
     "detail": "docs/DETAIL.md"
   }
 }

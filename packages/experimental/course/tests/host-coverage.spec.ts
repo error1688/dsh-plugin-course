@@ -17,46 +17,24 @@ import SkillRegistry from '@deepseek-ai/dsh-skill'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import TextToSpeech, { SpeechSynthesisError } from '@deepseek-ai/dsh-text-to-speech'
 import type {
-  SynthesisAvailability,
-  SynthesisProvider,
-  SynthesisProviderId,
-  SynthesisSnapshot,
-} from '@deepseek-ai/dsh-text-to-speech/types'
+  SynthesisAvailability, SynthesisProvider, SynthesisProviderId, SynthesisSnapshot } from '@deepseek-ai/dsh-text-to-speech/types'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
-import CourseService, {
-  applyCodeHunks,
-  buildCourseQaForkSeed,
-  buildCourseQaTutorPrompt,
-  buildMockQaAnswerChunks,
-  checkPureSpokenScript,
-  collectSpokenScriptAdvisories,
-  COURSE_COMMAND_DEFINITION_ID,
-  COURSE_STATE_RECORD,
-  CourseError,
-  createCourseProjection,
-  createHostTextToSpeechBackend,
-  createInitialCourseState,
-  DEFAULT_COURSE_CONFIG,
-  estimateSpokenDurationMs,
-  followHostTtsStatus,
-  forkCourseQaSession,
-  parseCourseSkillMarkdown,
-  pcmS16LeDurationMs,
-  registerCourseQaTutorPrompt,
-  registerCourseSkill,
-  renderCoursePhasePrompt,
-  selectCourseForkBoundary,
-  serializeQaAnchorContext,
-  splitCodeLines,
-  streamHostBeatPcmFrames,
-  transitionCourseState,
-  ttsStatusOfSnapshot,
-  validateSimControls,
-  validateSpokenScript,
-} from '../src/index.ts'
+import CourseService from '../src/index.ts'
+import { applyCodeHunks } from '../src/validators.ts'
+import { followHostTtsStatus, streamHostBeatPcmFrames } from '../src/tts-host.ts'
+import { buildCourseQaForkSeed, forkCourseQaSession, selectCourseForkBoundary } from '../src/qa-fork.ts'
+import { buildCourseQaTutorPrompt, parseCourseSkillMarkdown, registerCourseQaTutorPrompt, registerCourseSkill, renderCoursePhasePrompt } from '../src/prompts.ts'
+import { buildMockQaAnswerChunks, serializeQaAnchorContext } from '../src/qa-context.ts'
+import { checkPureSpokenScript, estimateSpokenDurationMs } from '../src/tts-types.ts'
+import { collectSpokenScriptAdvisories, splitCodeLines, validateSimControls, validateSpokenScript } from '../src/validators.ts'
+import { COURSE_COMMAND_DEFINITION_ID } from '../src/command.ts'
+import { COURSE_STATE_RECORD, createCourseProjection } from '../src/projection.ts'
+import { CourseError } from '../src/errors.ts'
+import { createHostTextToSpeechBackend, pcmS16LeDurationMs, ttsStatusOfSnapshot } from '../src/tts-host.ts'
+import { createInitialCourseState, DEFAULT_COURSE_CONFIG, transitionCourseState } from '../src/state-machine.ts'
 import {
   generateSimMountNonce,
   SIM_PROTOCOL,
@@ -234,14 +212,14 @@ describe('Host pure-logic coverage (validators, tts-types, sim-protocol, project
     const seededSession = (ctx.sessions as SessionStore).prepare(forkedData, { mode: 'create' })
     ctx.sessions.enter(seededSession)
     ctx.sessions.announce(seededSession)
-    expect(handle.stateOf(seededSession)).toBeNull()
+    expect(handle.stateOf(seededSession).state).toBeNull()
 
     const data = await ctx.sessionData.create(SessionId('malformed-proj'), {})
     const session = (ctx.sessions as SessionStore).prepare(data, { mode: 'create' })
     ctx.sessions.enter(session)
     ctx.sessions.announce(session)
     appendPluginRecord(session, COURSE_STATE_RECORD, { bad: true } as never)
-    expect(handle.stateOf(session)).toBeNull()
+    expect(handle.stateOf(session).state).toBeNull()
   })
 })
 
@@ -741,7 +719,7 @@ describe('Host tts-host, index, remote, and tools coverage', () => {
 
     await ctx.plugin(TextToSpeech, { defaultProvider: brandString<SynthesisProviderId>('dup-tts') })
     const missingProvGen = streamHostBeatPcmFrames(ctx, { text: '没有提供者。' }, ac.signal)
-    await expect(missingProvGen.next()).rejects.toThrow(SpeechSynthesisError)
+    await expect(missingProvGen.next()).rejects.toThrow(CourseError)
 
     // Duplicate status emission in followHostTtsStatus + explicit voice in streamHostBeatPcmFrames
     const listeners = new Set<() => void>()
@@ -834,11 +812,11 @@ describe('Host tts-host, index, remote, and tools coverage', () => {
       expect(reader?.({ sessionId })).toBe(sessionId)
     }
 
-    // CourseService.synthesizeBeatAudio without TTS mounted rejects with SpeechSynthesisError
+    // CourseService.synthesizeBeatAudio without TTS mounted rejects with CourseError
     await expect(ctx.course.synthesizeBeatAudio(
       { beatId: 'b1', text: '测试音频合成。', speechRate: 1 },
       new AbortController().signal,
-    )).rejects.toThrow(SpeechSynthesisError)
+    )).rejects.toThrow(CourseError)
 
     // skipCheckpoint with reason, raiseHand with explicit qaSessionId + forkSession + no question,
     // concurrent runSerialized queue, completeCourse without summary
@@ -1113,13 +1091,14 @@ describe('Host tts-host, index, remote, and tools coverage', () => {
 
     // Replaying all records through a fresh projection recovers the complete htmlBundle & code content
     const proj = createCourseProjection()
-    let folded: CourseState | null = proj.init(session.header, SessionLogOffset(0))
+    let folded = proj.init(session.header, SessionLogOffset(0))
     for (const ev of events) {
       folded = proj.apply(folded, ev)
     }
-    expect(folded?.sim?.htmlBundle).toBe(bigHtml)
-    expect(folded?.code.files['demo.py']?.content).toBe('x = 1\nprint(x)')
-    expect(folded?.unspokenVisualCount).toBe(1)
+    const hydrated = proj.wire.view(folded)
+    expect(hydrated?.sim?.htmlBundle).toBe(bigHtml)
+    expect(hydrated?.code.files['demo.py']?.content).toBe('x = 1\nprint(x)')
+    expect(hydrated?.unspokenVisualCount).toBe(1)
   })
 
   it('registers Host /course [topic] command with attachment support and phase guards', async () => {

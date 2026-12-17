@@ -1,5 +1,5 @@
 /**
- * Singleton Web Audio streaming PCM output (`CourseAudioOutput`) and browser
+ * Web Audio streaming PCM output (`CourseAudioOutput`) and browser
  * Autoplay unlock state machine.
  * Mirrors `packages/experimental/client-ui-read-aloud/src/client/player.ts`:
  * - Uses `PCM_LEAD_SECONDS = 0.03` so streamed chunks schedule seamlessly back to back;
@@ -12,6 +12,7 @@
  * @module @deepseek-ai/dsh-course/client/audio/pcm-stream-player
  */
 
+import { CourseError } from '../../errors.ts'
 import { clampSpeechRate, type PcmAudioChunk } from '../../tts-types.ts'
 import type { TtsPlaybackHandle } from './tts-backends.ts'
 import { createPausableTimerHandle } from './tts-backends.ts'
@@ -316,7 +317,7 @@ export class CourseAudioOutput {
       restorePausedContext()
       fallbackHandle?.cancel()
       fallbackHandle = null
-      deferred.reject(error instanceof Error ? error : new Error(String(error)))
+      deferred.reject(error instanceof Error ? error : new CourseError(String(error), 'COURSE_AUDIO_ERROR'))
     }
 
     const checkCompleted = (): void => {
@@ -594,23 +595,5 @@ export class CourseAudioOutput {
     for (const listener of this.listeners) {
       listener()
     }
-  }
-}
-
-let sharedAudioOutput: CourseAudioOutput | null = null
-
-/** Return the browser-wide singleton {@link CourseAudioOutput} instance. */
-export function getSharedCourseAudioOutput(): CourseAudioOutput {
-  if (sharedAudioOutput === null) {
-    sharedAudioOutput = new CourseAudioOutput()
-  }
-  return sharedAudioOutput
-}
-
-/** Dispose and reset the shared singleton (intended for unit tests). */
-export function resetSharedCourseAudioOutput(): void {
-  if (sharedAudioOutput !== null) {
-    sharedAudioOutput.dispose()
-    sharedAudioOutput = null
   }
 }

@@ -12,6 +12,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { RemoteStreamCarrierError } from '@deepseek-ai/dsh-api-gateway/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -23,6 +24,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
@@ -65,7 +67,7 @@ import {
 } from './qa-live-session.ts'
 import { CourseBundleSettings, type CourseBundleSettingsInjected } from './stage/CourseBundleSettings.tsx'
 import { CourseQaConversation, CourseStageTabTitle } from './stage/CourseSlotViews.tsx'
-import { CourseStageTab } from './stage/CourseStage.tsx'
+import { CourseStageTab } from './stage/CourseStageTab.tsx'
 import {
   COURSE_CLIENT_TOOL_NAMES,
   CourseInputDock,
@@ -78,6 +80,14 @@ import {
 
 /** Package name of the optional course bundle carrying plugin-manager settings. */
 const COURSE_BUNDLE_PACKAGE = '@deepseek-ai/dsh-course-bundle'
+
+/** Leave the conversation visible when auto-opening the sidebar would overtake a narrow window. */
+const SIDEBAR_AUTO_OPEN_QUERY = '(width > 768px)'
+
+function isWideEnoughForAutoOpen(): boolean {
+  if (typeof globalThis.matchMedia !== 'function') return true
+  return globalThis.matchMedia(SIDEBAR_AUTO_OPEN_QUERY).matches
+}
 
 /** Global keyboard shortcut identifier opening the interactive course stage. */
 export const COURSE_OPEN_STAGE_SHORTCUT_ID = 'course.openStage' as ShortcutCommandId
@@ -155,6 +165,7 @@ export function observeCourseAutoOpen(ctx: Context): () => void {
       return
     }
     if (isCourseAutoOpenPhase(phase) && !autoOpened.has(sessionId)) {
+      if (!isWideEnoughForAutoOpen()) return
       autoOpened.add(sessionId)
       ctx.sidebarRight.openTabIn(sessionId, COURSE_STAGE_KIND)
     }
@@ -310,99 +321,133 @@ function createCourseStageActions(
 }
 
 /**
- * Mirror Host `course.followTtsStatus` into a shared observable snapshot store
+ * Shared reconnecting Remote stream mirror backed by `ctx.remote.$stream` when available,
+ * falling back cleanly to a single cancellable stream in minimal unit-test stubs.
+ */
+function observeRemoteCourseStream<T>(
+  ctx: Context,
+  options: {
+    readonly name: string
+    readonly initial: T
+    readonly open: (signal: AbortSignal) => AsyncIterable<T> & { dispose?(): void }
+    readonly onDownValue?: T | undefined
+  },
+): {
+  readonly state: ObservableSnapshot<T>
+  readonly dispose: () => Promise<void>
+} {
+  const store = createSnapshotStore<T>(options.initial)
+  const onDown = () => {
+    if (options.onDownValue !== undefined) {
+      store.set(options.onDownValue)
+    }
+  }
+
+  if (typeof ctx.remote.$stream === 'function') {
+    const stream = ctx.remote.$stream<T>({
+      name: options.name,
+      open: options.open,
+      ended: () => new RemoteStreamCarrierError(`${options.name} stream ended`),
+      carrierFailed: onDown,
+    })
+    const following = (async () => {
+      for await (const item of stream) {
+        store.set(item.value)
+        item.accept()
+      }
+    })().catch(onDown)
+    return {
+      state: store,
+      dispose: async () => {
+        await stream.dispose()
+        await following
+      },
+    }
+  }
+
+  const abort = new AbortController()
+  let handle: { dispose?(): void } | undefined
+  const following = (async () => {
+    try {
+      const stream = options.open(abort.signal)
+      handle = stream
+      for await (const value of stream) {
+        if (abort.signal.aborted) break
+        store.set(value)
+      }
+    } catch (_streamErr) {
+      // Stream error or cancellation falls back safely until next connection.
+      if (!abort.signal.aborted) onDown()
+    }
+  })()
+  return {
+    state: store,
+    dispose: async () => {
+      abort.abort()
+      try {
+        handle?.dispose?.()
+      } catch (_disposeErr) {
+        // Ignore already-closed stream handle on plugin teardown.
+      }
+      await following
+    },
+  }
+}
+
+/**
+ * Mirror Host `course.followTtsStatus` into a reconnecting observable snapshot store
  * (mirrors `packages/experimental/client-ui-read-aloud/src/client/status.ts`).
- * Falls back cleanly to `{ state: 'unavailable' }` if the stream ends or is absent.
+ * Falls back cleanly to `{ state: 'unavailable' }` if the stream drops or is absent.
  * @param ctx - Client Cordis context owning `remote.course`.
- * @returns observable status store and disposer cancelling the stream.
+ * @returns observable status store and async disposer joining the stream.
  */
 export function observeCourseTtsStatus(ctx: Context): {
   readonly state: ObservableSnapshot<CourseTtsStatus>
-  readonly dispose: () => void
+  readonly dispose: () => Promise<void>
 } {
-  const store = createSnapshotStore<CourseTtsStatus>({ state: 'unavailable' })
+  const initial: CourseTtsStatus = { state: 'unavailable' }
   if (typeof ctx.remote.course.followTtsStatus !== 'function') {
-    return { state: store, dispose: () => {} }
+    return { state: createSnapshotStore<CourseTtsStatus>(initial), dispose: () => Promise.resolve() }
   }
-  const abort = new AbortController()
-  let handle: { dispose?(): void } | undefined
-  void (async () => {
-    try {
-      const stream = ctx.remote.course.followTtsStatus(abort.signal)
-      handle = stream
-      for await (const status of stream) {
-        if (abort.signal.aborted) break
-        store.set(status)
-      }
-    } catch (_streamErr) {
-      // Stream error or cancellation falls back to unavailable status until next connection.
-      if (!abort.signal.aborted) store.set({ state: 'unavailable' })
-    }
-  })()
-  return {
-    state: store,
-    dispose: () => {
-      abort.abort()
-      try {
-        handle?.dispose?.()
-      } catch (_disposeErr) {
-        // Ignore already-closed stream handle on plugin teardown.
-      }
-    },
-  }
+  return observeRemoteCourseStream<CourseTtsStatus>(ctx, {
+    name: 'Course TTS status',
+    initial,
+    open: signal => ctx.remote.course.followTtsStatus(signal),
+    onDownValue: { state: 'unavailable' },
+  })
 }
 
 /**
- * Mirror Host `course.followSttStatus` into a shared observable snapshot store.
- * Falls back cleanly to `{ available: false, languages: [] }` if the stream ends or is absent.
+ * Mirror Host `course.followSttStatus` into a reconnecting observable snapshot store.
+ * Falls back cleanly to `{ available: false, languages: [] }` if the stream drops or is absent.
  * @param ctx - Client Cordis context owning `remote.course`.
- * @returns observable STT status store and disposer cancelling the stream.
+ * @returns observable STT status store and async disposer joining the stream.
  */
 export function observeCourseSttStatus(ctx: Context): {
   readonly state: ObservableSnapshot<CourseSttStatus>
-  readonly dispose: () => void
+  readonly dispose: () => Promise<void>
 } {
-  const store = createSnapshotStore<CourseSttStatus>({ available: false, languages: [] })
+  const initial: CourseSttStatus = { available: false, languages: [] }
   if (typeof ctx.remote.course.followSttStatus !== 'function') {
-    return { state: store, dispose: () => {} }
+    return { state: createSnapshotStore<CourseSttStatus>(initial), dispose: () => Promise.resolve() }
   }
-  const abort = new AbortController()
-  let handle: { dispose?(): void } | undefined
-  void (async () => {
-    try {
-      const stream = ctx.remote.course.followSttStatus(abort.signal)
-      handle = stream
-      for await (const status of stream) {
-        if (abort.signal.aborted) break
-        store.set(status)
-      }
-    } catch (_streamErr) {
-      // Stream error or cancellation falls back to browser STT until next connection.
-      if (!abort.signal.aborted) store.set({ available: false, languages: [] })
-    }
-  })()
-  return {
-    state: store,
-    dispose: () => {
-      abort.abort()
-      try {
-        handle?.dispose?.()
-      } catch (_disposeErr) {
-        // Ignore already-closed stream handle on plugin teardown.
-      }
-    },
-  }
+  return observeRemoteCourseStream<CourseSttStatus>(ctx, {
+    name: 'Course STT status',
+    initial,
+    open: signal => ctx.remote.course.followSttStatus(signal),
+    onDownValue: { available: false, languages: [] },
+  })
 }
 
 /**
- * Mirror Host `course.followBrain` into a shared observable store powering the
+ * Mirror Host `course.followBrain` into a reconnecting observable store powering the
  * left-sidebar due-review badge and Learning Hub main panel.
  * @param ctx - Client Cordis context owning `remote.course`.
- * @returns observable brain store and disposer cancelling the stream.
+ * @returns observable brain store and async disposer joining the stream.
  */
 export function observeCourseBrain(ctx: Context): {
   readonly state: ObservableSnapshot<CourseBrainSnapshot>
-  readonly dispose: () => void
+  readonly dispose: () => Promise<void>
 } {
   const empty: CourseBrainSnapshot = {
     profile: {
@@ -419,35 +464,14 @@ export function observeCourseBrain(ctx: Context): {
     cards: [],
     dueCount: 0,
   }
-  const store = createSnapshotStore<CourseBrainSnapshot>(empty)
   if (typeof ctx.remote.course.followBrain !== 'function') {
-    return { state: store, dispose: () => {} }
+    return { state: createSnapshotStore<CourseBrainSnapshot>(empty), dispose: () => Promise.resolve() }
   }
-  const abort = new AbortController()
-  let handle: { dispose?(): void } | undefined
-  void (async () => {
-    try {
-      const stream = ctx.remote.course.followBrain(abort.signal)
-      handle = stream
-      for await (const snapshot of stream) {
-        if (abort.signal.aborted) break
-        store.set(snapshot)
-      }
-    } catch (_streamErr) {
-      // Stream error or teardown retains the last observed snapshot safely.
-    }
-  })()
-  return {
-    state: store,
-    dispose: () => {
-      abort.abort()
-      try {
-        handle?.dispose?.()
-      } catch (_disposeErr) {
-        // Ignore already-closed stream handle on plugin teardown.
-      }
-    },
-  }
+  return observeRemoteCourseStream<CourseBrainSnapshot>(ctx, {
+    name: 'Course brain snapshot',
+    initial: empty,
+    open: signal => ctx.remote.course.followBrain(signal),
+  })
 }
 
 interface AccountSignInFace {
@@ -577,13 +601,13 @@ function registerUi(ctx: Context): void {
   const audioPreferences = new CourseAudioPreferencesStore()
 
   const ttsStatus = observeCourseTtsStatus(ctx)
-  ctx.effect(() => () => { ttsStatus.dispose() }, 'dsh-course: tts status stream')
+  ctx.effect(() => () => ttsStatus.dispose(), 'dsh-course: tts status stream')
 
   const sttStatus = observeCourseSttStatus(ctx)
-  ctx.effect(() => () => { sttStatus.dispose() }, 'dsh-course: stt status stream')
+  ctx.effect(() => () => sttStatus.dispose(), 'dsh-course: stt status stream')
 
   const brainStream = observeCourseBrain(ctx)
-  ctx.effect(() => () => { brainStream.dispose() }, 'dsh-course: brain status stream')
+  ctx.effect(() => () => brainStream.dispose(), 'dsh-course: brain status stream')
 
   // Mirror `client-ui-read-aloud/src/client/mount.ts`: observe optional `accountSignIn`
   // presence without requiring it as a hard plugin dependency.
@@ -755,13 +779,28 @@ function registerUi(ctx: Context): void {
       audioPreferences,
       ttsStatus: ttsStatus.state,
       sttStatus: sttStatus.state,
+      accountSignIn: accountSignInAvailable,
+    },
+    signIn: () => {
+      resolveAccountSignIn(ctx)?.open()
     },
     updatePreferences: (patch) => {
       audioPreferences.update(patch)
     },
+    ...(typeof ctx.remote.course.configureVoice === 'function'
+      ? {
+        configureVoice: async (voice) => {
+          const res = await ctx.remote.course.configureVoice({ voice })
+          if (!res.ok) throw res.error
+        },
+      }
+      : {}),
     ...(typeof ctx.remote.course.synthesizeSample === 'function'
       ? {
-        synthesizeSample: (voice, signal) => ctx.remote.course.synthesizeSample({ voice }, signal),
+        synthesizeSample: (voice, language, signal) => ctx.remote.course.synthesizeSample(
+          { voice, language },
+          signal,
+        ),
       }
       : {}),
     audioOutput,

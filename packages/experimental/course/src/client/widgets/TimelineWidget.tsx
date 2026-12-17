@@ -20,22 +20,11 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { formatWidgetActionSummary, parseTimelineSpec, type TimelineEvent } from '../../widget-protocol.ts'
 import type { CourseWidgetComponentProps } from './WidgetRegistry.tsx'
+import { deterministicPairSwap } from './widget-shared.ts'
 import css from './TimelineWidget.module.css'
 
 function buildShuffledIds(events: readonly TimelineEvent[]): readonly string[] {
-  const ids = events.map(e => e.id)
-  if (ids.length <= 1) return ids
-  // Deterministic rotation/swap so the initial quiz order never trivially matches the answer.
-  const copy = [...ids]
-  for (let i = 0; i < copy.length - 1; i += 2) {
-    const a = copy[i]
-    const b = copy[i + 1]
-    if (a !== undefined && b !== undefined) {
-      copy[i] = b
-      copy[i + 1] = a
-    }
-  }
-  return copy
+  return deterministicPairSwap(events.map(e => e.id))
 }
 
 /**

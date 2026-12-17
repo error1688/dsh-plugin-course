@@ -1,8 +1,9 @@
 /**
  * Plugin Manager bundle settings card (`plugins.bundle.config` for
- * `@deepseek-ai/dsh-course-bundle`) offering voice mode (`dual | stella | tide`),
- * live sample auditioning, pitch-preserving WSOLA default speed (`0.75x–1.75x`),
- * and silent text-only mode toggle.
+ * `@deepseek-ai/dsh-course-bundle`) offering dynamic Host voice selection
+ * (`dual` plus reported TTS voices), sign-in CTA when required, live sample
+ * auditioning, pitch-preserving WSOLA default speed (`0.75x–1.75x`), silent
+ * text-only mode toggle, and cloud TTS billing/language disclosure.
  * @module @deepseek-ai/dsh-course/client/stage/CourseBundleSettings
  */
 
@@ -23,12 +24,13 @@ import type { CourseAudioPreferences, CourseVoiceMode } from '../audio/audio-pre
 import type { CourseAudioOutput } from '../audio/pcm-stream-player.ts'
 import { decodeBase64Pcm } from '../audio/pcm-stream-player.ts'
 import { COURSE_PLAYBACK_RATES, type CoursePlaybackRate } from '../audio/wsola.ts'
-import type { NS } from '../locales.ts'
+import type { CourseLocaleKey, NS } from '../locales.ts'
 import css from './CourseBundleSettings.module.css'
 
 /** Host sample stream callback injected into {@link CourseBundleSettings}. */
 export type CourseSampleSynthesizer = (
   voice: string,
+  language: string,
   signal: AbortSignal,
 ) => AsyncIterable<CourseBeatAudioFrame> & { dispose?(): void }
 
@@ -38,8 +40,14 @@ export interface CourseBundleSettingsInjected {
     readonly audioPreferences: ObservableSnapshot<CourseAudioPreferences>
     readonly ttsStatus: ObservableSnapshot<CourseTtsStatus>
     readonly sttStatus: ObservableSnapshot<CourseSttStatus>
+    /** Whether the account sign-in service is present; the sign-in button renders only while it is. */
+    readonly accountSignIn: ObservableSnapshot<boolean>
   }
   readonly updatePreferences: (patch: Partial<CourseAudioPreferences>) => void
+  /** Persist a Host default TTS voice via `course.configureVoice`. */
+  readonly configureVoice?: ((voice: string) => Promise<void>) | undefined
+  /** Open the DeepSeek account sign-in flow when `ttsStatus.state === 'sign-in-required'`. */
+  readonly signIn?: (() => void) | undefined
   readonly synthesizeSample?: CourseSampleSynthesizer | undefined
   readonly audioOutput: CourseAudioOutput
 }
@@ -48,6 +56,13 @@ export interface CourseBundleSettingsInjected {
 export type CourseBundleSettingsProps =
   & Partial<InjectFace<CourseBundleSettingsInjected>>
   & PropsLocale<typeof NS>
+
+const KNOWN_VOICE_KEYS: ReadonlyMap<string, CourseLocaleKey> = new Map<string, CourseLocaleKey>([
+  ['stella', 'settings.voiceStella'],
+  ['tide', 'settings.voiceTide'],
+])
+
+const FALLBACK_VOICES: readonly string[] = ['stella', 'tide']
 
 /**
  * Interactive Course plugin settings panel displayed inside DSH's Plugin Manager
@@ -59,7 +74,10 @@ export function CourseBundleSettings({
   useAudioPreferences,
   useTtsStatus,
   useSttStatus,
+  useAccountSignIn,
   updatePreferences,
+  configureVoice,
+  signIn,
   synthesizeSample,
   audioOutput,
   t,
@@ -73,9 +91,13 @@ export function CourseBundleSettings({
   const sttStatus = typeof useSttStatus === 'function'
     ? useSttStatus(s => s)
     : { available: false, languages: [] }
+  const canSignIn = typeof useAccountSignIn === 'function'
+    ? useAccountSignIn(present => present)
+    : false
 
   const [sampling, setSampling] = useState(false)
   const [sampleError, setSampleError] = useState<string | null>(null)
+  const [voiceFailed, setVoiceFailed] = useState(false)
   const sampleAbortRef = useRef<AbortController | null>(null)
 
   const stopSample = useCallback(() => {
@@ -88,11 +110,26 @@ export function CourseBundleSettings({
     stopSample()
   }, [stopSample])
 
-  const voiceOptions = useMemo<readonly { readonly value: CourseVoiceMode; readonly label: string }[]>(() => [
-    { value: 'dual', label: t('settings.voiceDual') },
-    { value: 'stella', label: t('settings.voiceStella') },
-    { value: 'tide', label: t('settings.voiceTide') },
-  ], [t])
+  const reportedVoices = ttsStatus.synthesis?.voices
+  const voiceOptions = useMemo<readonly { readonly value: CourseVoiceMode; readonly label: string }[]>(() => {
+    const rawVoices = reportedVoices !== undefined && reportedVoices.length > 0
+      ? reportedVoices
+      : FALLBACK_VOICES
+    const seen = new Set<string>(['dual'])
+    const options: { readonly value: CourseVoiceMode; readonly label: string }[] = [
+      { value: 'dual', label: t('settings.voiceDual') },
+    ]
+    for (const voice of rawVoices) {
+      if (seen.has(voice)) continue
+      seen.add(voice)
+      const localeKey = KNOWN_VOICE_KEYS.get(voice)
+      options.push({
+        value: voice,
+        label: localeKey === undefined ? voice : t(localeKey),
+      })
+    }
+    return options
+  }, [reportedVoices, t])
 
   const rateOptions = useMemo<readonly { readonly value: string; readonly label: string }[]>(
     () => COURSE_PLAYBACK_RATES.map(rate => ({
@@ -103,8 +140,14 @@ export function CourseBundleSettings({
   )
 
   const handleVoiceChange = useCallback((mode: CourseVoiceMode) => {
+    setVoiceFailed(false)
     updatePreferences?.({ voiceMode: mode })
-  }, [updatePreferences])
+    if (mode !== 'dual' && configureVoice !== undefined) {
+      void configureVoice(mode).catch((_refused: unknown) => {
+        setVoiceFailed(true)
+      })
+    }
+  }, [updatePreferences, configureVoice])
 
   const handleRateChange = useCallback((raw: string) => {
     const num = Number(raw) as CoursePlaybackRate
@@ -129,7 +172,7 @@ export function CourseBundleSettings({
     sampleAbortRef.current = ac
     setSampling(true)
     try {
-      const stream = synthesizeSample(prefs.voiceMode, ac.signal)
+      const stream = synthesizeSample(prefs.voiceMode, t('settings.sampleLanguage'), ac.signal)
       async function* decodeFrames() {
         try {
           for await (const frame of stream) {
@@ -153,13 +196,16 @@ export function CourseBundleSettings({
       if (sampleAbortRef.current === ac) sampleAbortRef.current = null
       setSampling(false)
     }
-  }, [sampling, stopSample, synthesizeSample, audioOutput, prefs.voiceMode, prefs.playbackRate])
+  }, [sampling, stopSample, synthesizeSample, audioOutput, prefs.voiceMode, prefs.playbackRate, t])
 
   const handleSampleClick = useCallback(() => {
     void handleToggleSample()
   }, [handleToggleSample])
 
   const ttsReady = ttsStatus.state === 'ready'
+  const effectiveVoice = voiceOptions.some(opt => opt.value === prefs.voiceMode)
+    ? prefs.voiceMode
+    : (voiceOptions[0]?.value ?? 'dual')
 
   return (
     <section className={css.root} data-testid="course-bundle-settings">
@@ -175,6 +221,17 @@ export function CourseBundleSettings({
         </div>
       </div>
 
+      {ttsStatus.state === 'sign-in-required' && (
+        <p className={css.signInRow} role="status" data-testid="course-settings-signin-banner">
+          <span>{t('settings.signInRequired')}</span>
+          {canSignIn && signIn !== undefined && (
+            <Button size="sm" data-testid="course-settings-signin-btn" onClick={signIn}>
+              {t('settings.signIn')}
+            </Button>
+          )}
+        </p>
+      )}
+
       <div className={css.fieldRow}>
         <div className={css.fieldText}>
           <span className={css.fieldLabel}>{t('settings.voiceLabel')}</span>
@@ -184,7 +241,7 @@ export function CourseBundleSettings({
           <SegmentedControl
             id="course-settings-voice"
             label={t('settings.voiceLabel')}
-            value={prefs.voiceMode}
+            value={effectiveVoice}
             options={voiceOptions}
             onChange={handleVoiceChange}
           />
@@ -202,6 +259,12 @@ export function CourseBundleSettings({
           )}
         </div>
       </div>
+
+      {voiceFailed && (
+        <p className={css.errorText} role="alert" data-testid="course-settings-voice-error">
+          {t('settings.voiceFailed')}
+        </p>
+      )}
 
       <div className={css.fieldRow}>
         <div className={css.fieldText}>
@@ -232,6 +295,19 @@ export function CourseBundleSettings({
       {sampleError !== null && (
         <p className={css.errorText} role="alert">{sampleError}</p>
       )}
+
+      <p className={css.billing} data-testid="course-settings-billing">
+        <span>{t('settings.billing')}</span>
+        <span>{t('settings.languages')}</span>
+        <a
+          className={css.link}
+          href={t('settings.guideUrl')}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {t('settings.guide')}
+        </a>
+      </p>
     </section>
   )
 }

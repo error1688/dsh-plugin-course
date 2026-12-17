@@ -1,4 +1,4 @@
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -14,7 +14,8 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import CourseService, { COURSE_TOOL_NAMES } from '../src/index.ts'
+import CourseService from '../src/index.ts'
+import { COURSE_TOOL_NAMES } from '../src/tools.ts'
 
 const testSignal = new AbortController().signal
 
@@ -138,12 +139,15 @@ describe('@deepseek-ai/dsh-course Cordis Loader verification', () => {
       expect(tooLargeResult.error.message).toContain('256')
     }
 
-    // 4. Unload via Loader removes service, all 5 tools, and session projection participation
+    // 4. Unload via Loader removes service, all tools, and session projection participation
+    const courseFiber = ctx.loader.resolve(courseEntryId).fiber
     ctx.loader.remove(courseEntryId)
+    await courseFiber?.dispose()
     await ctx.loader.await()
 
     expect(ctx.get('course')).toBeUndefined()
-    expect(ctx.tools.getAll().map(tool => tool.name)).toEqual([])
+    // The service fiber finishes its ordered async teardown after the Loader entry disposes.
+    await vi.waitFor(() => { expect(ctx.tools.getAll().map(tool => tool.name)).toEqual([]) })
     expect('course' in ctx.sessionProjections.getProjections(session).values).toBe(false)
 
     // 5. Reload restores ctx.course, all 5 tools, and recovers persisted Session state

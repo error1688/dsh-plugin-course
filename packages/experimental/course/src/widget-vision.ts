@@ -30,7 +30,26 @@ export interface DecodedWidgetSnapshot {
  */
 const ALLOWED_SNAPSHOT_MEDIA_TYPES = new Set<string>(['image/png', 'image/jpeg', 'image/webp'])
 
-export function decodeWidgetSnapshotImage(snapshot: WidgetSnapshotImage): DecodedWidgetSnapshot {
+const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const
+
+function hasValidImageMagic(bytes: Buffer, mediaType: WidgetSnapshotMediaType): boolean {
+  if (mediaType === 'image/png') {
+    if (bytes.byteLength < PNG_MAGIC.length) return false
+    return PNG_MAGIC.every((byte, idx) => bytes[idx] === byte)
+  }
+  if (mediaType === 'image/jpeg') {
+    return bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+  }
+  // WebP: "RIFF" + 4-byte size + "WEBP"
+  return bytes.byteLength >= 12
+    && bytes.subarray(0, 4).toString('ascii') === 'RIFF'
+    && bytes.subarray(8, 12).toString('ascii') === 'WEBP'
+}
+
+export function decodeWidgetSnapshotImage(
+  snapshot: WidgetSnapshotImage,
+  maxBytes: number = WIDGET_SNAPSHOT_MAX_BYTES,
+): DecodedWidgetSnapshot {
   const rawMediaType: string = snapshot.mediaType
   if (!ALLOWED_SNAPSHOT_MEDIA_TYPES.has(rawMediaType)) {
     throw new CourseError(
@@ -41,13 +60,29 @@ export function decodeWidgetSnapshotImage(snapshot: WidgetSnapshotImage): Decode
   const cleaned = snapshot.dataBase64
     .replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '')
     .replace(/\s+/g, '')
-  if (cleaned.length === 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleaned)) {
+  const maxEncodedChars = Math.ceil(maxBytes / 3) * 4
+  if (cleaned.length > maxEncodedChars) {
+    throw new CourseError(
+      `widget snapshot encoded payload exceeds limit (${maxBytes} bytes)`,
+      'COURSE_INVALID_INPUT',
+    )
+  }
+  if (cleaned.length === 0 || cleaned.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleaned)) {
     throw new CourseError('widget snapshot image must be valid base64 data', 'COURSE_INVALID_INPUT')
   }
   const bytes = Buffer.from(cleaned, 'base64')
-  if (bytes.byteLength === 0 || bytes.byteLength > WIDGET_SNAPSHOT_MAX_BYTES) {
+  if (bytes.toString('base64') !== cleaned) {
+    throw new CourseError('widget snapshot image must use canonical base64 encoding', 'COURSE_INVALID_INPUT')
+  }
+  if (bytes.byteLength === 0 || bytes.byteLength > maxBytes) {
     throw new CourseError(
-      `widget snapshot image size (${bytes.byteLength} bytes) exceeds limit (${WIDGET_SNAPSHOT_MAX_BYTES} bytes)`,
+      `widget snapshot image size (${bytes.byteLength} bytes) exceeds limit (${maxBytes} bytes)`,
+      'COURSE_INVALID_INPUT',
+    )
+  }
+  if (!hasValidImageMagic(bytes, snapshot.mediaType)) {
+    throw new CourseError(
+      `widget snapshot bytes do not match declared media type "${snapshot.mediaType}"`,
       'COURSE_INVALID_INPUT',
     )
   }
@@ -64,17 +99,19 @@ export function decodeWidgetSnapshotImage(snapshot: WidgetSnapshotImage): Decode
  * the vision-capable tutor model receives a durable `ImageBlock`.
  * @param ctx - Host Cordis context optionally providing `attachments`.
  * @param snapshot - Client-uploaded encoded snapshot payload.
+ * @param maxBytes - maximum decoded snapshot byte size.
  * @returns durable attachment reference (when `ctx.attachments` is mounted) plus decoded byte count.
  */
 export async function persistWidgetSnapshotAttachment(
   ctx: Context,
   snapshot: WidgetSnapshotImage,
+  maxBytes: number = WIDGET_SNAPSHOT_MAX_BYTES,
 ): Promise<{
   readonly attachment: ImageAttachmentRef | null
   readonly byteLength: number
   readonly name: string
 }> {
-  const decoded = decodeWidgetSnapshotImage(snapshot)
+  const decoded = decodeWidgetSnapshotImage(snapshot, maxBytes)
   const attachments = ctx.get('attachments')
   if (attachments === undefined) {
     return {

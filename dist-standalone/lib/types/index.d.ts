@@ -1,7 +1,8 @@
 /**
  * Interactive course service (`ctx.course`): owns the per-Session explicit
  * teaching state machine (`IDLE | PLANNING | TEACHING | PAUSED_QA | CHECKPOINT | COMPLETED`),
- * durable `plugin:course/state` records, Session projection, and five teaching tools.
+ * durable `plugin:course/state` records, Session projection, Personal Learning Brain,
+ * and progressively disclosed lifecycle, universal stage, and learner-memory tools.
  * @module @deepseek-ai/dsh-course
  */
 import { Context, Service } from '@deepseek-ai/cordis';
@@ -15,36 +16,6 @@ import type { BeatSpeaker, BeatSyncTarget, CheckpointAnchor, CheckpointKind, Che
 export type * from './types.ts';
 export { CourseError } from './errors.ts';
 export type { CourseErrorCode } from './errors.ts';
-export { executeCourseLabCode, LAB_RUN_MAX_OUTPUT_BYTES, LAB_RUN_TIMEOUT_MS, resolveLabCommand, } from './lab-runner.ts';
-export { COURSE_COMMAND_DEFINITION_ID, registerCourseCommand } from './command.ts';
-export { COURSE_TRANSITIONS, canTransition, createInitialCourseState, DEFAULT_COURSE_CONFIG, transitionCourseState, } from './state-machine.ts';
-export { COURSE_STATE_RECORD, courseRecordSchema, courseStateSchema, createCourseProjection, } from './projection.ts';
-export { COURSE_LIFECYCLE_TOOL_NAMES, COURSE_MEMORY_TOOL_NAMES, COURSE_TEACHING_TOOL_NAMES, COURSE_TOOL_NAMES, registerCourseTools, } from './tools.ts';
-export { buildCourseQaTutorPrompt, COURSE_BUNDLED_SKILL_NAMES, COURSE_PEDAGOGY_SKILL_NAMES, COURSE_PROMPT_SECTION_NAME, COURSE_QA_TUTOR_SECTION_NAME, COURSE_SKILL_NAME, loadAllCourseSkills, loadCourseSkillMarkdown, parseCourseSkillMarkdown, registerCoursePrompts, registerCourseQaTutorPrompt, registerCourseSkill, registerCourseSkills, renderCoursePhasePrompt, resolveCourseSkillPath, resolveCourseSkillsDir, } from './prompts.ts';
-export type { LoadedCourseSkill, ParsedCourseSkill, RegisterCourseSkillsOptions, } from './prompts.ts';
-export { SIM_HTML_REQUIRED_KEYWORDS, validateSimHtmlBundleProtocol, } from './sim-protocol.ts';
-export type { SimHtmlProtocolCheckResult } from './sim-protocol.ts';
-export { COURSE_WAVE1_WIDGET_TYPES, isCourseWave1WidgetType, mergeWidgetSpecPatch, parseMindmapSpec, parsePracticeCardsSpec, parseRoleplaySpec, parseTimelineSpec, parseWhiteboardSpec, summarizeWidgetForQa, WIDGET_SNAPSHOT_MAX_BYTES, } from './widget-protocol.ts';
-export type { CategorizePracticeCard, ClozeBlankSpec, ClozeMatrixPracticeCard, CourseWidgetType, DragSortPracticeCard, FlashcardPracticeCard, MatchingPracticeCard, MatrixRowSpec, MindmapEdge, MindmapLayout, MindmapNode, MindmapWidgetSpec, PracticeCard, PracticeCardsWidgetSpec, RoleplayBackdropStyle, RoleplayObjective, RoleplayPhrase, RoleplayRole, RoleplayTurn, RoleplayWidgetSpec, TimelineCausalLink, TimelineEra, TimelineEvent, TimelineTrack, TimelineWidgetSpec, WhiteboardBackground, WhiteboardGridKind, WhiteboardStroke, WhiteboardStrokeKind, WhiteboardWidgetSpec, WidgetActionEvent, WidgetActionType, WidgetSnapshotImage, WidgetSnapshotMediaType, WidgetSnapshotRegion, } from './widget-protocol.ts';
-export { applyAndValidateWidgetPatch, mindmapSpecSchema, practiceCardsSpecSchema, roleplaySpecSchema, timelineSpecSchema, validateWidgetSpec, whiteboardSpecSchema, WIDGET_SPEC_ADVISORY_MAX_BYTES, } from './widget-schemas.ts';
-export { decodeWidgetSnapshotImage, persistWidgetSnapshotAttachment, } from './widget-vision.ts';
-export type { DecodedWidgetSnapshot } from './widget-vision.ts';
-export { applyCodeHunks, collectConsecutiveVisualAdvisories, collectSimBundleAdvisories, collectSpokenScriptAdvisories, CONSECUTIVE_VISUAL_ADVISORY_THRESHOLD, isValidHexColor, parseXyPadValue, requireNonEmptyString, SIM_BUNDLE_ADVISORY_MAX_BYTES, splitCodeLines, SPOKEN_SCRIPT_ADVISORY_MAX_CHARS, utf8ByteLength, validateAnnotatedBlocks, validateOutlineChapters, validateReferenceImages, validateSafeMediaUrl, validateSafeSourceUri, validateSimControls, validateSpokenScript, } from './validators.ts';
-export type { CodePatchApplication, ValidatedSimControls } from './validators.ts';
-export { checkPureSpokenScript, clampSpeechRate, estimateSpokenDurationMs, } from './tts-types.ts';
-export type { SpokenScriptCheckResult, TtsBackend, TtsBackendKind, TtsPreparedAudio, TtsSynthesizeRequest, } from './tts-types.ts';
-export { buildMockQaAnswerChunks, serializeQaAnchorContext, } from './qa-context.ts';
-export type { QaContextStageSnapshot, SerializedQaContext, } from './qa-context.ts';
-export { buildCourseQaForkSeed, forkCourseQaSession, selectCourseForkBoundary, serializeHostQaContext, } from './qa-fork.ts';
-export type { ForkCourseQaOptions, ForkCourseQaResult, } from './qa-fork.ts';
-export { buildCourseExportArtifact, buildCourseFlashcardsWidgetSpec, exportCourseAnkiCsv, exportCourseMarkdown, exportCourseOfflineHtml, extractCourseFlashcards, synthesizeCourseMindmapSpec, } from './export.ts';
-export type { CourseStudyCard } from './export.ts';
-export { computeFsrsIntervalDays, computeFsrsRetrievability, createFsrsCard, isFsrsCardDue, masteryTierOfScore, scheduleFsrsReview, } from './fsrs.ts';
-export type { CreateFsrsCardInput, FsrsCard, FsrsCardState, FsrsRating, FsrsReviewOutcome, } from './fsrs.ts';
-export { COURSE_BRAIN_DOMAIN_SPEC, CourseBrainStore, createDefaultLearnerProfile, } from './brain-store.ts';
-export { CourseRemoteController, pcmFrames } from './remote.ts';
-export { createHostTextToSpeechBackend, followHostSttStatus, followHostTtsStatus, PCM_FRAME_MS, PCM_SAMPLE_BYTES, pcmFrameByteLength, pcmS16LeDurationMs, resolveVoiceForBeatSpeaker, STT_MAX_WAV_BYTES, streamHostBeatPcmFrames, streamHostSamplePcmFrames, sttStatusOfSnapshot, transcribeHostVoice, ttsStatusOfSnapshot, VOICE_SAMPLE_DEFAULT_TEXT, } from './tts-host.ts';
-export type { StreamHostBeatPcmOptions } from './tts-host.ts';
 declare module '@deepseek-ai/cordis' {
     interface Context {
         /** Course state machine and teaching tool coordinator. */
@@ -167,27 +138,18 @@ export interface ResumeFromQaInput {
 }
 /**
  * Cordis service (`ctx.course`) coordinating per-Session course state machines,
- * durable `plugin:course/state` records, Session projections, and the five teaching tools.
+ * durable `plugin:course/state` records, Session projections, Personal Learning Brain,
+ * and progressively disclosed lifecycle, universal stage, and learner-memory tools.
  */
 export declare class CourseService extends Service {
     static inject: string[];
-    static Config: z<Schemastery.ObjectS<NoInfer<{
-        maxLatexBytes: z<number, number, "defined">;
-        maxCodeBytes: z<number, number, "defined">;
-        maxSimBundleBytes: z<number, number, "defined">;
-        maxSpokenScriptChars: z<number, number, "defined">;
-        customSkillsDir: z<string, string, "plain">;
-    }>>, Schemastery.ObjectT<NoInfer<{
-        maxLatexBytes: z<number, number, "defined">;
-        maxCodeBytes: z<number, number, "defined">;
-        maxSimBundleBytes: z<number, number, "defined">;
-        maxSpokenScriptChars: z<number, number, "defined">;
-        customSkillsDir: z<string, string, "plain">;
-    }>>, "plain">;
+    static Config: z<CourseConfig>;
     private projectionHandle;
     private readonly ownerCtx;
     private readonly sessionLocks;
     private readonly qaInterruptedSessions;
+    private readonly activeQaHandles;
+    private readonly pendingCleanups;
     private readonly config;
     /** Host TTS backend backed by optional `ctx.textToSpeech`. */
     readonly ttsBackend: TtsBackend;
@@ -198,6 +160,10 @@ export declare class CourseService extends Service {
      * @param config - validated plugin limits; defaults to {@link DEFAULT_COURSE_CONFIG}.
      */
     constructor(ctx: Context, config?: Partial<CourseConfig>);
+    /** Read resolved validated plugin configuration. */
+    getConfig(): CourseConfig;
+    private active;
+    private assertActive;
     protected [Service.init](): Promise<void>;
     /**
      * Read the current projected course state of one Session.
@@ -207,27 +173,37 @@ export declare class CourseService extends Service {
      */
     getState(session: Session): CourseState;
     /**
+     * Check whether a tool `callId` has already committed a transition on `session`.
+     * @param session - target Session.
+     * @param callId - tool execution call identifier.
+     * @returns true if `callId` is present in the Session's projected recovery window.
+     */
+    hasHandledCall(session: Session, callId: string | undefined): boolean;
+    /**
      * Execute one explicit state-machine transition and commit the resulting state
-     * to the Session log as a `plugin:course/state` record.
+     * to the Session log as a `plugin:course/state` record. When `callId` was already
+     * committed on `session`, returns the existing state idempotently without re-writing.
      * @param session - target Session.
      * @param event - state-machine event to apply.
+     * @param callId - optional tool execution call id for retry idempotency.
      * @returns transition result with previous/next phases and committed state.
      */
-    dispatch(session: Session, event: CourseEvent): CourseTransitionResult;
+    dispatch(session: Session, event: CourseEvent, callId?: string): CourseTransitionResult;
     /**
      * Enter `PLANNING` from `IDLE` or `COMPLETED` for a new course topic.
      * @param session - target Session.
      * @param input - topic and optional planning goal/target level.
      * @returns committed transition result.
      */
-    startPlanning(session: Session, input: StartPlanningInput): CourseTransitionResult;
+    startPlanning(session: Session, input: StartPlanningInput, callId?: string): CourseTransitionResult;
     /**
      * Fast-launch directly into `TEACHING` from `IDLE` or `COMPLETED` without blocking on `PLANNING`.
      * @param session - target Session.
      * @param input - topic and optional title, goal, target level, or beat estimate.
+     * @param callId - optional tool call id for idempotent retries.
      * @returns committed transition result.
      */
-    startInstantTeaching(session: Session, input: StartInstantTeachingInput): CourseTransitionResult;
+    startInstantTeaching(session: Session, input: StartInstantTeachingInput, callId?: string): CourseTransitionResult;
     /**
      * Publish editable syllabus chapters during `PLANNING` for collaborative learner review.
      * @param session - target Session currently in `PLANNING`.
@@ -256,49 +232,55 @@ export declare class CourseService extends Service {
      * @param input - verified course outline metadata.
      * @returns committed transition result.
      */
-    commitOutline(session: Session, input: CommitOutlineInput): CourseTransitionResult;
+    commitOutline(session: Session, input: CommitOutlineInput, callId?: string): CourseTransitionResult;
     /**
      * Append a KaTeX derivation step during `TEACHING`.
      * @param session - target Session.
      * @param payload - step parameters.
+     * @param callId - optional tool call id for idempotent retries.
      * @returns committed transition result.
      */
-    applyMathStep(session: Session, payload: MathAppendStepPayload): CourseTransitionResult;
+    applyMathStep(session: Session, payload: MathAppendStepPayload, callId?: string): CourseTransitionResult;
     /**
      * Apply a full replace or incremental hunk patch to the Code Stage during `TEACHING`.
      * @param session - target Session.
      * @param payload - code patch parameters.
+     * @param callId - optional tool call id for idempotent retries.
      * @returns committed transition result including affected line numbers.
      */
-    applyCodePatch(session: Session, payload: CodeApplyPatchPayload): CourseTransitionResult;
+    applyCodePatch(session: Session, payload: CodeApplyPatchPayload, callId?: string): CourseTransitionResult;
     /**
      * Mount a sandboxed Canvas/SVG simulation on the Interactive Sim pane during `TEACHING`.
      * @param session - target Session.
      * @param payload - simulation bundle and control definitions.
+     * @param callId - optional tool call id for idempotent retries.
      * @returns committed transition result including UTF-8 bundle size.
      */
-    mountSim(session: Session, payload: StageMountSimPayload): CourseTransitionResult;
+    mountSim(session: Session, payload: StageMountSimPayload, callId?: string): CourseTransitionResult;
     /**
      * Present or replace a polymorphic universal stage module (`canvas`, `lab`, `studio`, `source`, or `widget`) during `TEACHING`.
      * @param session - target Session.
      * @param payload - module payload and layout intent.
+     * @param callId - optional tool call id for idempotent retries.
      * @returns committed transition result.
      */
-    presentStage(session: Session, payload: StagePresentPayload): CourseTransitionResult;
+    presentStage(session: Session, payload: StagePresentPayload, callId?: string): CourseTransitionResult;
     /**
      * Apply a surgical incremental update to an already-mounted stage module during `TEACHING`.
      * @param session - target Session.
      * @param payload - incremental patch fields matching the target module kind.
+     * @param callId - optional tool call id for idempotent retries.
      * @returns committed transition result.
      */
-    patchStage(session: Session, payload: StagePatchPayload): CourseTransitionResult;
+    patchStage(session: Session, payload: StagePatchPayload, callId?: string): CourseTransitionResult;
     /**
      * Arrange active modules across `focus`, `split-horizontal`, `split-vertical`, or `gallery` during `TEACHING`.
      * @param session - target Session.
      * @param payload - layout mode and optional ordered visible module ids.
+     * @param callId - optional tool call id for idempotent retries.
      * @returns committed transition result.
      */
-    setStageLayout(session: Session, payload: StageLayoutPayload): CourseTransitionResult;
+    setStageLayout(session: Session, payload: StageLayoutPayload, callId?: string): CourseTransitionResult;
     /**
      * Execute a learner's edited hands-on lab buffer through Host `ctx.shell` when available.
      * @param session - active course Session.
@@ -329,14 +311,15 @@ export declare class CourseService extends Service {
      * @param input - beat text, sync target, and pacing fields.
      * @returns committed transition result.
      */
-    speakBeat(session: Session, input: SpeakBeatInput): CourseTransitionResult;
+    speakBeat(session: Session, input: SpeakBeatInput, callId?: string): CourseTransitionResult;
     /**
      * Open an interactive checkpoint and transition `TEACHING -> CHECKPOINT`.
      * @param session - target Session.
      * @param input - checkpoint question and metadata.
+     * @param callId - optional tool call id for idempotent retries.
      * @returns committed transition result.
      */
-    enterCheckpoint(session: Session, input: EnterCheckpointInput): CourseTransitionResult;
+    enterCheckpoint(session: Session, input: EnterCheckpointInput, callId?: string): CourseTransitionResult;
     /**
      * Record a student's checkpoint answer, return to `TEACHING`, and wake the live Agent if present.
      * Serialized per Session to prevent duplicate submissions.
@@ -463,7 +446,7 @@ export declare class CourseService extends Service {
      * @param summary - optional final course summary.
      * @returns committed transition result.
      */
-    completeCourse(session: Session, summary?: string): CourseTransitionResult;
+    completeCourse(session: Session, summary?: string, callId?: string): CourseTransitionResult;
     /**
      * Abort the active course from `PLANNING`, `TEACHING`, `CHECKPOINT`, or `PAUSED_QA` back to `IDLE`.
      * @param session - target Session.
@@ -478,7 +461,10 @@ export declare class CourseService extends Service {
      * @returns prepared PCM audio artifact from `ctx.textToSpeech`.
      */
     synthesizeBeatAudio(request: TtsSynthesizeRequest, signal: AbortSignal): Promise<TtsPreparedAudio>;
-    /** Serialize asynchronous Session mutations so concurrent UI clicks cannot race. */
+    private scheduleHandleDispose;
+    private detachAndDisposeActiveQaHandle;
+    private disposeActiveQaHandle;
+    /** Serialize asynchronous Session mutations so concurrent UI clicks cannot race and unload drains them. */
     private runSerialized;
 }
 export default CourseService;

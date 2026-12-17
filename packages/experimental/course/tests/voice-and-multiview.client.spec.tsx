@@ -10,27 +10,24 @@
  *   WSOLA speed cycle button, and Export menu.
  */
 
+import type { TranslateNS } from '@deepseek-ai/dsh-client-locale/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import {
-  CourseAudioOutput,
-  CourseAudioPreferencesStore,
-  type CourseAudioPreferences,
-  CourseBundleSettings,
-  CourseStageView,
-  CourseVoiceButton,
-  encodeWavPcm16,
-  StreamingWsolaTimeScaler,
-  timeScalePcmWsola,
-  zh,
-} from '../src/client/index.ts'
+import { CourseAudioOutput } from '../src/client/audio/pcm-stream-player.ts'
+import { CourseAudioPreferencesStore, type CourseAudioPreferences } from '../src/client/audio/audio-preferences.ts'
+import { CourseBundleSettings } from '../src/client/stage/CourseBundleSettings.tsx'
+import { CourseStageView } from '../src/client/stage/CourseStage.tsx'
+import { CourseVoiceButton } from '../src/client/stage/CourseVoiceButton.tsx'
+import { encodeWavPcm16 } from '../src/client/audio/voice-recorder.ts'
+import { StreamingWsolaTimeScaler, timeScalePcmWsola } from '../src/client/audio/wsola.ts'
+import { zh } from '../src/client/locales.ts'
 import type { CourseLocaleKey } from '../src/client/locales.ts'
 import { createInitialCourseState } from '../src/state-machine.ts'
 import type { CourseState } from '../src/types.ts'
 
-function translate(key: CourseLocaleKey, params?: Record<string, unknown>): string {
-  let text = zh[key] ?? key
+function translateImpl(key: CourseLocaleKey, params?: Record<string, unknown>): string {
+  let text: string = zh[key] ?? key
   if (params !== undefined) {
     for (const [k, v] of Object.entries(params)) {
       text = text.replaceAll(`{${k}}`, String(v))
@@ -38,6 +35,7 @@ function translate(key: CourseLocaleKey, params?: Record<string, unknown>): stri
   }
   return text
 }
+const translate = translateImpl as unknown as TranslateNS<'course'>
 
 /** Estimate fundamental frequency via positive-going zero-crossing rate in Hz. */
 function estimateZeroCrossingHz(samples: Float32Array, sampleRate: number): number {
@@ -178,7 +176,8 @@ describe('Phase D Client — WSOLA pitch preservation, WAV STT, Settings, Multi-
         expect(onTranscript).toHaveBeenCalledWith('什么是量子隧穿？')
       })
     } finally {
-      win.SpeechRecognition = prev
+      if (prev === undefined) delete win.SpeechRecognition
+      else win.SpeechRecognition = prev
     }
   })
 

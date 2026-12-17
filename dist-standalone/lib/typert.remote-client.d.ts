@@ -5,11 +5,12 @@ import type {
   TypertRemoteInfo,
   TypertRemoteMethod,
 } from '@deepseek-ai/dsh-typert-protocol'
-import type { CourseAbortRequest, CourseBeatAudioFrame, CourseBrainSnapshot, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseExportRequest, CourseExportValue, CourseGetCoStudyStatusRequest, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseResumeFromQaRequest, CourseReviewCardRequest, CourseReviewCardValue, CourseRunLabRequest, CourseRunLabValue, CourseScheduleReviewRequest, CourseScheduleReviewValue, CourseSetPedagogyModeRequest, CourseShareCoStudyRequest, CourseSkipCheckpointRequest, CourseStartRequest, CourseSteerRequest, CourseSttStatus, CourseSubmitCheckpointRequest, CourseSubmitLabRequest, CourseSubmitWidgetActionRequest, CourseSubmitWidgetActionValue, CourseSynthesizeBeatRequest, CourseSynthesizeSampleRequest, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTtsStatus, CourseUpdateOutlineChaptersRequest, CourseUpdateProfileRequest, CourseUpsertMasteryRequest, LearnerProfile, MasteryNode } from '@deepseek-ai/dsh-course/types'
+import type { CourseAbortRequest, CourseBeatAudioFrame, CourseBrainSnapshot, CourseConfigureVoiceRequest, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseExportRequest, CourseExportValue, CourseGetCoStudyStatusRequest, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseResumeFromQaRequest, CourseReviewCardRequest, CourseReviewCardValue, CourseRunLabRequest, CourseRunLabValue, CourseScheduleReviewRequest, CourseScheduleReviewValue, CourseSetPedagogyModeRequest, CourseShareCoStudyRequest, CourseSkipCheckpointRequest, CourseStartRequest, CourseSteerRequest, CourseSttStatus, CourseSubmitCheckpointRequest, CourseSubmitLabRequest, CourseSubmitWidgetActionRequest, CourseSubmitWidgetActionValue, CourseSynthesizeBeatRequest, CourseSynthesizeSampleRequest, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTtsStatus, CourseUpdateOutlineChaptersRequest, CourseUpdateProfileRequest, CourseUpsertMasteryRequest, LearnerProfile, MasteryNode } from '@deepseek-ai/dsh-course/types'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertRemoteNamespace$636f75727365 {
     abortCourse: (request: CourseAbortRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
+    configureVoice: (request: CourseConfigureVoiceRequest) => Promise<RemoteResult<void>>
     exportCourse: (request: CourseExportRequest) => Promise<RemoteResult<CourseExportValue>>
     followBrain: (signal?: AbortSignal) => RemoteStreamHandle<CourseBrainSnapshot, never>
     followSttStatus: (signal?: AbortSignal) => RemoteStreamHandle<CourseSttStatus, never>
@@ -38,6 +39,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   }
   interface TypertRemoteMap {
     'course/abortCourse': (request: CourseAbortRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
+    'course/configureVoice': (request: CourseConfigureVoiceRequest) => Promise<RemoteResult<void>>
     'course/exportCourse': (request: CourseExportRequest) => Promise<RemoteResult<CourseExportValue>>
     'course/followBrain': (signal?: AbortSignal) => RemoteStreamHandle<CourseBrainSnapshot, never>
     'course/followSttStatus': (signal?: AbortSignal) => RemoteStreamHandle<CourseSttStatus, never>
@@ -71,6 +73,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 
 export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'course/abortCourse': TypertRemoteMethod<{ readonly 'request': CourseAbortRequest }, CourseRemoteTransitionValue>
+  readonly 'course/configureVoice': TypertRemoteMethod<{ readonly 'request': CourseConfigureVoiceRequest }, void>
   readonly 'course/exportCourse': TypertRemoteMethod<{ readonly 'request': CourseExportRequest }, CourseExportValue>
   readonly 'course/followBrain': TypertRemoteMethod<{  }, CourseBrainSnapshot, 'stream'>
   readonly 'course/followSttStatus': TypertRemoteMethod<{  }, CourseSttStatus, 'stream'>

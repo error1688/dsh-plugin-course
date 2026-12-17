@@ -7,11 +7,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import AttachmentStore, { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type {
-  ImageAttachmentLimits,
-  ImageAttachmentRef,
-  SaveImageAttachment,
-  StoredImageAttachment,
-} from '@deepseek-ai/dsh-attachment'
+  ImageAttachmentLimits, ImageAttachmentRef, SaveImageAttachment, StoredImageAttachment } from '@deepseek-ai/dsh-attachment'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import { buildSessionHeader, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -21,16 +17,13 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import CourseService, {
-  COURSE_BUNDLED_SKILL_NAMES,
-  COURSE_PEDAGOGY_SKILL_NAMES,
-  createCourseProjection,
-  loadAllCourseSkills,
-  registerCourseSkills,
-  serializeHostQaContext,
-  utf8ByteLength,
-  validateWidgetSpec,
-} from '../src/index.ts'
+import CourseService from '../src/index.ts'
+import { COURSE_BUNDLED_SKILL_NAMES } from '../src/prompts.ts'
+import { COURSE_PEDAGOGY_SKILL_NAMES, loadAllCourseSkills, registerCourseSkills } from '../src/prompts.ts'
+import { createCourseProjection } from '../src/projection.ts'
+import { serializeHostQaContext } from '../src/qa-fork.ts'
+import { utf8ByteLength } from '../src/validators.ts'
+import { validateWidgetSpec } from '../src/widget-schemas.ts'
 import { makeStubAgent, MemoryTestSessionDataService } from './helpers.ts'
 
 const testSignal = new AbortController().signal
@@ -441,8 +434,8 @@ describe('Phase C Host — Wave 1 Micro-Widgets, Vision Channel & Domain Skills'
     for (const ev of await session.readEvents()) {
       replayed = proj.apply(replayed, ev)
     }
-    const rpReplayed = replayed?.stage?.modules['rp-cafe']
-    const mmReplayed = replayed?.stage?.modules['mm-bio']
+    const rpReplayed = replayed.state?.stage?.modules['rp-cafe']
+    const mmReplayed = replayed.state?.stage?.modules['mm-bio']
     expect(rpReplayed?.kind === 'widget' && Array.isArray(rpReplayed.spec['turns']) && rpReplayed.spec['turns'].length).toBe(2)
     expect(mmReplayed?.kind === 'widget' && JSON.stringify(mmReplayed.spec)).toContain('Calvin Cycle')
   })

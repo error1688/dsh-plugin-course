@@ -3,16 +3,17 @@ import z from "@deepseek-ai/schemastery";
 import { HarnessError, createUserMessage } from "@deepseek-ai/dsh-llm";
 import { appendPluginRecord, pluginRecordOf } from "@deepseek-ai/dsh-session-store";
 import { z as z$1 } from "zod";
-import { SessionId, SessionLogOffset, SessionSeq, TOOL_OUTCOME_UNKNOWN, buildForkSeed } from "@deepseek-ai/dsh-session";
 import { brandString } from "@deepseek-ai/dsh-brand";
+import { HarnessError as HarnessError$1 } from "@deepseek-ai/dsh-error";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
-import { installModelSelection } from "@deepseek-ai/dsh-agent";
-import { SpeechSynthesisError } from "@deepseek-ai/dsh-text-to-speech";
-import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
 import { ToolContextUnavailableError, defineTool } from "@deepseek-ai/dsh-tools";
+import { addAbortListener, once } from "node:events";
+import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
+import { SessionLogOffset, SessionSeq, TOOL_OUTCOME_UNKNOWN } from "@deepseek-ai/dsh-session";
+import { installModelSelection } from "@deepseek-ai/dsh-agent";
 import { Buffer as Buffer$1 } from "node:buffer";
 //#region ../../util/values/lib/index.js
 /**
@@ -800,7 +801,9 @@ function isJsonValue(value) {
 */
 /** Plugin record type written to the Session log after every committed transition. */
 const COURSE_STATE_RECORD = "plugin:course/state";
-const sessionIdSchema = z$1.string().min(1).transform((value) => SessionId(value));
+/** Maximum number of recent tool `callId`s retained in projection recovery state. */
+const MAX_TRACKED_CALL_IDS = 256;
+const sessionIdSchema = z$1.string().min(1).transform((value) => brandString(value));
 const coursePhaseSchema = z$1.enum([
 	"IDLE",
 	"PLANNING",
@@ -1292,71 +1295,15 @@ const courseEventTypeSchema = z$1.enum([
 	"COMPLETE_COURSE",
 	"ABORT_COURSE"
 ]);
-const compactCodeFileStateSchema = z$1.object({
-	filePath: z$1.string(),
-	language: z$1.string(),
-	content: z$1.string().nullable(),
-	revision: z$1.number().int().nonnegative(),
-	highlightLines: z$1.array(z$1.number().int().positive()),
-	lastAnnotations: z$1.array(z$1.object({
-		line: z$1.number().int().positive(),
-		text: z$1.string()
-	}).strict()),
-	runOutput: codeRunOutputSchema.nullable(),
-	mode: labModeSchema.optional(),
-	previousContent: z$1.string().optional(),
-	starterContent: z$1.string().optional(),
-	runnable: z$1.boolean().optional(),
-	localPath: z$1.string().optional()
-}).strict();
+const compactCodeFileStateSchema = codeFileStateSchema.extend({ content: z$1.string().nullable() }).strict();
 const compactCodeStageStateSchema = z$1.object({
 	activeFilePath: z$1.string().nullable(),
 	files: z$1.record(z$1.string(), compactCodeFileStateSchema)
 }).strict();
-const compactSimStageStateSchema = z$1.object({
-	simId: z$1.string(),
-	beatId: z$1.string(),
-	title: z$1.string(),
-	renderer: simRendererSchema,
-	htmlBundle: z$1.string().nullable(),
-	controls: z$1.array(simControlSchema),
-	params: z$1.record(z$1.string(), simParamValueSchema$1),
-	autoPlay: z$1.boolean(),
-	aspectRatio: simAspectRatioSchema,
-	scrollable: z$1.boolean().optional(),
-	referenceImages: z$1.array(simReferenceImageSchema).optional(),
-	mountRevision: z$1.number().int().positive()
-}).strict();
-const compactCanvasStageModuleSchema = z$1.object({
-	kind: z$1.literal("canvas"),
-	moduleId: z$1.string(),
-	beatId: z$1.string(),
-	title: z$1.string(),
-	subtitle: z$1.string().optional(),
-	markdown: z$1.string().nullable().optional(),
-	blocks: z$1.array(annotatedBlockSchema),
-	highlightedBlockId: z$1.string().nullable(),
-	revision: z$1.number().int().positive()
-}).strict();
-const compactLabStageModuleSchema = z$1.object({
-	kind: z$1.literal("lab"),
-	moduleId: z$1.string(),
-	beatId: z$1.string(),
-	title: z$1.string(),
-	activeFilePath: z$1.string().nullable(),
-	files: z$1.record(z$1.string(), compactCodeFileStateSchema),
-	mode: labModeSchema,
-	runnable: z$1.boolean(),
-	revision: z$1.number().int().positive()
-}).strict();
-const compactStudioStageModuleSchema = z$1.object({
-	kind: z$1.literal("studio"),
-	moduleId: z$1.string(),
-	beatId: z$1.string(),
-	title: z$1.string(),
-	sim: compactSimStageStateSchema,
-	revision: z$1.number().int().positive()
-}).strict();
+const compactSimStageStateSchema = simStageStateSchema.extend({ htmlBundle: z$1.string().nullable() }).strict();
+const compactCanvasStageModuleSchema = canvasStageModuleSchema.extend({ markdown: z$1.string().nullable().optional() }).strict();
+const compactLabStageModuleSchema = labStageModuleSchema.extend({ files: z$1.record(z$1.string(), compactCodeFileStateSchema) }).strict();
+const compactStudioStageModuleSchema = studioStageModuleSchema.extend({ sim: compactSimStageStateSchema }).strict();
 const compactStageModuleSchema = z$1.discriminatedUnion("kind", [
 	compactCanvasStageModuleSchema,
 	compactLabStageModuleSchema,
@@ -1370,11 +1317,18 @@ const compactStageSceneStateSchema = z$1.object({
 	moduleOrder: z$1.array(z$1.string()),
 	modules: z$1.record(z$1.string(), compactStageModuleSchema)
 }).strict();
+const compactMathBoardStateSchema = z$1.object({
+	steps: z$1.array(mathStepSchema).nullable(),
+	highlightedStepId: z$1.string().nullable()
+}).strict();
 const compactCourseStateSchema = z$1.object({
 	...courseStateBaseFields,
+	math: compactMathBoardStateSchema,
 	code: compactCodeStageStateSchema,
 	sim: compactSimStageStateSchema.nullable(),
-	stage: compactStageSceneStateSchema.optional()
+	stage: compactStageSceneStateSchema.optional(),
+	beats: z$1.array(beatEntrySchema).nullable(),
+	beatFrames: z$1.array(courseBeatFrameSchema).nullable().optional()
 }).strict();
 /** Zod schema validating one committed `plugin:course/state` record payload (v1 full or v2 deduplicated). */
 const courseRecordSchema = z$1.discriminatedUnion("version", [z$1.object({
@@ -1384,11 +1338,13 @@ const courseRecordSchema = z$1.discriminatedUnion("version", [z$1.object({
 }).strict(), z$1.object({
 	version: z$1.literal(2),
 	eventType: courseEventTypeSchema,
-	state: compactCourseStateSchema
+	state: compactCourseStateSchema,
+	callId: z$1.string().optional()
 }).strict()]);
 /**
-* Deduplicate unchanged heavy fields (`sim.htmlBundle` and unchanged `code.files[*].content`)
-* against the prior committed state before appending a `plugin:course/state` v2 record.
+* Deduplicate unchanged heavy fields (`sim.htmlBundle`, `code.files[*].content`,
+* `stage.modules[*]`, `math.steps`, `beats`, and `beatFrames`) against the prior committed
+* state before appending a `plugin:course/state` v2 record.
 * @param previous - previously committed course state, or `null` for the first record.
 * @param next - new post-transition course state.
 * @returns compact course state safe to re-hydrate in {@link createCourseProjection}.
@@ -1451,13 +1407,24 @@ function compactCourseStateForRecord(previous, next) {
 			modules: compactModules
 		};
 	}
+	const unchangedMathSteps = previous !== null && previous.math.steps.length === next.math.steps.length && (previous.math.steps === next.math.steps || previous.math.steps.at(-1)?.stepId === next.math.steps.at(-1)?.stepId && previous.math.steps.at(-1)?.latex === next.math.steps.at(-1)?.latex);
+	const unchangedBeats = previous !== null && previous.beats.length === next.beats.length && (previous.beats === next.beats || previous.beats.at(-1)?.beatId === next.beats.at(-1)?.beatId && previous.beats.at(-1)?.spokenScript === next.beats.at(-1)?.spokenScript);
+	const prevFrames = previous?.beatFrames;
+	const nextFrames = next.beatFrames;
+	const unchangedBeatFrames = previous !== null && prevFrames !== void 0 && nextFrames !== void 0 && prevFrames.length === nextFrames.length && (prevFrames === nextFrames || prevFrames.at(-1)?.beatId === nextFrames.at(-1)?.beatId);
 	return {
 		...next,
+		math: {
+			highlightedStepId: next.math.highlightedStepId,
+			steps: unchangedMathSteps ? null : next.math.steps
+		},
 		code: {
 			activeFilePath: next.code.activeFilePath,
 			files: compactFiles
 		},
 		sim: compactSim,
+		beats: unchangedBeats ? null : next.beats,
+		...nextFrames === void 0 ? {} : { beatFrames: unchangedBeatFrames ? null : nextFrames },
 		...compactStage === void 0 ? {} : { stage: compactStage }
 	};
 }
@@ -1561,50 +1528,86 @@ function hydrateCompactCourseState(previous, compact) {
 		if (resolved === null) return null;
 		hydratedStage = resolved;
 	}
-	const { stage: _compactStage, ...compactRest } = compact;
+	const mathSteps = compact.math.steps === null ? previous?.math.steps : compact.math.steps;
+	if (mathSteps === void 0) return null;
+	const beats = compact.beats === null ? previous?.beats : compact.beats;
+	if (beats === void 0) return null;
+	const beatFrames = compact.beatFrames === null ? previous?.beatFrames : compact.beatFrames ?? previous?.beatFrames ?? [];
+	if (beatFrames === void 0) return null;
+	const { stage: _compactStage, beatFrames: _compactBeatFrames, ...compactRest } = compact;
 	return {
 		...compactRest,
+		math: {
+			highlightedStepId: compact.math.highlightedStepId,
+			steps: mathSteps
+		},
 		code: {
 			activeFilePath: compact.code.activeFilePath,
 			files
 		},
 		sim,
+		beats,
+		beatFrames,
 		...hydratedStage === void 0 ? {} : { stage: hydratedStage }
 	};
 }
+const courseProjectionUnitStateSchema = z$1.object({
+	state: courseStateSchema.nullable(),
+	handledCallIds: z$1.array(z$1.string())
+}).strict();
+function appendCallId(existing, callId) {
+	if (callId === void 0 || callId.length === 0 || existing.includes(callId)) return existing;
+	const next = [...existing, callId];
+	return next.length > MAX_TRACKED_CALL_IDS ? next.slice(next.length - MAX_TRACKED_CALL_IDS) : next;
+}
 /**
 * Create the `course` Session projection definition registered on `ctx.sessionProjections`.
-* A forked child session clears live QA/checkpoint locks at its inherited cut so Q&A branches
-* remain read-only snapshots of the parent stage without inheriting the parent's pause lock.
+* Separates bounded internal idempotency recovery state (`handledCallIds`) from the
+* client wire view (`CourseState | null`). A forked child session clears live QA/checkpoint
+* locks at its inherited cut so Q&A branches remain read-only snapshots of the parent stage.
 * @returns complete projection definition with client wire view excluded from Session summaries.
 */
 function createCourseProjection() {
 	return {
 		key: "course",
-		stateVersion: 1,
-		stateSchema: courseStateSchema.nullable(),
+		stateVersion: 2,
+		stateSchema: courseProjectionUnitStateSchema,
 		wire: {
 			viewSchema: courseStateSchema.nullable(),
-			view: (state) => state,
+			view: (unit) => unit.state,
 			summary: false
 		},
-		init: (_header) => null,
-		apply: (state, event) => {
+		init: (_header) => ({
+			state: null,
+			handledCallIds: []
+		}),
+		apply: (unit, event) => {
 			if (event.type === "session/end-seed" && event.data.inherited === true) {
-				if (state === null) return null;
+				if (unit.state === null) return unit;
 				return {
-					...state,
-					phase: "IDLE",
-					activeCheckpoint: null,
-					activeQa: null
+					state: {
+						...unit.state,
+						phase: "IDLE",
+						activeCheckpoint: null,
+						activeQa: null
+					},
+					handledCallIds: []
 				};
 			}
 			const record = pluginRecordOf(event);
-			if (record?.type !== "plugin:course/state") return state;
+			if (record?.type !== "plugin:course/state") return unit;
 			const parsed = courseRecordSchema.safeParse(record.data);
-			if (!parsed.success) return state;
-			if (parsed.data.version === 1) return parsed.data.state;
-			return hydrateCompactCourseState(state, parsed.data.state) ?? state;
+			if (!parsed.success) return unit;
+			if (parsed.data.version === 1) return {
+				state: parsed.data.state,
+				handledCallIds: unit.handledCallIds
+			};
+			const nextState = hydrateCompactCourseState(unit.state, parsed.data.state);
+			if (nextState === null) return unit;
+			return {
+				state: nextState,
+				handledCallIds: appendCallId(unit.handledCallIds, parsed.data.callId)
+			};
 		}
 	};
 }
@@ -1632,7 +1635,7 @@ function assertNever(value, label) {
 * @module @deepseek-ai/dsh-course/errors
 */
 /** Typed failure owned by `@deepseek-ai/dsh-course`. */
-var CourseError = class extends HarnessError {
+var CourseError = class extends HarnessError$1 {
 	code;
 	/**
 	* @param message - actionable description of the violated invariant.
@@ -1937,12 +1940,8 @@ function validateSpokenScript(script, maxChars, field = "spoken_script") {
 	for (const { pattern, label } of FORBIDDEN_SPOKEN_PATTERNS$1) if (pattern.test(trimmed)) throw new CourseError(`${field} must contain pure spoken narration without ${label}`, "COURSE_INVALID_SPOKEN_SCRIPT");
 	return trimmed;
 }
-/** Soft advisory ceiling (chars) for a single `speak_beat.spoken_script`. */
-const SPOKEN_SCRIPT_ADVISORY_MAX_CHARS = 250;
 /** Soft advisory ceiling (bytes) for `stage_mount_sim.html_bundle`. */
 const SIM_BUNDLE_ADVISORY_MAX_BYTES = 4096;
-/** Consecutive visual stage mutations without `speak_beat` before emitting a pacing reminder. */
-const CONSECUTIVE_VISUAL_ADVISORY_THRESHOLD = 2;
 const RAW_URL_PATTERN = /\bhttps?:\/\/\S+|\bwww\.\S+/i;
 const MARKDOWN_LINK_PATTERN = /\[[^\]]+\]\([^)]+\)/;
 const ASCII_MATH_OPERATOR_PATTERN = /[a-zA-Z0-9]\^[a-zA-Z0-9({-]|[<>!=]=|\b[a-zA-Z]_[a-zA-Z0-9]/;
@@ -3174,34 +3173,32 @@ const roleplayObjectiveSchema = z$1.object({
 	label: nonEmptyText,
 	done: z$1.boolean().optional()
 }).strict();
-/** Strict Zod v4 schema for `roleplay_stage` widget specs. */
-const roleplaySpecSchema = z$1.object({
-	sceneTitle: nonEmptyText,
-	setting: z$1.string().max(500),
-	backdropStyle: z$1.enum([
-		"cafe",
-		"office",
-		"airport",
-		"clinic",
-		"stage",
-		"study",
-		"custom"
-	]).optional(),
-	backdropImageUrl: z$1.string().trim().min(1).optional(),
-	learnerRole: roleplayRoleSchema,
-	partnerRole: roleplayRoleSchema,
-	turns: z$1.array(roleplayTurnSchema).max(120),
-	hideTranslations: z$1.boolean().optional(),
-	phrasebook: z$1.array(roleplayPhraseSchema).max(30).optional(),
-	objectives: z$1.array(roleplayObjectiveSchema).max(12).optional(),
-	suggestedReplies: z$1.array(nonEmptyText).max(8).optional()
-}).strict();
 const WAVE1_SCHEMAS = {
 	whiteboard: whiteboardSpecSchema,
 	mindmap: mindmapSpecSchema,
 	timeline: timelineSpecSchema,
 	practice_cards: practiceCardsSpecSchema,
-	roleplay_stage: roleplaySpecSchema
+	roleplay_stage: z$1.object({
+		sceneTitle: nonEmptyText,
+		setting: z$1.string().max(500),
+		backdropStyle: z$1.enum([
+			"cafe",
+			"office",
+			"airport",
+			"clinic",
+			"stage",
+			"study",
+			"custom"
+		]).optional(),
+		backdropImageUrl: z$1.string().trim().min(1).optional(),
+		learnerRole: roleplayRoleSchema,
+		partnerRole: roleplayRoleSchema,
+		turns: z$1.array(roleplayTurnSchema).max(120),
+		hideTranslations: z$1.boolean().optional(),
+		phrasebook: z$1.array(roleplayPhraseSchema).max(30).optional(),
+		objectives: z$1.array(roleplayObjectiveSchema).max(12).optional(),
+		suggestedReplies: z$1.array(nonEmptyText).max(8).optional()
+	}).strict()
 };
 function formatZodIssue(issue) {
 	return `${issue.path.length > 0 ? issue.path.map(String).join(".") : "spec"}: ${issue.message}`;
@@ -3248,7 +3245,14 @@ const DEFAULT_COURSE_CONFIG = {
 	maxLatexBytes: 8 * 1024,
 	maxCodeBytes: 256 * 1024,
 	maxSimBundleBytes: 256 * 1024,
-	maxSpokenScriptChars: 600
+	maxSpokenScriptChars: 600,
+	sttMaxWavBytes: 10 * 1024 * 1024,
+	sttMaxDurationSeconds: 120,
+	labRunTimeoutMs: 1e4,
+	labRunMaxOutputBytes: 32768,
+	widgetSnapshotMaxBytes: 15e5,
+	enableLegacyStemTools: true,
+	customSkillsDir: ""
 };
 /**
 * Authoritative transition table mapping `(currentPhase, eventType)` to allowed target phase(s).
@@ -4513,18 +4517,6 @@ function registerCourseCommand(ctx, service) {
 		}
 	});
 }
-//#endregion
-//#region lib/types/lab-runner.js
-/**
-* Sandboxed Host lab-code runner backed by optional `ctx.shell`.
-* Passes learner source code strictly via `stdin` to fixed per-language command
-* templates so filenames or code contents can never inject shell arguments.
-* @module @deepseek-ai/dsh-course/lab-runner
-*/
-/** Hard execution timeout (ms) for interactive learner lab runs. */
-const LAB_RUN_TIMEOUT_MS = 1e4;
-/** Captured stdout/stderr budget (bytes) for interactive learner lab runs. */
-const LAB_RUN_MAX_OUTPUT_BYTES = 32768;
 function shellSingleQuote(value) {
 	return `'${value.replace(/'/g, "'\\''")}'`;
 }
@@ -4652,9 +4644,9 @@ async function executeCourseLabCode(ctx, input) {
 	const spec = shell.resolve({
 		command: commandSpec.command,
 		stdin: input.content,
-		timeoutMs: LAB_RUN_TIMEOUT_MS,
+		timeoutMs: input.timeoutMs ?? 1e4,
 		onExpiry: "kill",
-		stdoutMaxBytes: LAB_RUN_MAX_OUTPUT_BYTES,
+		stdoutMaxBytes: input.maxOutputBytes ?? 32768,
 		...workdir === void 0 ? {} : { workdir },
 		...sandboxPolicy === void 0 ? {} : { sandboxPolicy },
 		...input.signal === void 0 ? {} : { signal: input.signal }
@@ -4678,2083 +4670,6 @@ async function executeCourseLabCode(ctx, input) {
 		}
 	};
 }
-//#endregion
-//#region lib/types/prompts.js
-/**
-* Phase-scoped system prompt sections, Teaching Assistant Q&A prompt, and bundled
-* `interactive-course` skill registration for `@deepseek-ai/dsh-course`.
-* @module @deepseek-ai/dsh-course/prompts
-*/
-/** SystemPrompt section name for dynamic phase-scoped course instructions. */
-const COURSE_PROMPT_SECTION_NAME = "course:phase-guidance";
-/** SystemPrompt section name injected inside forked Q&A Teaching Assistant child sessions. */
-const COURSE_QA_TUTOR_SECTION_NAME = "course:qa-tutor";
-/** Bundled core skill name registered on `ctx.skills` for on-demand course guidance. */
-const COURSE_SKILL_NAME = "interactive-course";
-/** Bundled domain pedagogy skill names registered on `ctx.skills` alongside the core course skill. */
-const COURSE_PEDAGOGY_SKILL_NAMES = [
-	"pedagogy-languages",
-	"pedagogy-humanities",
-	"pedagogy-visual-design",
-	"pedagogy-coding-lab",
-	"pedagogy-stem",
-	"pedagogy-exam-coach",
-	"pedagogy-communication",
-	"pedagogy-life-craft"
-];
-/** Complete list of bundled course skills shipped with `@deepseek-ai/dsh-course`. */
-const COURSE_BUNDLED_SKILL_NAMES = [COURSE_SKILL_NAME, ...COURSE_PEDAGOGY_SKILL_NAMES];
-/**
-* Resolve the absolute filesystem directory containing the packaged `skills/*.md` files.
-* Works identically from both source-plane `src/prompts.ts` and built `lib/index.js`.
-* @returns absolute path to the bundled `skills/` directory.
-*/
-function resolveCourseSkillsDir() {
-	return fileURLToPath(new URL("../skills", import.meta.url));
-}
-/**
-* Resolve the absolute filesystem path of the packaged `skills/interactive-course.md` file.
-* Works identically from both source-plane `src/prompts.ts` and built `lib/index.js`.
-* @returns absolute file path to `skills/interactive-course.md`.
-*/
-function resolveCourseSkillPath() {
-	return join(resolveCourseSkillsDir(), `${COURSE_SKILL_NAME}.md`);
-}
-/**
-* Parse YAML frontmatter (`name`, `description`, optional `whenToUse`) and Markdown body
-* from a bundled course skill file.
-* @param raw - raw UTF-8 Markdown content starting with `---` frontmatter.
-* @returns parsed skill metadata and body content.
-* @throws {CourseError} if frontmatter or required metadata fields are missing.
-*/
-function parseCourseSkillMarkdown(raw) {
-	const normalized = raw.replace(/\r\n/g, "\n");
-	const match = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(normalized);
-	if (match === null) throw new CourseError("course skill markdown is missing YAML frontmatter", "COURSE_INVALID_INPUT");
-	const frontmatterText = match[1] ?? "";
-	const body = (match[2] ?? "").trim();
-	const fields = {};
-	for (const line of frontmatterText.split("\n")) {
-		const trimmed = line.trim();
-		if (trimmed.length === 0 || trimmed.startsWith("#")) continue;
-		const sep = trimmed.indexOf(":");
-		if (sep <= 0) continue;
-		const key = trimmed.slice(0, sep).trim();
-		fields[key] = trimmed.slice(sep + 1).trim().replace(/^["']|["']$/g, "");
-	}
-	const name = fields["name"]?.trim() ?? "";
-	const description = fields["description"]?.trim() ?? "";
-	const whenToUse = fields["whenToUse"]?.trim();
-	if (name.length === 0 || description.length === 0 || body.length === 0) throw new CourseError("course skill markdown requires non-empty name, description, and body", "COURSE_INVALID_INPUT");
-	return {
-		name,
-		description,
-		...whenToUse === void 0 || whenToUse.length === 0 ? {} : { whenToUse },
-		content: body
-	};
-}
-/**
-* Load and parse the bundled `interactive-course` skill Markdown from disk.
-* @param skillPath - optional override path; defaults to {@link resolveCourseSkillPath}.
-* @returns resolved file path and parsed skill definition.
-*/
-function loadCourseSkillMarkdown(skillPath = resolveCourseSkillPath()) {
-	return {
-		path: skillPath,
-		skill: parseCourseSkillMarkdown(readFileSync(skillPath, "utf8"))
-	};
-}
-/**
-* Load all bundled course skills (`interactive-course` + 8 domain pedagogy skills)
-* and any user-authored `*.md` skills inside an optional `customSkillsDir`.
-* @param options - optional custom user pedagogy skill directory.
-* @returns ordered list of loaded skill entries.
-* @throws {CourseError} if an explicitly configured `customSkillsDir` does not exist or is not a directory.
-*/
-function loadAllCourseSkills(options = {}) {
-	const bundledDir = resolveCourseSkillsDir();
-	const loaded = [];
-	for (const name of COURSE_BUNDLED_SKILL_NAMES) {
-		const filePath = join(bundledDir, `${name}.md`);
-		const { skill } = loadCourseSkillMarkdown(filePath);
-		loaded.push({
-			path: filePath,
-			source: "bundled",
-			skill
-		});
-	}
-	const customDir = options.customSkillsDir?.trim();
-	if (customDir !== void 0 && customDir.length > 0) {
-		if (!existsSync(customDir) || !statSync(customDir).isDirectory()) throw new CourseError(`configured customSkillsDir "${customDir}" does not exist or is not a directory`, "COURSE_INVALID_INPUT");
-		const entries = readdirSync(customDir).filter((entry) => entry.endsWith(".md")).sort();
-		for (const fileName of entries) {
-			const filePath = join(customDir, fileName);
-			const { skill } = loadCourseSkillMarkdown(filePath);
-			loaded.push({
-				path: filePath,
-				source: "custom",
-				skill
-			});
-		}
-	}
-	return loaded;
-}
-const PEDAGOGY_MODE_GUIDANCE = {
-	lecture: "Structured guided lecture: explain concepts clearly step-by-step with synchronized visuals and periodic comprehension checkpoints.",
-	socratic: "Socratic questioning mode: lead with targeted guiding questions via `checkpoint_prompt` (always include 2–3 progressive `hints`) rather than immediately revealing full solutions.",
-	workshop: "Hands-on workshop mode: keep an editable `lab`, `whiteboard`, or interactive `studio` front and center, ask the learner to build/run/draw, and critique their submitted work.",
-	feynman: "Feynman teach-back mode: ask the learner to explain the concept back in their own words (typed or spoken via voice input) in `checkpoint_prompt`, then pinpoint gaps and analogies.",
-	roleplay: "Immersive roleplay mode: run realistic scenario turns on `roleplay_stage`, alternate `speak_beat.speaker` (`character_a` / `character_b`) for distinct voices, and gently coach phrasing after each turn.",
-	podcast: "Dual-voice podcast mode: deliver an engaging two-host conversation alternating `speak_beat.speaker` between `\"host\"` (explainer) and `\"cohost\"` (curious questioner/summarizer) with clean visual anchors.",
-	deep_read: "Close-reading seminar mode: keep `source` and annotated `canvas` side-by-side (`split-horizontal`), unpack key terms/translations/citations line by line, and ask interpretive checkpoints.",
-	drill: "Focused exam/skill drill mode: use `practice_cards` and rapid `checkpoint_prompt` challenges with 3-level progressive `hints`, diagnosing misconceptions right away."
-};
-const STEERING_SIGNAL_GUIDANCE = {
-	slower: "Learner requested a SLOWER pace: break the next concept into smaller steps, check prerequisites, and avoid skipping intermediate reasoning.",
-	faster: "Learner requested a FASTER pace: tighten explanations, skip basic recaps, and move directly to deeper insights or harder challenges.",
-	analogy: "Learner requested a DIFFERENT ANALOGY: re-explain the current idea using a fresh concrete everyday metaphor or visual diagram before moving on.",
-	hands_on: "Learner requested HANDS-ON PRACTICE now: switch to an interactive exercise (`lab`, `widget`, `studio`, or `checkpoint_prompt`) so they can immediately try it themselves."
-};
-/**
-* Render concise phase-scoped course instructions for the current Session state.
-* Returns `''` in `IDLE` and for forked side/subagent sessions so normal non-course
-* chats incur zero system-prompt and KV-cache overhead.
-* @param state - current projected {@link CourseState} of the Session.
-* @param sessionOrigin - Session header origin (`'side'` / `'subagent'` suppress main-course guidance).
-* @returns phase guidance text, or empty string when inactive.
-*/
-function renderCoursePhasePrompt(state, sessionOrigin, learnerMemoryContext) {
-	if (sessionOrigin === "side" || sessionOrigin === "subagent") return "";
-	const memoryBlock = learnerMemoryContext?.trim() ?? "";
-	const appendMemory = (lines) => {
-		if (memoryBlock.length > 0) lines.push(memoryBlock);
-		return lines.join("\n");
-	};
-	switch (state.phase) {
-		case "IDLE":
-		case "COMPLETED": return "";
-		case "PLANNING": {
-			const details = [];
-			if (state.planningTopic !== null) details.push(`Topic: ${state.planningTopic}`);
-			if (state.planningGoal !== null) details.push(`Goal: ${state.planningGoal}`);
-			if (state.planningTargetLevel !== null) details.push(`Level: ${state.planningTargetLevel}`);
-			if (state.pedagogyMode !== void 0) details.push(`Pedagogy mode: ${state.pedagogyMode}`);
-			if (state.planningBeatsCount !== null && state.planningBeatsCount !== void 0) details.push(`Planned beats: ${state.planningBeatsCount}`);
-			if (state.planningChapters !== void 0 && state.planningChapters.length > 0) {
-				const included = state.planningChapters.filter((ch) => ch.included).map((ch) => ch.title);
-				details.push(`Included chapters (${included.length}/${state.planningChapters.length}): ${included.join(", ")}`);
-			}
-			return appendMemory([
-				`[Course Phase: PLANNING${details.length > 0 ? ` (${details.join("; ")})` : ""}]`,
-				"Teaching stage tools are locked until you prepare relevant artifacts and call `course_commit_outline`.",
-				"Before calling `course_commit_outline`:",
-				"1. Match verification to the subject: verify formulas/code with `bash`/Python for STEM or coding lessons; inspect attached PDFs/slides via `document_render` for source-grounded lessons; check key excerpts and terminology for languages/humanities/design.",
-				"2. Run executable code examples to confirm they run cleanly.",
-				"3. Ensure any interactive simulation or Creative Studio HTML is self-contained (zero external URLs), compact (<= 4 KB / 4096 bytes), and implements `window.DshSim` or the `dsh-course-sim/v1` handshake (`HOST_INIT` -> `SIM_INIT_ACK`).",
-				"4. Call `course_commit_outline` with the lesson title, beat count, optional `chapters`, and `verified_artifacts` to enter TEACHING."
-			]);
-		}
-		case "TEACHING": {
-			const outline = state.outline;
-			const lines = [
-				`[Course Phase: TEACHING${outline === null ? "" : ` (${outline.title}; beat ${state.beats.length}/${outline.beatsCount})`}]`,
-				"Follow these strict beat-pacing, stage, and narration rules:",
-				"- Choose the best stage primitive for the subject via `stage_present` / `stage_patch` / `stage_layout`: `widget` (PREFER compact <= 1.5 KB JSON Wave 1 interactive suites: `whiteboard`, `mindmap`, `timeline`, `practice_cards`, `roleplay_stage`, grown incrementally via `stage_patch`), `canvas` (Markdown + KaTeX + parallel translation & clickable term annotations), `lab` (multi-language `observe | editable | fill-blank | diff` hands-on code), `studio` (open sandboxed `html | canvas | svg | webgl | audio` with hot-patchable params), `source` (side-by-side PDF/Office/image/web material grounded via `document_render`), or legacy STEM tools (`math_append_step`, `code_apply_patch`, `stage_mount_sim`).",
-				"- Strictly alternate 1 visual stage action (`stage_present`, `stage_patch`, `math_append_step`, `code_apply_patch`, or `stage_mount_sim`) -> 1 `speak_beat` sharing the same `beat_id`. NEVER batch 2+ consecutive silent visual calls before speaking.",
-				"- Emit 1 to 3 beats per turn; keep each `speak_beat.spoken_script` concise (~60-150 CJK characters or ~35-70 English words).",
-				"- Insert `checkpoint_prompt` at key conceptual turns to check learner understanding; attach 2–3 progressive `hints` when the question invites reasoning.",
-				"- `speak_beat.spoken_script` MUST be pure natural spoken language matching the learner's language: NEVER include `$`, LaTeX commands (`\\frac`, `\\sqrt`), backticks, Markdown (`**`, `#`, `[text](url)`, code fences), HTML tags, raw URLs, or raw ASCII formula operators (`x^2`, `a_n`, `<=`, `>=`). Natural multilingual terms, music notes, and chemical symbols are fine.",
-				"- Any `stage_mount_sim` or `studio` `html_bundle` MUST be self-contained, compact (<= 4 KB / 4096 bytes), and use `window.DshSim` (or implement `dsh-course-sim/v1` with `SIM_INIT_ACK`). Prefer `stage_patch({ params })` to hot-update studio parameters without reloading the iframe.",
-				"- Use `learner_memory` when the learner masters a key concept, requests a memorable flashcard, or shares a helpful personal analogy.",
-				"- When the lesson is finished, call `course_complete` with a concise `summary`."
-			];
-			if (state.pedagogyMode !== void 0) lines.push(`[Pedagogy Mode: ${state.pedagogyMode}] ${PEDAGOGY_MODE_GUIDANCE[state.pedagogyMode]}`);
-			const latestSteer = state.steeringHistory?.at(-1);
-			if (latestSteer !== void 0) {
-				const noteSuffix = latestSteer.note ? ` Learner note: ${latestSteer.note}` : "";
-				lines.push(`[Learner Steering Cue] ${STEERING_SIGNAL_GUIDANCE[latestSteer.signal]}${noteSuffix}`);
-			}
-			return appendMemory(lines);
-		}
-		case "CHECKPOINT": {
-			const cp = state.activeCheckpoint;
-			return ["[Course Phase: CHECKPOINT]", `Waiting for the learner to submit or skip ${cp === null ? "active checkpoint" : `checkpoint "${cp.checkpointId}"`}. Do not call course stage or lifecycle tools until the checkpoint is settled.`].join("\n");
-		}
-		case "PAUSED_QA": return ["[Course Phase: PAUSED_QA]", "The main lesson is paused while the learner asks a question in a forked Q&A side session. Wait until the learner returns to class before continuing."].join("\n");
-		/* v8 ignore next 2 -- exhaustive switch; TypeScript narrows all CoursePhase variants */
-		default: return assertNever(state.phase, "CoursePhase");
-	}
-}
-/**
-* Build the scoped Teaching Assistant system prompt injected into a forked Q&A side Session.
-* @param serializedContext - structured stage anchor context captured when raising a hand.
-* @returns concise tutor guidance keeping the side session focused on the circled anchor.
-*/
-function buildCourseQaTutorPrompt(serializedContext) {
-	const focusPreview = serializedContext.trim();
-	return [
-		"[Course Q&A Teaching Assistant]",
-		"You are answering a learner who paused an interactive lesson to ask about a specific circled item on the Course Stage.",
-		"- Focus directly on the circled anchor and the learner's question; reply in the learner's language and go straight to the core insight concisely unless the learner explicitly asks for a full derivation.",
-		"- Write crisp plain paragraphs (math notation allowed); avoid multi-level headings (`##`/`###`), horizontal dividers (`---`), or long essay outlines.",
-		"- NEVER call main-course lifecycle or stage tools (`course_start_planning`, `course_commit_outline`, `course_complete`, `math_append_step`, `code_apply_patch`, `stage_mount_sim`, `speak_beat`, `checkpoint_prompt`).",
-		...focusPreview.length === 0 ? [] : [
-			"",
-			"Captured stage context:",
-			focusPreview
-		]
-	].join("\n");
-}
-/**
-* Register the dynamic phase-scoped course prompt section on `ctx.systemPrompt`.
-* Produces zero text while a Session is `IDLE` (no KV-cache overhead for normal chats).
-* @param ctx - plugin context providing `systemPrompt`.
-* @param service - authoritative {@link CourseService} instance.
-* @returns Cordis effect disposer removing the prompt section.
-*/
-function registerCoursePrompts(ctx, service) {
-	const order = ctx.systemPrompt.getSectionOrder("PLAN_POLICY") + 20;
-	return ctx.systemPrompt.section({
-		name: COURSE_PROMPT_SECTION_NAME,
-		order,
-		interpolate: false,
-		retirement: "Interactive course mode is no longer active; course-phase instructions no longer apply.",
-		text: (context) => {
-			if (context.agent === void 0) return "";
-			const session = context.agent.session;
-			const state = service.getState(session);
-			const memory = state.phase === "PLANNING" || state.phase === "TEACHING" ? service.brain.buildLearnerPromptContext(state.outline?.topic ?? state.planningTopic) : "";
-			return renderCoursePhasePrompt(state, session.header.origin, memory);
-		}
-	});
-}
-/**
-* Register the Teaching Assistant tutor prompt section scoped to one forked Q&A child agent.
-* @param agentCtx - child agent Cordis context providing `systemPrompt`.
-* @param qaSessionId - child Q&A SessionId used as an extra guard against cross-session leakage.
-* @param serializedContext - serialized circled anchor context captured on raise-hand.
-* @returns Cordis effect disposer removing the tutor section.
-*/
-function registerCourseQaTutorPrompt(agentCtx, qaSessionId, serializedContext) {
-	const systemPrompt = agentCtx.get("systemPrompt");
-	if (systemPrompt === void 0) return () => {};
-	const order = systemPrompt.getSectionOrder("PLAN_POLICY") + 25;
-	const promptText = buildCourseQaTutorPrompt(serializedContext);
-	return systemPrompt.section({
-		name: COURSE_QA_TUTOR_SECTION_NAME,
-		order,
-		interpolate: false,
-		text: (context) => {
-			if (context.agent?.session.id !== qaSessionId) return "";
-			return promptText;
-		}
-	});
-}
-/**
-* Register all bundled course skills (`interactive-course` + 8 domain pedagogy skills)
-* plus any custom user Markdown pedagogy skills configured via `customSkillsDir`.
-* @param ctx - plugin context providing `skills`.
-* @param options - optional custom pedagogy skill directory.
-* @returns composite Cordis effect disposer removing every registered skill.
-*/
-function registerCourseSkills(ctx, options = {}) {
-	const entries = loadAllCourseSkills(options);
-	const disposers = [];
-	try {
-		for (const entry of entries) disposers.push(ctx.skills.register({
-			name: entry.skill.name,
-			description: entry.skill.description,
-			...entry.skill.whenToUse === void 0 ? {} : { whenToUse: entry.skill.whenToUse },
-			content: entry.skill.content,
-			source: entry.source,
-			path: entry.path,
-			provider: "dsh-course",
-			invocation: {
-				modelInvocable: true,
-				userInvocable: true
-			}
-		}));
-	} catch (error) {
-		for (let i = disposers.length - 1; i >= 0; i -= 1) disposers[i]?.();
-		throw error;
-	}
-	return () => {
-		for (let i = disposers.length - 1; i >= 0; i -= 1) disposers[i]?.();
-	};
-}
-/**
-* Register the bundled course skills on `ctx.skills` (or one specific skill file when `skillPath` is supplied).
-* @param ctx - plugin context providing `skills`.
-* @param skillPath - optional override path to a single skill Markdown file.
-* @returns Cordis effect disposer removing the registered skill(s).
-*/
-function registerCourseSkill(ctx, skillPath) {
-	if (skillPath === void 0) return registerCourseSkills(ctx);
-	const { path, skill } = loadCourseSkillMarkdown(skillPath);
-	return ctx.skills.register({
-		name: skill.name,
-		description: skill.description,
-		...skill.whenToUse === void 0 ? {} : { whenToUse: skill.whenToUse },
-		content: skill.content,
-		source: "bundled",
-		path,
-		provider: "dsh-course",
-		invocation: {
-			modelInvocable: true,
-			userInvocable: true
-		}
-	});
-}
-//#endregion
-//#region lib/types/qa-context.js
-/**
-* Pure Q&A circled-anchor context serializer shared by Host (`qa-fork.ts`) and
-* Client (`QaOverlay.tsx`), plus deterministic Mock answer streaming chunks.
-* Zero Node/DOM/Cordis dependencies.
-* @module @deepseek-ai/dsh-course/qa-context
-*/
-/**
-* Serialize one circled stage anchor (`math` step, `code` line range, or `sim` parameter snapshot)
-* into a self-contained prompt block and UI summary.
-* @param stage - current three-in-one stage snapshot at the moment the learner raised a hand.
-* @param anchor - circled stage anchor.
-* @param customQuestion - optional explicit learner question.
-* @returns structured {@link SerializedQaContext}.
-*/
-function serializeQaAnchorContext(stage, anchor, customQuestion) {
-	const beatLine = stage.beatId !== null ? `Beat: ${stage.beatId}` : "Beat: not started";
-	const narrationLine = stage.spokenScript ? `Narration: ${stage.spokenScript}` : void 0;
-	if (anchor.moduleId !== void 0 && stage.stageModules !== void 0) {
-		const mod = stage.stageModules[anchor.moduleId];
-		if (mod !== void 0) switch (mod.kind) {
-			case "canvas": {
-				const block = anchor.refId === void 0 ? mod.blocks.find((item) => item.blockId === mod.highlightedBlockId) : mod.blocks.find((item) => item.blockId === anchor.refId);
-				const focusLabel = block?.title ?? block?.blockId ?? mod.title;
-				const excerptText = anchor.excerpt ?? block?.content ?? mod.markdown ?? mod.title;
-				const defaultQuestion = customQuestion?.trim() || `Explain "${focusLabel}" in "${mod.title}" in more detail.`;
-				const lines = [
-					"[Course Q&A Context · Annotated Canvas]",
-					beatLine,
-					`Module: ${mod.title} (moduleId=${mod.moduleId})`,
-					...block === void 0 ? [] : [`Block: ${block.blockId} (${block.kind})`],
-					`Passage: ${excerptText}`,
-					...block?.parallelContent ? [`Parallel note: ${block.parallelContent}`] : [],
-					...narrationLine ? [narrationLine] : [],
-					`Learner question: ${defaultQuestion}`
-				];
-				return {
-					pane: anchor.pane,
-					title: `${mod.title} · ${focusLabel}`,
-					summary: excerptText.slice(0, 140),
-					defaultQuestion,
-					promptBlock: lines.join("\n")
-				};
-			}
-			case "lab": {
-				const filePath = anchor.refId ?? mod.activeFilePath ?? "unknown-file";
-				const file = mod.files[filePath];
-				const rawLines = file ? file.content.replace(/\r\n/g, "\n").split("\n") : [];
-				const requestedLines = anchor.lines && anchor.lines.length > 0 ? [...new Set(anchor.lines)].sort((a, b) => a - b) : file?.highlightLines && file.highlightLines.length > 0 ? [...file.highlightLines] : [];
-				const rangeLabel = requestedLines.length === 1 ? `L${requestedLines[0]}` : requestedLines.length > 1 ? `L${requestedLines[0]}-L${requestedLines[requestedLines.length - 1]}` : "entire file";
-				const snippet = rawLines.length > 0 && requestedLines.length > 0 ? requestedLines.map((ln) => `> ${ln} | ${rawLines[ln - 1] ?? ""}`) : anchor.excerpt ? [`> ${anchor.excerpt}`] : [];
-				const defaultQuestion = customQuestion?.trim() || `Explain ${filePath} (${rangeLabel}) in "${mod.title}".`;
-				const lines = [
-					"[Course Q&A Context · Interactive Lab]",
-					beatLine,
-					`Module: ${mod.title} (moduleId=${mod.moduleId}, mode=${mod.mode})`,
-					`File: ${filePath} (language=${file?.language ?? "text"})`,
-					`Lines: ${rangeLabel}`,
-					...snippet.length > 0 ? ["Code snippet:", ...snippet] : [],
-					...narrationLine ? [narrationLine] : [],
-					`Learner question: ${defaultQuestion}`
-				];
-				return {
-					pane: anchor.pane,
-					title: `${filePath} · ${rangeLabel}`,
-					summary: `${mod.title} (${filePath} ${rangeLabel})`,
-					defaultQuestion,
-					promptBlock: lines.join("\n")
-				};
-			}
-			case "studio": {
-				const params = Object.keys(stage.simParams).length > 0 ? stage.simParams : mod.sim.params;
-				const paramText = Object.entries(params).map(([k, v]) => `${k}=${String(v)}`).join(", ") || "default parameters";
-				const defaultQuestion = customQuestion?.trim() || `Explain what is happening in "${mod.title}" under (${paramText}).`;
-				const lines = [
-					"[Course Q&A Context · Creative Studio]",
-					beatLine,
-					`Module: ${mod.title} (moduleId=${mod.moduleId}, renderer=${mod.sim.renderer})`,
-					`Parameters: ${paramText}`,
-					...anchor.excerpt ? [`Readouts / excerpt: ${anchor.excerpt}`] : [],
-					...narrationLine ? [narrationLine] : [],
-					`Learner question: ${defaultQuestion}`
-				];
-				return {
-					pane: anchor.pane,
-					title: `${mod.title} · snapshot`,
-					summary: `${mod.title} | ${paramText}`,
-					defaultQuestion,
-					promptBlock: lines.join("\n")
-				};
-			}
-			case "source": {
-				const pageLabel = mod.page === void 0 ? "" : mod.totalPages === void 0 ? ` (page ${mod.page})` : ` (page ${mod.page}/${mod.totalPages})`;
-				const excerptText = anchor.excerpt ?? mod.excerpt ?? mod.caption ?? mod.uri;
-				const defaultQuestion = customQuestion?.trim() || `Explain this part of source "${mod.title}"${pageLabel}.`;
-				const lines = [
-					"[Course Q&A Context · Grounded Source]",
-					beatLine,
-					`Source: ${mod.title}${pageLabel} (${mod.sourceKind}, uri=${mod.uri})`,
-					...excerptText ? [`Excerpt: ${excerptText}`] : [],
-					...narrationLine ? [narrationLine] : [],
-					`Learner question: ${defaultQuestion}`
-				];
-				return {
-					pane: anchor.pane,
-					title: `${mod.title}${pageLabel}`,
-					summary: excerptText.slice(0, 140),
-					defaultQuestion,
-					promptBlock: lines.join("\n")
-				};
-			}
-			case "widget": {
-				const widgetLines = summarizeWidgetForQa(mod.widgetType, mod.spec, anchor.refId);
-				const defaultQuestion = customQuestion?.trim() || `Explain the "${mod.title}" interactive view.`;
-				const lines = [
-					"[Course Q&A Context · Interactive Widget]",
-					beatLine,
-					`Widget: ${mod.title} (type=${mod.widgetType}, moduleId=${mod.moduleId})`,
-					...widgetLines,
-					...anchor.excerpt ? [`Excerpt: ${anchor.excerpt}`] : [],
-					...narrationLine ? [narrationLine] : [],
-					`Learner question: ${defaultQuestion}`
-				];
-				return {
-					pane: anchor.pane,
-					title: mod.title,
-					summary: anchor.excerpt ?? mod.title,
-					defaultQuestion,
-					promptBlock: lines.join("\n")
-				};
-			}
-		}
-	}
-	switch (anchor.pane) {
-		case "math": {
-			const targetId = anchor.refId ?? stage.highlightedMathStepId;
-			const step = targetId !== null ? stage.mathSteps.find((item) => item.stepId === targetId) : stage.mathSteps.at(-1);
-			const stepId = step?.stepId ?? targetId ?? "unknown-step";
-			const label = step?.label ?? anchor.excerpt ?? stepId;
-			const latex = step?.latex ?? anchor.excerpt ?? "";
-			const derived = step && step.derivedFrom.length > 0 ? `Derived from: ${step.derivedFrom.join(", ")}` : void 0;
-			const defaultQuestion = customQuestion?.trim() || `Explain how step "${label}" works and why it follows.`;
-			const lines = [
-				"[Course Q&A Context · Math Board]",
-				beatLine,
-				`Step ID: ${stepId}`,
-				`Step label: ${label}`,
-				`LaTeX: ${latex}`,
-				...derived ? [derived] : [],
-				...narrationLine ? [narrationLine] : [],
-				`Learner question: ${defaultQuestion}`
-			];
-			return {
-				pane: "math",
-				title: `${stepId} · ${label}`,
-				summary: latex.length > 0 ? `${label} (${latex})` : label,
-				defaultQuestion,
-				promptBlock: lines.join("\n")
-			};
-		}
-		case "code": {
-			const filePath = anchor.refId ?? stage.activeCodeFile ?? "unknown-file";
-			const file = stage.codeFiles[filePath];
-			const rawLines = file ? file.content.replace(/\r\n/g, "\n").split("\n") : [];
-			const requestedLines = anchor.lines && anchor.lines.length > 0 ? [...new Set(anchor.lines)].sort((a, b) => a - b) : file?.highlightLines && file.highlightLines.length > 0 ? [...file.highlightLines] : [];
-			let rangeLabel = "entire file";
-			if (requestedLines.length === 1) rangeLabel = `L${requestedLines[0]}`;
-			else if (requestedLines.length > 1) rangeLabel = `L${requestedLines[0]}-L${requestedLines[requestedLines.length - 1]}`;
-			const snippetLines = [];
-			if (rawLines.length > 0 && requestedLines.length > 0) {
-				const firstLine = requestedLines[0] ?? 1;
-				const lastLine = requestedLines[requestedLines.length - 1] ?? firstLine;
-				const minLine = Math.max(1, firstLine - 1);
-				const maxLine = Math.min(rawLines.length, lastLine + 1);
-				for (let ln = minLine; ln <= maxLine; ln += 1) {
-					const marker = requestedLines.includes(ln) ? ">" : " ";
-					snippetLines.push(`${marker} ${ln} | ${rawLines[ln - 1] ?? ""}`);
-				}
-			} else if (anchor.excerpt) snippetLines.push(`> ${anchor.excerpt}`);
-			const defaultQuestion = customQuestion?.trim() || `Explain what ${filePath} (${rangeLabel}) does and why it is written this way.`;
-			const outputLine = file?.runOutput ? `Last run output (exit=${file.runOutput.exit_code}): ${file.runOutput.stdout.trim() || file.runOutput.stderr.trim()}` : void 0;
-			const lines = [
-				"[Course Q&A Context · Code Stage]",
-				beatLine,
-				`File: ${filePath} (language=${file?.language ?? "text"}, revision=r${file?.revision ?? 0})`,
-				`Line range: ${rangeLabel}`,
-				...snippetLines.length > 0 ? ["Code snippet:", ...snippetLines] : [],
-				...outputLine ? [outputLine] : [],
-				...narrationLine ? [narrationLine] : [],
-				`Learner question: ${defaultQuestion}`
-			];
-			return {
-				pane: "code",
-				title: `${filePath} · ${rangeLabel}`,
-				summary: anchor.excerpt ? `${filePath} (${rangeLabel}): ${anchor.excerpt}` : `${filePath} (${rangeLabel})`,
-				defaultQuestion,
-				promptBlock: lines.join("\n")
-			};
-		}
-		case "sim": {
-			const sim = stage.sim;
-			const simId = anchor.refId ?? sim?.simId ?? "unknown-sim";
-			const simTitle = sim?.title ?? anchor.excerpt ?? simId;
-			const paramEntries = Object.entries(stage.simParams);
-			const paramText = paramEntries.length > 0 ? paramEntries.map(([key, val]) => {
-				const ctrl = sim?.controls.find((c) => c.name === key);
-				const unit = ctrl?.kind === "slider" && ctrl.unit ? ctrl.unit : "";
-				return `${ctrl?.label ?? key}(${key})=${String(val)}${unit}`;
-			}).join(", ") : "default parameters";
-			const defaultQuestion = customQuestion?.trim() || `Under the current parameters (${paramText}), explain what is happening in "${simTitle}" and why.`;
-			const lines = [
-				"[Course Q&A Context · Interactive Stage]",
-				beatLine,
-				`View: ${simTitle} (simId=${simId}, renderer=${sim?.renderer ?? "canvas"})`,
-				`Parameters: ${paramText}`,
-				...anchor.excerpt ? [`Readouts / excerpt: ${anchor.excerpt}`] : [],
-				...narrationLine ? [narrationLine] : [],
-				`Learner question: ${defaultQuestion}`
-			];
-			return {
-				pane: "sim",
-				title: `${simTitle} · snapshot`,
-				summary: `${simTitle} | ${paramText}`,
-				defaultQuestion,
-				promptBlock: lines.join("\n")
-			};
-		}
-		/* v8 ignore next 2 -- exhaustive switch; TypeScript narrows all CoursePane variants */
-		default: return assertNever(anchor.pane);
-	}
-}
-/**
-* Build deterministic Mock Q&A streaming answer chunks for standalone harness /
-* offline demo testing without calling an external LLM API.
-* @param context - serialized circled context.
-* @param question - learner's question text.
-* @returns ordered text chunks streamed into the QA overlay.
-*/
-function buildMockQaAnswerChunks(context, question) {
-	const header = `针对你的问题「${question.trim() || context.defaultQuestion}」，结合你圈选的 ${context.title}：\n\n`;
-	switch (context.pane) {
-		case "math": return [
-			header,
-			"1. 物理直觉：当摆角较小（通常小于 15°）时，泰勒展开 sin θ = θ - θ³/6 + … 的高阶项可以忽略，切向回复力近似与位移成正比。\n",
-			"2. 关键推论：线性化后的方程与弹簧振子完全同构，因此角频率 ω₀ = √(g/L) 与固有周期 T = 2π√(L/g) 只取决于摆长 L 和重力加速度 g，与摆球质量无关。\n",
-			"3. 回到课堂后，我们会在代码与仿真中直接对比大摆角下的非线性周期偏差。"
-		];
-		case "code": return [
-			header,
-			"1. 数值方法：这段循环采用欧拉-克罗默（半隐式欧拉）法——先用当前角度更新角速度 omega，再用更新后的角速度推进下一时刻摆角 theta。\n",
-			"2. 为什么不用显式欧拉：半隐式更新具有辛保结构特性，长期迭代时总机械能只在真值附近微幅振荡而不会指数发散。\n",
-			"3. 过零点测周期：通过检测 theta 从正变负的相邻时刻差乘以 2，即可直接读出非线性单摆的真实数值周期。"
-		];
-		case "sim": return [
-			header,
-			"1. 参数影响：增大摆长 L 会降低角频率 ω₀ = √(g/L)，周期按 √L 增长；例如摆长从 1m 增至 2.4m 时，周期从约 2.01s 增至约 3.11s。\n",
-			"2. 阻尼与初角：阻尼系数控制速度成比例的能量耗散速率；当初始摆角超过 40° 后，sin θ < θ 使回复力弱于线性近似，实际摆动周期会略大于小角公式值。\n",
-			"3. 你可以点「回到课堂」继续主课，本次答疑记录保留在独立子会话中，不会打乱主课时间线。"
-		];
-		/* v8 ignore next 2 -- exhaustive switch; TypeScript narrows all CoursePane variants */
-		default: return assertNever(context.pane);
-	}
-}
-//#endregion
-//#region lib/types/qa-fork.js
-/**
-* Host-side Q&A Session Fork orchestration using verified DSH Session/Agent APIs:
-* - `buildForkSeed` (`@deepseek-ai/dsh-session`)
-* - `ReadonlySessionData.fork` (`@deepseek-ai/dsh-session-data`)
-* - `ctx.agents.createFromData` (`@deepseek-ai/dsh-agent`)
-*
-* Keeps forked Q&A messages isolated in the side child Session (`origin: 'side'`,
-* `parentSession: mainSession.id`) and clears any inherited main-course inbox items
-* before injecting the serialized circled context as the child's first question.
-* @module @deepseek-ai/dsh-course/qa-fork
-*/
-/**
-* Resolve the latest contiguous event `SessionSeq` boundary safe to fork from
-* (bounded by `persistedEventCount` when storage persistence tracks a watermark).
-* @param events - source session events with contiguous seqs starting at 0.
-* @param persistedEventCount - optional persisted event watermark.
-* @returns inclusive fork boundary seq, or `undefined` if no events exist.
-*/
-function selectCourseForkBoundary(events, persistedEventCount) {
-	if (events.length === 0) return void 0;
-	const boundaryIdx = (persistedEventCount !== void 0 && persistedEventCount > 0 ? Math.min(events.length, persistedEventCount) : events.length) - 1;
-	if (boundaryIdx < 0) return void 0;
-	const event = events[boundaryIdx];
-	if (event === void 0 || event.seq !== boundaryIdx) return void 0;
-	return SessionSeq(boundaryIdx);
-}
-/**
-* Construct a forked Q&A seed event list over `[0..boundary]` using the
-* repository's canonical `buildForkSeed` (adds `session/end-seed { inherited: true }`
-* and closes any open turn/step cleanly with `kind: 'forked'`).
-* @param events - source main-course events.
-* @param boundary - inclusive event seq boundary.
-* @returns detached fork seed event array.
-*/
-function buildCourseQaForkSeed(events, boundary) {
-	if (boundary < 0 || boundary >= events.length || events[boundary]?.seq !== boundary) throw new CourseError(`invalid fork boundary ${boundary} for event log of length ${events.length}`, "COURSE_FORK_FAILED");
-	return buildForkSeed(events, boundary);
-}
-/**
-* Serialize a Host `CourseState` and circled `QaAnchor` into the structured
-* context block injected as the forked Q&A child session's first user question.
-* @param state - main-course state at the raise-hand instant.
-* @param anchor - circled stage anchor.
-* @param question - optional explicit learner question.
-* @param simParamsSnapshot - optional live client slider parameter snapshot.
-* @returns structured {@link SerializedQaContext}.
-*/
-function serializeHostQaContext(state, anchor, question, simParamsSnapshot) {
-	const latestBeat = state.beats.at(-1);
-	return serializeQaAnchorContext({
-		mathSteps: state.math.steps,
-		highlightedMathStepId: state.math.highlightedStepId,
-		codeFiles: state.code.files,
-		activeCodeFile: state.code.activeFilePath,
-		sim: state.sim,
-		simParams: simParamsSnapshot ?? state.sim?.params ?? {},
-		...state.stage === void 0 ? {} : { stageModules: state.stage.modules },
-		beatId: latestBeat?.beatId ?? null,
-		spokenScript: latestBeat?.spokenScript
-	}, anchor, question);
-}
-/**
-* Fork an isolated side Q&A child Session from `mainSession` via the verified
-* `ReadonlySessionData.fork(...)` + `ctx.agents.createFromData(...)` path,
-* clear any inherited main-course inbox items in `setup`, and enqueue the
-* serialized circled context as the child Session's opening user question.
-* Main-course timeline events are never polluted by Q&A child messages.
-* @param ctx - Host Cordis context providing `agents`.
-* @param mainSession - live main-course Session being paused for Q&A.
-* @param options - stage state, circled anchor, optional question, and optional explicit child id.
-* @returns forked child handle, id, boundary, and serialized context.
-* @throws {CourseError} with code `'COURSE_FORK_FAILED'` when forking or agent creation fails.
-*/
-async function forkCourseQaSession(ctx, mainSession, options) {
-	if (mainSession.header.origin === "side" || mainSession.header.origin === "subagent") throw new CourseError(`cannot fork a course Q&A session from a ${mainSession.header.origin} session`, "COURSE_FORK_FAILED");
-	const agents = ctx.get("agents");
-	if (agents === void 0) throw new CourseError("cannot fork Q&A child session: ctx.agents service is unavailable", "COURSE_FORK_FAILED");
-	const sourceView = mainSession.readonlyView();
-	const boundary = selectCourseForkBoundary(await mainSession.readEvents(), sourceView.persistedEventCount);
-	if (boundary === void 0) throw new CourseError(`cannot fork Q&A child session: main session "${mainSession.id}" has no committed events`, "COURSE_FORK_FAILED");
-	const childId = options.qaSessionId ?? brandString(`course-qa-${randomUUID()}`);
-	const serialized = serializeHostQaContext(options.state, options.anchor, options.question, options.simParamsSnapshot);
-	let childData;
-	try {
-		childData = await sourceView.fork(childId, {
-			at: boundary,
-			meta: {
-				...mainSession.header.cwd === void 0 ? {} : { cwd: mainSession.header.cwd },
-				origin: "side",
-				parentSession: mainSession.id
-			}
-		});
-	} catch (error) {
-		throw new CourseError(`failed to fork session "${mainSession.id}" at seq ${boundary}: ${error instanceof Error ? error.message : String(error)}`, "COURSE_FORK_FAILED", { cause: error });
-	}
-	const inheritedRoute = agents.get(mainSession.id)?.model.current() ?? mainSession.requestHeader()?.config;
-	let handle;
-	try {
-		handle = await agents.createFromData(childData, {
-			mode: "create",
-			...inheritedRoute === void 0 ? {} : { agentOptions: {
-				provider: inheritedRoute.provider,
-				model: inheritedRoute.model
-			} },
-			...options.signal === void 0 ? {} : { signal: options.signal },
-			setup(agentCtx, agent) {
-				agent.inbox.clear();
-				installModelSelection(agentCtx);
-				if (agentCtx.get("systemPrompt") !== void 0) registerCourseQaTutorPrompt(agentCtx, childId, serialized.promptBlock);
-			}
-		});
-	} catch (error) {
-		throw new CourseError(`failed to start forked Q&A agent "${childId}": ${error instanceof Error ? error.message : String(error)}`, "COURSE_FORK_FAILED", { cause: error });
-	}
-	handle.agent.followup(createUserMessage({
-		content: [{
-			type: "text",
-			text: serialized.promptBlock
-		}],
-		source: {
-			kind: "course",
-			reason: "qa-question"
-		}
-	}));
-	return {
-		qaSessionId: childId,
-		handle,
-		boundary,
-		serialized
-	};
-}
-//#endregion
-//#region lib/types/tts-types.js
-/**
-* Shared pluggable TTS backend contracts, pure spoken-script validation,
-* and duration estimation (zero Node/DOM deps).
-* @module @deepseek-ai/dsh-course/tts-types
-*/
-const DEFAULT_MAX_SPOKEN_CHARS = 600;
-const LATEX_COMMAND_NAMES = [
-	"frac",
-	"sum",
-	"int",
-	"sqrt",
-	"alpha",
-	"beta",
-	"gamma",
-	"delta",
-	"theta",
-	"omega",
-	"pi",
-	"lambda",
-	"sigma",
-	"ddot",
-	"dot",
-	"sin",
-	"cos",
-	"tan",
-	"log",
-	"ln",
-	"lim",
-	"text",
-	"left",
-	"right",
-	"quad",
-	"qquad",
-	"cdot",
-	"times",
-	"pm",
-	"neq",
-	"leq",
-	"geq",
-	"infty",
-	"partial",
-	"nabla",
-	"vec",
-	"hat",
-	"bar",
-	"mathbf",
-	"mathrm",
-	"begin",
-	"end"
-].join("|");
-const FORBIDDEN_SPOKEN_PATTERNS = [
-	{
-		pattern: /\$/,
-		label: "LaTeX dollar delimiter ($)"
-	},
-	{
-		pattern: new RegExp(`\\\\(?:${LATEX_COMMAND_NAMES})\\b`),
-		label: "LaTeX command sequence"
-	},
-	{
-		pattern: /```/,
-		label: "Markdown code fence (```)"
-	},
-	{
-		pattern: /`[^`]+`/,
-		label: "inline code backticks"
-	},
-	{
-		pattern: /\*\*[^*]+\*\*/,
-		label: "Markdown bold syntax (**)"
-	},
-	{
-		pattern: /^\s*#{1,6}\s/m,
-		label: "Markdown heading syntax (#)"
-	},
-	{
-		pattern: /<\/?[a-zA-Z][^>]*>/,
-		label: "HTML tag markup"
-	}
-];
-/**
-* Validate that a `speak_beat` script is pure natural-language narration free of
-* LaTeX commands, Markdown code fences/formatting, and HTML tags.
-* @param raw - candidate spoken script.
-* @param maxChars - maximum allowed character length (default 600).
-* @returns validated trimmed text or a concrete rejection reason.
-*/
-function checkPureSpokenScript(raw, maxChars = DEFAULT_MAX_SPOKEN_CHARS) {
-	const trimmed = raw.trim();
-	if (trimmed.length === 0) return {
-		ok: false,
-		reason: "spoken_script must not be empty"
-	};
-	if (trimmed.length > maxChars) return {
-		ok: false,
-		reason: `spoken_script exceeds ${maxChars} characters (got ${trimmed.length})`
-	};
-	for (const { pattern, label } of FORBIDDEN_SPOKEN_PATTERNS) if (pattern.test(trimmed)) return {
-		ok: false,
-		reason: `spoken_script contains forbidden ${label}`
-	};
-	return {
-		ok: true,
-		text: trimmed
-	};
-}
-/**
-* Clamp a relative speech rate multiplier into the valid `[0.7, 1.75]` range.
-* @param rate - requested relative speech rate, or `undefined`.
-* @returns bounded finite rate defaulting to `1`.
-*/
-function clampSpeechRate(rate) {
-	if (rate === void 0 || !Number.isFinite(rate)) return 1;
-	return Math.max(.7, Math.min(1.75, rate));
-}
-/**
-* Estimate spoken duration in milliseconds from character composition and speech rate
-* (used by the silent timer fallback when browser audio is muted or unavailable).
-* @param text - pure spoken narration text.
-* @param speechRate - relative speed multiplier (`[0.7, 1.5]`).
-* @returns estimated playback duration in milliseconds, clamped to `[800, 18000]`.
-*/
-function estimateSpokenDurationMs(text, speechRate = 1) {
-	const rate = clampSpeechRate(speechRate);
-	const trimmed = text.trim();
-	if (trimmed.length === 0) return 800;
-	let cjkCount = 0;
-	let otherCount = 0;
-	for (const ch of trimmed) {
-		const code = ch.codePointAt(0) ?? 0;
-		if (code >= 19968 && code <= 40959 || code >= 13312 && code <= 19903) cjkCount += 1;
-		else if (ch.trim().length > 0) otherCount += 1;
-	}
-	const rawSeconds = cjkCount / 4.2 + otherCount / 13 + .45;
-	const adjustedMs = Math.round(rawSeconds * 1e3 / rate);
-	return Math.max(800, Math.min(18e3, adjustedMs));
-}
-//#endregion
-//#region lib/types/tts-host.js
-/**
-* Host-side TTS adapters backed by the repository's `@deepseek-ai/dsh-text-to-speech`
-* (`ctx.textToSpeech`) service.
-* @module @deepseek-ai/dsh-course/tts-host
-*/
-/** Concatenate arbitrary PCM chunks into one contiguous `Uint8Array`. */
-function concatChunks(chunks) {
-	let total = 0;
-	for (const chunk of chunks) total += chunk.byteLength;
-	const merged = new Uint8Array(total);
-	let offset = 0;
-	for (const chunk of chunks) {
-		merged.set(chunk, offset);
-		offset += chunk.byteLength;
-	}
-	return merged;
-}
-/** Audio duration per streamed 16-bit mono PCM frame, in milliseconds (matches `read-aloud`). */
-const PCM_FRAME_MS = 200;
-/** Bytes per sample for headerless 16-bit signed little-endian mono PCM (`pcm-s16le`). */
-const PCM_SAMPLE_BYTES = 2;
-/**
-* Compute whole-sample byte size for one PCM frame at `sampleRate`.
-* @param sampleRate - audio samples per second.
-* @param frameMs - target frame duration in milliseconds (default {@link PCM_FRAME_MS}).
-* @returns positive even byte count.
-*/
-function pcmFrameByteLength(sampleRate, frameMs = 200) {
-	return Math.max(2, Math.round(sampleRate * frameMs / 1e3) * 2);
-}
-/**
-* Re-cut an arbitrary 16-bit mono PCM byte stream into fixed-size whole-sample
-* frames (plus one final shorter whole-sample frame; any trailing odd byte is dropped).
-* Mirrors `packages/experimental/read-aloud/src/frames.ts`.
-* @param audio - 16-bit PCM byte chunks in playback order.
-* @param frameBytes - positive even byte size for each full frame.
-* @returns async generator yielding whole-sample PCM frames.
-*/
-async function* pcmFrames(audio, frameBytes) {
-	let pending = new Uint8Array(0);
-	for await (const chunk of audio) {
-		pending = pending.byteLength === 0 ? chunk : Buffer.concat([pending, chunk]);
-		let offset = 0;
-		for (; pending.byteLength - offset >= frameBytes; offset += frameBytes) yield pending.subarray(offset, offset + frameBytes);
-		pending = pending.subarray(offset);
-	}
-	const whole = pending.byteLength - pending.byteLength % 2;
-	if (whole > 0) yield pending.subarray(0, whole);
-}
-function selectedProviderOf(snapshot) {
-	return snapshot.providers.find((provider) => provider.id === snapshot.selected);
-}
-/**
-* Project a Host `ctx.textToSpeech` snapshot into the public wire {@link CourseTtsStatus}
-* (`'ready' | 'sign-in-required' | 'unavailable'` plus voices and sample rate).
-* @param snapshot - Host synthesis provider snapshot.
-* @returns wire-safe TTS availability and voice metadata.
-*/
-function ttsStatusOfSnapshot(snapshot) {
-	const provider = selectedProviderOf(snapshot);
-	if (provider === void 0) return { state: "unavailable" };
-	return {
-		state: provider.availability.phase === "ready" ? "ready" : provider.availability.phase === "unavailable" ? "sign-in-required" : "unavailable",
-		synthesis: {
-			voices: [...provider.voices],
-			voice: provider.voice,
-			sampleRate: provider.audio.sampleRate
-		}
-	};
-}
-/**
-* Follow Host `ctx.textToSpeech` availability and voice list, emitting the initial
-* status followed only by distinct changes (mirrors `ReadAloudController.follow`).
-* Yields `{ state: 'unavailable' }` when `ctx.textToSpeech` is unmounted.
-* @param ctx - Host Cordis context.
-* @param signal - observation cancellation signal.
-* @returns deduplicated {@link CourseTtsStatus} stream.
-*/
-async function* followHostTtsStatus(ctx, signal) {
-	signal.throwIfAborted();
-	const tts = ctx.get("textToSpeech");
-	if (tts === void 0) {
-		yield { state: "unavailable" };
-		return;
-	}
-	let lastKey;
-	for await (const snapshot of tts.follow(signal)) {
-		const status = ttsStatusOfSnapshot(snapshot);
-		const key = JSON.stringify(status);
-		if (key === lastKey) continue;
-		lastKey = key;
-		yield status;
-	}
-}
-/**
-* Synthesize one validated spoken beat script into 200ms base64-encoded 16-bit
-* mono PCM frames via `ctx.textToSpeech`. Aborts upstream synthesis immediately
-* when `signal` aborts.
-* @param ctx - Host Cordis context.
-* @param options - pure spoken script, optional provider voice, and frame size.
-* @param signal - cancellation signal.
-* @returns stream of {@link CourseBeatAudioFrame} frames carrying server `sampleRate`.
-*/
-async function* streamHostBeatPcmFrames(ctx, options, signal) {
-	signal.throwIfAborted();
-	const guard = checkPureSpokenScript(options.text, options.maxSpokenChars ?? 600);
-	if (!guard.ok) throw new CourseError(guard.reason, "COURSE_INVALID_SPOKEN_SCRIPT");
-	const tts = ctx.get("textToSpeech");
-	if (tts === void 0) throw new SpeechSynthesisError("service-unavailable", "Host ctx.textToSpeech service is not mounted");
-	const snapshot = tts.snapshot();
-	const provider = selectedProviderOf(snapshot);
-	if (provider === void 0) throw new SpeechSynthesisError("service-unavailable", `Speech synthesis provider is unavailable: ${snapshot.selected}`);
-	if (options.voice !== void 0 && !provider.voices.includes(options.voice)) throw new CourseError(`Speech synthesis provider "${provider.id}" does not offer voice "${options.voice}"`, "COURSE_INVALID_INPUT");
-	const sampleRate = provider.audio.sampleRate;
-	const frameBytes = pcmFrameByteLength(sampleRate, options.frameMs ?? 200);
-	const spec = tts.resolve(options.voice === void 0 ? { text: guard.text } : {
-		text: guard.text,
-		voice: options.voice
-	});
-	for await (const frame of pcmFrames(tts.synthesize(spec, signal), frameBytes)) {
-		signal.throwIfAborted();
-		yield {
-			pcm: Buffer.from(frame.buffer, frame.byteOffset, frame.byteLength).toString("base64"),
-			sampleRate
-		};
-	}
-}
-/** Default sample text synthesized when previewing a TTS voice in plugin settings. */
-const VOICE_SAMPLE_DEFAULT_TEXT = "你好，我是你的交互式课程助教，今天一起把新知识彻底弄懂。";
-/** Maximum accepted WAV payload size for `course.transcribeVoice` (10 MiB). */
-const STT_MAX_WAV_BYTES = 10 * 1024 * 1024;
-/**
-* Resolve the concrete TTS voice identifier for one spoken beat given its optional
-* dual-voice `speaker` role (`host` / `cohost` / `character_a` / `character_b`)
-* and user voice preference (`stella`, `tide`, `'dual'`, or omitted).
-* @param speaker - optional beat speaker role emitted by `speak_beat`.
-* @param requestedVoice - optional voice preference from the Client (`'dual'` enables automatic speaker alternation).
-* @param availableVoices - voices offered by the active synthesis provider.
-* @returns concrete provider voice name, or `undefined` to let the provider pick its default.
-*/
-function resolveVoiceForBeatSpeaker(speaker, requestedVoice, availableVoices) {
-	const pickPreferred = (preferred, fallbackIndex) => {
-		if (availableVoices === void 0 || availableVoices.length === 0) return preferred;
-		if (availableVoices.includes(preferred)) return preferred;
-		return availableVoices[fallbackIndex] ?? availableVoices[0];
-	};
-	const isSecondarySpeaker = speaker === "cohost" || speaker === "character_b";
-	if (requestedVoice === "dual") return isSecondarySpeaker ? pickPreferred("tide", 1) : pickPreferred("stella", 0);
-	if (requestedVoice !== void 0 && requestedVoice.trim().length > 0) return requestedVoice.trim();
-	if (speaker === void 0) return;
-	return isSecondarySpeaker ? pickPreferred("tide", 1) : pickPreferred("stella", 0);
-}
-/**
-* Stream a short voice sample through Host `ctx.textToSpeech` for plugin settings auditioning.
-* @param ctx - Host Cordis context.
-* @param request - requested voice id and optional preview phrase.
-* @param signal - cancellation signal.
-* @returns streamed 16-bit mono PCM audio frames.
-*/
-async function* streamHostSamplePcmFrames(ctx, request, signal) {
-	const sampleText = request.text?.trim() || "你好，我是你的交互式课程助教，今天一起把新知识彻底弄懂。";
-	const tts = ctx.get("textToSpeech");
-	const availableVoices = tts === void 0 ? void 0 : selectedProviderOf(tts.snapshot())?.voices;
-	const voice = resolveVoiceForBeatSpeaker("host", request.voice, availableVoices);
-	yield* streamHostBeatPcmFrames(ctx, {
-		text: sampleText,
-		...voice === void 0 ? {} : { voice }
-	}, signal);
-}
-/**
-* Project a Host `ctx.speechToText` snapshot into wire {@link CourseSttStatus}.
-* @param snapshot - Host STT snapshot.
-* @returns wire-safe STT availability and supported languages.
-*/
-function sttStatusOfSnapshot(snapshot) {
-	const selected = snapshot.providers.find((provider) => provider.id === snapshot.selection.providerId);
-	if (selected === void 0) return {
-		available: false,
-		languages: []
-	};
-	const phase = selected.preparation.phase;
-	return {
-		available: phase === "ready" || phase === "standby" || phase === "waking",
-		languages: [...selected.languages],
-		providerName: selected.name
-	};
-}
-/**
-* Follow Host `ctx.speechToText` availability, yielding distinct status changes.
-* Emits `{ available: false, languages: [] }` when `ctx.speechToText` is unmounted.
-* @param ctx - Host Cordis context.
-* @param signal - observation cancellation signal.
-* @returns deduplicated {@link CourseSttStatus} stream.
-*/
-async function* followHostSttStatus(ctx, signal) {
-	signal.throwIfAborted();
-	const stt = ctx.get("speechToText");
-	if (stt === void 0) {
-		yield {
-			available: false,
-			languages: []
-		};
-		return;
-	}
-	let lastKey;
-	for await (const snapshot of stt.follow(signal)) {
-		const status = sttStatusOfSnapshot(snapshot);
-		const key = JSON.stringify(status);
-		if (key === lastKey) continue;
-		lastKey = key;
-		yield status;
-	}
-}
-/**
-* Transcribe recorded 16-bit mono WAV audio through Host `ctx.speechToText`.
-* @param ctx - Host Cordis context.
-* @param request - base64-encoded WAV payload and optional language hint.
-* @param signal - cancellation signal.
-* @returns transcribed text and timing metadata.
-*/
-async function transcribeHostVoice(ctx, request, signal) {
-	signal.throwIfAborted();
-	const stt = ctx.get("speechToText");
-	if (stt === void 0) throw new CourseError("Host speech-to-text service is not mounted", "COURSE_INVALID_INPUT");
-	const encoded = request.audioBase64.trim();
-	if (encoded.length === 0) throw new CourseError("audioBase64 must be non-empty", "COURSE_INVALID_INPUT");
-	const audioBytes = new Uint8Array(Buffer.from(encoded, "base64"));
-	if (audioBytes.byteLength === 0 || audioBytes.byteLength > 10485760) throw new CourseError(`recorded WAV audio size (${audioBytes.byteLength} bytes) must be within 1..${STT_MAX_WAV_BYTES} bytes`, "COURSE_INVALID_INPUT");
-	const language = request.language?.trim();
-	const spec = stt.resolve({
-		audio: audioBytes,
-		...language === void 0 || language.length === 0 ? {} : { language }
-	});
-	const transcript = await stt.transcribe(spec, signal);
-	return {
-		text: transcript.text,
-		audioSeconds: transcript.audioSeconds,
-		inferenceSeconds: transcript.inferenceSeconds
-	};
-}
-/**
-* Compute exact playback duration in milliseconds for headerless 16-bit mono PCM
-* (`encoding: 'pcm-s16le'`, 2 bytes per sample).
-* @param byteLength - PCM payload size in bytes.
-* @param sampleRate - audio samples per second.
-* @returns duration in milliseconds.
-*/
-function pcmS16LeDurationMs(byteLength, sampleRate) {
-	if (byteLength <= 0 || sampleRate <= 0) return 0;
-	const samples = byteLength / 2;
-	return Math.round(samples / sampleRate * 1e3);
-}
-/**
-* Create a Host-side {@link TtsBackend} wired directly to `ctx.textToSpeech`
-* (`@deepseek-ai/dsh-text-to-speech`, verified `resolve()` + `synthesize()`).
-* Looks up `ctx.get('textToSpeech')` dynamically so `CourseService` does not
-* require `textToSpeech` to be mounted in minimal Host compositions.
-* @param ctx - Host Cordis context.
-* @param maxSpokenChars - maximum character count enforced by the spoken-script guard.
-* @returns pluggable Host {@link TtsBackend}.
-*/
-function createHostTextToSpeechBackend(ctx, maxSpokenChars = 600) {
-	return {
-		kind: "host-text-to-speech",
-		isAvailable() {
-			const tts = ctx.get("textToSpeech");
-			if (tts === void 0) return false;
-			const snapshot = tts.snapshot();
-			const selected = snapshot.providers.find((provider) => provider.id === snapshot.selected);
-			return selected !== void 0 && selected.availability.phase === "ready";
-		},
-		async synthesize(request, signal) {
-			signal.throwIfAborted();
-			const guard = checkPureSpokenScript(request.text, maxSpokenChars);
-			if (!guard.ok) throw new CourseError(guard.reason, "COURSE_INVALID_SPOKEN_SCRIPT");
-			const tts = ctx.get("textToSpeech");
-			if (tts === void 0) throw new SpeechSynthesisError("service-unavailable", "Host ctx.textToSpeech service is not mounted");
-			const spec = tts.resolve(request.voice === void 0 ? { text: guard.text } : {
-				text: guard.text,
-				voice: request.voice
-			});
-			const chunks = [];
-			for await (const chunk of tts.synthesize(spec, signal)) {
-				signal.throwIfAborted();
-				chunks.push(chunk);
-			}
-			const pcmBytes = concatChunks(chunks);
-			const sampleRate = spec.provider.info.audio.sampleRate;
-			return {
-				kind: "pcm-s16le",
-				sampleRate,
-				pcmBytes,
-				durationMs: pcmS16LeDurationMs(pcmBytes.byteLength, sampleRate),
-				backend: "host-text-to-speech"
-			};
-		}
-	};
-}
-//#endregion
-//#region lib/types/remote.js
-/**
-* Host Typert Remote controller (`course` namespace) bridging browser Clients
-* to `ctx.course` lifecycle mutations, isolated Q&A session forks, TTS status
-* observation, and 200ms streamed 16-bit mono PCM beat synthesis.
-* @module @deepseek-ai/dsh-course/remote
-*/
-var __runInitializers$1 = function(thisArg, initializers, value) {
-	var useValue = arguments.length > 2;
-	for (var i = 0; i < initializers.length; i++) value = useValue ? initializers[i].call(thisArg, value) : initializers[i].call(thisArg);
-	return useValue ? value : void 0;
-};
-var __esDecorate$1 = function(ctor, descriptorIn, decorators, contextIn, initializers, extraInitializers) {
-	function accept(f) {
-		if (f !== void 0 && typeof f !== "function") throw new TypeError("Function expected");
-		return f;
-	}
-	var kind = contextIn.kind, key = kind === "getter" ? "get" : kind === "setter" ? "set" : "value";
-	var target = !descriptorIn && ctor ? contextIn["static"] ? ctor : ctor.prototype : null;
-	var descriptor = descriptorIn || (target ? Object.getOwnPropertyDescriptor(target, contextIn.name) : {});
-	var _, done = false;
-	for (var i = decorators.length - 1; i >= 0; i--) {
-		var context = {};
-		for (var p in contextIn) context[p] = p === "access" ? {} : contextIn[p];
-		for (var p in contextIn.access) context.access[p] = contextIn.access[p];
-		context.addInitializer = function(f) {
-			if (done) throw new TypeError("Cannot add initializers after decoration has completed");
-			extraInitializers.push(accept(f || null));
-		};
-		var result = (0, decorators[i])(kind === "accessor" ? {
-			get: descriptor.get,
-			set: descriptor.set
-		} : descriptor[key], context);
-		if (kind === "accessor") {
-			if (result === void 0) continue;
-			if (result === null || typeof result !== "object") throw new TypeError("Object expected");
-			if (_ = accept(result.get)) descriptor.get = _;
-			if (_ = accept(result.set)) descriptor.set = _;
-			if (_ = accept(result.init)) initializers.unshift(_);
-		} else if (_ = accept(result)) if (kind === "field") initializers.unshift(_);
-		else descriptor[key] = _;
-	}
-	if (target) Object.defineProperty(target, contextIn.name, descriptor);
-	done = true;
-};
-function transitionSummary(result) {
-	return {
-		previousPhase: result.previousPhase,
-		nextPhase: result.nextPhase,
-		eventType: result.eventType
-	};
-}
-function synthesisFailure(error) {
-	const reason = error instanceof Error ? error.message : String(error);
-	return new RemoteError("course/synthesis-failed", reason, error instanceof SpeechSynthesisError ? {
-		reason,
-		code: error.code
-	} : { reason });
-}
-function mapCourseFailure(error) {
-	if (error instanceof RemoteError) throw error;
-	if (error instanceof CourseError) switch (error.code) {
-		case "COURSE_INVALID_TRANSITION":
-		case "COURSE_TOOL_FORBIDDEN_IN_STATE": throw new RemoteError("course/invalid-transition", error.message, {
-			code: error.code,
-			reason: error.message
-		});
-		case "COURSE_FORK_FAILED": throw new RemoteError("course/fork-failed", error.message, { reason: error.message });
-		default: throw new RemoteError("course/invalid-argument", error.message, {
-			code: error.code,
-			reason: error.message
-		});
-	}
-	if (error instanceof SpeechSynthesisError) throw synthesisFailure(error);
-	throw error;
-}
-/**
-* Host Typert Remote controller for the `course` wire namespace.
-* Exposes session-scoped course lifecycle controls, isolated Q&A raising/resuming,
-* TTS status observation, and session-verified beat PCM streaming without allowing
-* browser Clients to synthesize arbitrary unlogged text.
-*/
-let CourseRemoteController = (() => {
-	let _classSuper = TypertRemoteService;
-	let _instanceExtraInitializers = [];
-	let _startCourse_decorators;
-	let _updateOutlineChapters_decorators;
-	let _runLabCode_decorators;
-	let _submitLabWork_decorators;
-	let _submitWidgetAction_decorators;
-	let _abortCourse_decorators;
-	let _submitCheckpoint_decorators;
-	let _skipCheckpoint_decorators;
-	let _raiseHand_decorators;
-	let _resumeFromQa_decorators;
-	let _setPedagogyMode_decorators;
-	let _steerCourse_decorators;
-	let _exportCourse_decorators;
-	let _followSttStatus_decorators;
-	let _transcribeVoice_decorators;
-	let _synthesizeSample_decorators;
-	let _getBrainSnapshot_decorators;
-	let _followBrain_decorators;
-	let _updateLearnerProfile_decorators;
-	let _upsertMasteryNode_decorators;
-	let _reviewFlashcard_decorators;
-	let _scheduleReview_decorators;
-	let _getCoStudyStatus_decorators;
-	let _shareCoStudyClassroom_decorators;
-	let _followTtsStatus_decorators;
-	let _synthesizeBeat_decorators;
-	return class CourseRemoteController extends _classSuper {
-		static {
-			const _metadata = typeof Symbol === "function" && Symbol.metadata ? Object.create(_classSuper[Symbol.metadata] ?? null) : void 0;
-			_startCourse_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
-			_updateOutlineChapters_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
-			_runLabCode_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
-			_submitLabWork_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
-			_submitWidgetAction_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
-			_abortCourse_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
-			_submitCheckpoint_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
-			_skipCheckpoint_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
-			_raiseHand_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
-			_resumeFromQa_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
-			_setPedagogyMode_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
-			_steerCourse_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
-			_exportCourse_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
-			_followSttStatus_decorators = [Remote({ mode: "stream" })];
-			_transcribeVoice_decorators = [Remote("transcribeVoice")];
-			_synthesizeSample_decorators = [Remote({ mode: "stream" })];
-			_getBrainSnapshot_decorators = [Remote("getBrainSnapshot")];
-			_followBrain_decorators = [Remote({ mode: "stream" })];
-			_updateLearnerProfile_decorators = [Remote("updateLearnerProfile")];
-			_upsertMasteryNode_decorators = [Remote("upsertMasteryNode")];
-			_reviewFlashcard_decorators = [Remote("reviewFlashcard")];
-			_scheduleReview_decorators = [Remote("scheduleReview")];
-			_getCoStudyStatus_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
-			_shareCoStudyClassroom_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
-			_followTtsStatus_decorators = [Remote({ mode: "stream" })];
-			_synthesizeBeat_decorators = [Remote({
-				mode: "stream",
-				resources: { session: (request) => request.sessionId }
-			})];
-			__esDecorate$1(this, null, _startCourse_decorators, {
-				kind: "method",
-				name: "startCourse",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "startCourse" in obj,
-					get: (obj) => obj.startCourse
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _updateOutlineChapters_decorators, {
-				kind: "method",
-				name: "updateOutlineChapters",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "updateOutlineChapters" in obj,
-					get: (obj) => obj.updateOutlineChapters
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _runLabCode_decorators, {
-				kind: "method",
-				name: "runLabCode",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "runLabCode" in obj,
-					get: (obj) => obj.runLabCode
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _submitLabWork_decorators, {
-				kind: "method",
-				name: "submitLabWork",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "submitLabWork" in obj,
-					get: (obj) => obj.submitLabWork
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _submitWidgetAction_decorators, {
-				kind: "method",
-				name: "submitWidgetAction",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "submitWidgetAction" in obj,
-					get: (obj) => obj.submitWidgetAction
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _abortCourse_decorators, {
-				kind: "method",
-				name: "abortCourse",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "abortCourse" in obj,
-					get: (obj) => obj.abortCourse
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _submitCheckpoint_decorators, {
-				kind: "method",
-				name: "submitCheckpoint",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "submitCheckpoint" in obj,
-					get: (obj) => obj.submitCheckpoint
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _skipCheckpoint_decorators, {
-				kind: "method",
-				name: "skipCheckpoint",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "skipCheckpoint" in obj,
-					get: (obj) => obj.skipCheckpoint
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _raiseHand_decorators, {
-				kind: "method",
-				name: "raiseHand",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "raiseHand" in obj,
-					get: (obj) => obj.raiseHand
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _resumeFromQa_decorators, {
-				kind: "method",
-				name: "resumeFromQa",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "resumeFromQa" in obj,
-					get: (obj) => obj.resumeFromQa
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _setPedagogyMode_decorators, {
-				kind: "method",
-				name: "setPedagogyMode",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "setPedagogyMode" in obj,
-					get: (obj) => obj.setPedagogyMode
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _steerCourse_decorators, {
-				kind: "method",
-				name: "steerCourse",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "steerCourse" in obj,
-					get: (obj) => obj.steerCourse
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _exportCourse_decorators, {
-				kind: "method",
-				name: "exportCourse",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "exportCourse" in obj,
-					get: (obj) => obj.exportCourse
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _followSttStatus_decorators, {
-				kind: "method",
-				name: "followSttStatus",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "followSttStatus" in obj,
-					get: (obj) => obj.followSttStatus
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _transcribeVoice_decorators, {
-				kind: "method",
-				name: "transcribeVoice",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "transcribeVoice" in obj,
-					get: (obj) => obj.transcribeVoice
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _synthesizeSample_decorators, {
-				kind: "method",
-				name: "synthesizeSample",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "synthesizeSample" in obj,
-					get: (obj) => obj.synthesizeSample
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _getBrainSnapshot_decorators, {
-				kind: "method",
-				name: "getBrainSnapshot",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "getBrainSnapshot" in obj,
-					get: (obj) => obj.getBrainSnapshot
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _followBrain_decorators, {
-				kind: "method",
-				name: "followBrain",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "followBrain" in obj,
-					get: (obj) => obj.followBrain
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _updateLearnerProfile_decorators, {
-				kind: "method",
-				name: "updateLearnerProfile",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "updateLearnerProfile" in obj,
-					get: (obj) => obj.updateLearnerProfile
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _upsertMasteryNode_decorators, {
-				kind: "method",
-				name: "upsertMasteryNode",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "upsertMasteryNode" in obj,
-					get: (obj) => obj.upsertMasteryNode
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _reviewFlashcard_decorators, {
-				kind: "method",
-				name: "reviewFlashcard",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "reviewFlashcard" in obj,
-					get: (obj) => obj.reviewFlashcard
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _scheduleReview_decorators, {
-				kind: "method",
-				name: "scheduleReview",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "scheduleReview" in obj,
-					get: (obj) => obj.scheduleReview
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _getCoStudyStatus_decorators, {
-				kind: "method",
-				name: "getCoStudyStatus",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "getCoStudyStatus" in obj,
-					get: (obj) => obj.getCoStudyStatus
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _shareCoStudyClassroom_decorators, {
-				kind: "method",
-				name: "shareCoStudyClassroom",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "shareCoStudyClassroom" in obj,
-					get: (obj) => obj.shareCoStudyClassroom
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _followTtsStatus_decorators, {
-				kind: "method",
-				name: "followTtsStatus",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "followTtsStatus" in obj,
-					get: (obj) => obj.followTtsStatus
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _synthesizeBeat_decorators, {
-				kind: "method",
-				name: "synthesizeBeat",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "synthesizeBeat" in obj,
-					get: (obj) => obj.synthesizeBeat
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			if (_metadata) Object.defineProperty(this, Symbol.metadata, {
-				enumerable: true,
-				configurable: true,
-				writable: true,
-				value: _metadata
-			});
-		}
-		static inject = ["course", "sessions"];
-		ownerCtx = __runInitializers$1(this, _instanceExtraInitializers);
-		/** @param ctx - Host Cordis context carrying `course` and `sessions`. */
-		constructor(ctx) {
-			super(ctx, "courseRemote", { namespace: "course" });
-			this.ownerCtx = ctx;
-		}
-		/**
-		* Start a new course from `IDLE` or `COMPLETED` in either `PLANNING` or instant `TEACHING` mode.
-		* @param request - target Session and course topic metadata.
-		* @returns committed transition summary.
-		*/
-		startCourse(request) {
-			return Promise.resolve().then(() => {
-				const session = this.requireSession(request.sessionId);
-				try {
-					const course = this.requireCourse();
-					const isInstant = request.startMode === "instant";
-					const result = isInstant ? course.startInstantTeaching(session, {
-						topic: request.topic,
-						...request.outlineGoal === void 0 ? {} : { outlineGoal: request.outlineGoal },
-						...request.targetLevel === void 0 ? {} : { targetLevel: request.targetLevel },
-						...request.pedagogyMode === void 0 ? {} : { pedagogyMode: request.pedagogyMode }
-					}) : course.startPlanning(session, {
-						topic: request.topic,
-						...request.outlineGoal === void 0 ? {} : { outlineGoal: request.outlineGoal },
-						...request.targetLevel === void 0 ? {} : { targetLevel: request.targetLevel },
-						...request.pedagogyMode === void 0 ? {} : { pedagogyMode: request.pedagogyMode }
-					});
-					const agent = this.ctx.get("agents")?.get(session.id);
-					if (agent !== void 0 && agent.status === "idle") {
-						const modeCue = isInstant ? " (instant fast-launch: already in TEACHING; present the opening visual and speak beat 1 immediately)" : "";
-						const detailParts = [request.targetLevel ? `Target level: ${request.targetLevel}` : "", request.outlineGoal ? `Goal / preferences: ${request.outlineGoal}` : ""].filter((part) => part.length > 0);
-						const suffix = detailParts.length > 0 ? `\n${detailParts.join("\n")}` : "";
-						agent.followup(createUserMessage({
-							content: [{
-								type: "text",
-								text: `[Course requested${modeCue}] Prepare and teach an interactive course on: ${request.topic.trim()}${suffix}`
-							}],
-							source: {
-								kind: "course",
-								reason: "course-start"
-							}
-						}));
-					}
-					return transitionSummary(result);
-				} catch (error) {
-					mapCourseFailure(error);
-				}
-			});
-		}
-		/**
-		* Update learner-selected syllabus chapters during `PLANNING` and optionally confirm them to start teaching.
-		* @param request - target Session, edited chapters, and optional confirm flag.
-		* @returns committed transition summary.
-		*/
-		async updateOutlineChapters(request) {
-			const session = this.requireSession(request.sessionId);
-			try {
-				return transitionSummary(await this.requireCourse().updateOutlineChapters(session, request.chapters, request.confirm ?? false));
-			} catch (error) {
-				mapCourseFailure(error);
-			}
-		}
-		/**
-		* Execute learner code from an editable Lab module through Host `ctx.shell` sandbox when available.
-		* @param request - target Session, file path, language, and code content.
-		* @param signal - Client cancellation signal.
-		* @returns captured stdout/stderr/exit code and runner kind.
-		*/
-		async runLabCode(request, signal) {
-			signal.throwIfAborted();
-			const session = this.requireSession(request.sessionId);
-			try {
-				return await this.requireCourse().runLabCode(session, {
-					filePath: request.filePath,
-					language: request.language,
-					content: request.content,
-					...request.moduleId === void 0 ? {} : { moduleId: request.moduleId },
-					signal
-				});
-			} catch (error) {
-				mapCourseFailure(error);
-			}
-		}
-		/**
-		* Submit learner lab code and optional run output back to the live Agent tutor for review.
-		* @param request - target Session, edited buffer, language, and optional run output/note.
-		* @returns transition summary.
-		*/
-		async submitLabWork(request) {
-			const session = this.requireSession(request.sessionId);
-			try {
-				return transitionSummary(await this.requireCourse().submitLabWork(session, {
-					filePath: request.filePath,
-					language: request.language,
-					content: request.content,
-					...request.moduleId === void 0 ? {} : { moduleId: request.moduleId },
-					...request.runOutput === void 0 ? {} : { runOutput: request.runOutput },
-					...request.note === void 0 ? {} : { note: request.note }
-				}));
-			} catch (error) {
-				mapCourseFailure(error);
-			}
-		}
-		/**
-		* Submit a learner's interactive Micro-Widget action (and optional whiteboard visual snapshot)
-		* back to the Host course state machine and live Agent tutor.
-		* @param request - target Session, module id, widget type, action type, summary, payload, and optional snapshot image.
-		* @returns transition summary and whether the snapshot was attached to the tutor vision channel.
-		*/
-		async submitWidgetAction(request) {
-			const session = this.requireSession(request.sessionId);
-			try {
-				return await this.requireCourse().submitWidgetAction(session, {
-					moduleId: request.moduleId,
-					widgetType: request.widgetType,
-					actionType: request.actionType,
-					summary: request.summary,
-					...request.payload === void 0 ? {} : { payload: request.payload },
-					...request.snapshotImage === void 0 ? {} : { snapshotImage: request.snapshotImage }
-				});
-			} catch (error) {
-				mapCourseFailure(error);
-			}
-		}
-		/**
-		* Abort an active course from `PLANNING`, `TEACHING`, `CHECKPOINT`, or `PAUSED_QA` back to `IDLE`.
-		* @param request - target Session and abort reason.
-		* @returns committed transition summary.
-		*/
-		abortCourse(request) {
-			return Promise.resolve().then(() => {
-				const session = this.requireSession(request.sessionId);
-				try {
-					return transitionSummary(this.requireCourse().abortCourse(session, request.reason));
-				} catch (error) {
-					mapCourseFailure(error);
-				}
-			});
-		}
-		/**
-		* Submit a learner's answer to the active checkpoint and resume `TEACHING`.
-		* @param request - target Session, checkpoint id, answer text, and elapsed time.
-		* @returns committed transition summary.
-		*/
-		async submitCheckpoint(request) {
-			const session = this.requireSession(request.sessionId);
-			try {
-				return transitionSummary(await this.requireCourse().submitCheckpoint(session, {
-					checkpointId: request.checkpointId,
-					answer: request.answer,
-					elapsedMs: request.elapsedMs
-				}));
-			} catch (error) {
-				mapCourseFailure(error);
-			}
-		}
-		/**
-		* Skip the active checkpoint (when `allowSkip` is true) and resume `TEACHING`.
-		* @param request - target Session, checkpoint id, and optional skip reason.
-		* @returns committed transition summary.
-		*/
-		async skipCheckpoint(request) {
-			const session = this.requireSession(request.sessionId);
-			try {
-				return transitionSummary(await this.requireCourse().skipCheckpoint(session, {
-					checkpointId: request.checkpointId,
-					...request.reason === void 0 ? {} : { reason: request.reason }
-				}));
-			} catch (error) {
-				mapCourseFailure(error);
-			}
-		}
-		/**
-		* Pause the main course into `PAUSED_QA`, fork an isolated Q&A side Session, and
-		* enqueue the circled stage context as the child Session's opening question.
-		* @param request - target Session, circled anchor, optional question, live sim params, and audio offset.
-		* @param signal - Client cancellation signal.
-		* @returns forked Q&A child Session id, committed phase, and serialized context.
-		*/
-		async raiseHand(request, signal) {
-			signal.throwIfAborted();
-			const session = this.requireSession(request.sessionId);
-			try {
-				const result = await this.requireCourse().raiseHand(session, {
-					anchor: request.anchor,
-					...request.question === void 0 ? {} : { question: request.question },
-					...request.simParamsSnapshot === void 0 ? {} : { simParamsSnapshot: request.simParamsSnapshot },
-					audioOffsetMs: request.audioOffsetMs,
-					signal
-				});
-				const activeQa = result.state.activeQa;
-				if (activeQa === null) throw new RemoteError("course/fork-failed", "raiseHand completed without active Q&A state", { reason: "missing-active-qa" });
-				return {
-					qaSessionId: activeQa.qaSessionId,
-					phase: result.nextPhase,
-					serializedContext: activeQa.serializedContext ?? ""
-				};
-			} catch (error) {
-				mapCourseFailure(error);
-			}
-		}
-		/**
-		* Return from `PAUSED_QA` to the captured return phase (`TEACHING` or `CHECKPOINT`)
-		* without writing Q&A child dialogue into the main course timeline.
-		* @param request - target Session, active Q&A child Session id, and optional brief summary note.
-		* @returns committed transition summary.
-		*/
-		async resumeFromQa(request) {
-			const session = this.requireSession(request.sessionId);
-			try {
-				return transitionSummary(await this.requireCourse().resumeFromQa(session, {
-					qaSessionId: request.qaSessionId,
-					...request.summaryNote === void 0 ? {} : { summaryNote: request.summaryNote }
-				}));
-			} catch (error) {
-				mapCourseFailure(error);
-			}
-		}
-		/**
-		* Switch the active teaching pedagogy mode (`lecture | socratic | workshop | feynman | roleplay | podcast | deep_read | drill`).
-		* @param request - target Session and desired pedagogy mode.
-		* @returns committed transition summary.
-		*/
-		async setPedagogyMode(request) {
-			const session = this.requireSession(request.sessionId);
-			try {
-				return transitionSummary(await this.requireCourse().setPedagogyMode(session, request.mode));
-			} catch (error) {
-				mapCourseFailure(error);
-			}
-		}
-		/**
-		* Send a mid-lesson ambient learner steering cue (`slower | faster | analogy | hands_on`).
-		* @param request - target Session, steering signal, and optional note.
-		* @returns committed transition summary.
-		*/
-		async steerCourse(request) {
-			const session = this.requireSession(request.sessionId);
-			try {
-				return transitionSummary(await this.requireCourse().steerCourse(session, request.signal, request.note));
-			} catch (error) {
-				mapCourseFailure(error);
-			}
-		}
-		/**
-		* Export the Session's projected course content as Markdown notes, Anki CSV, or a self-contained offline HTML pack.
-		* @param request - target Session and export format.
-		* @returns filename, MIME type, and file content.
-		*/
-		exportCourse(request) {
-			return Promise.resolve().then(() => {
-				const session = this.requireSession(request.sessionId);
-				try {
-					return this.requireCourse().exportCourse(session, request.format);
-				} catch (error) {
-					mapCourseFailure(error);
-				}
-			});
-		}
-		/**
-		* Stream Host speech-to-text availability so the Course Client can enable voice input.
-		* @param signal - Client observation lifetime.
-		* @returns current STT availability followed by distinct changes.
-		*/
-		async *followSttStatus(signal) {
-			yield* followHostSttStatus(this.ownerCtx, signal);
-		}
-		/**
-		* Transcribe learner-recorded WAV audio through Host `ctx.speechToText`.
-		* @param request - base64 WAV audio payload and optional language hint.
-		* @param signal - Client cancellation signal.
-		* @returns transcribed text and timing metadata.
-		*/
-		async transcribeVoice(request, signal) {
-			signal.throwIfAborted();
-			try {
-				return await this.requireCourse().transcribeVoice(request, signal);
-			} catch (error) {
-				mapCourseFailure(error);
-			}
-		}
-		/**
-		* Stream a short voice sample via Host `ctx.textToSpeech` for plugin settings auditioning.
-		* @param request - requested voice id and optional preview phrase.
-		* @param signal - Client cancellation signal.
-		* @returns streamed 16-bit mono PCM audio frames.
-		*/
-		async *synthesizeSample(request, signal) {
-			signal.throwIfAborted();
-			try {
-				yield* streamHostSamplePcmFrames(this.ownerCtx, request, signal);
-			} catch (error) {
-				signal.throwIfAborted();
-				if (error instanceof CourseError) mapCourseFailure(error);
-				throw synthesisFailure(error);
-			}
-		}
-		/**
-		* Read the cross-session Personal Learning Brain snapshot (profile, mastery graph, course library, FSRS cards).
-		* @returns complete {@link CourseBrainSnapshot}.
-		*/
-		getBrainSnapshot() {
-			return Promise.resolve().then(() => {
-				try {
-					return this.requireCourse().getBrainSnapshot();
-				} catch (error) {
-					mapCourseFailure(error);
-				}
-			});
-		}
-		/**
-		* Stream live Personal Learning Brain snapshots whenever courses, mastery nodes, profile,
-		* or FSRS reviews update so the left-sidebar badge and Learning Hub stay synchronized.
-		* @param signal - Client observation lifetime.
-		* @returns initial snapshot followed by every mutation snapshot.
-		*/
-		async *followBrain(signal) {
-			signal.throwIfAborted();
-			const course = this.requireCourse();
-			let wake = Promise.withResolvers();
-			let dirty = true;
-			const notify = () => {
-				dirty = true;
-				wake.resolve();
-			};
-			const unsub = course.brain.subscribe(notify);
-			signal.addEventListener("abort", notify, { once: true });
-			try {
-				while (!signal.aborted) {
-					if (!dirty) {
-						await wake.promise;
-						continue;
-					}
-					dirty = false;
-					wake = Promise.withResolvers();
-					yield course.getBrainSnapshot();
-				}
-			} finally {
-				unsub();
-				signal.removeEventListener("abort", notify);
-			}
-		}
-		/**
-		* Update persistent learner profile and personal analogy preferences in `course-brain`.
-		* @param request - partial profile fields.
-		* @returns saved {@link LearnerProfile}.
-		*/
-		async updateLearnerProfile(request) {
-			try {
-				return await this.requireCourse().updateLearnerProfile(request);
-			} catch (error) {
-				mapCourseFailure(error);
-			}
-		}
-		/**
-		* Upsert a concept node (and optional prerequisite edges) in the cross-session Knowledge Star Map.
-		* @param request - concept details and mastery score.
-		* @returns saved {@link MasteryNode}.
-		*/
-		async upsertMasteryNode(request) {
-			try {
-				return await this.requireCourse().upsertMasteryNode(request);
-			} catch (error) {
-				mapCourseFailure(error);
-			}
-		}
-		/**
-		* Grade one FSRS v4.5 flashcard review (`1=Again..4=Easy`) and persist its next due timestamp.
-		* @param request - flashcard id and self-rating.
-		* @returns updated card, interval, retrievability, and remaining due count.
-		*/
-		async reviewFlashcard(request) {
-			try {
-				return await this.requireCourse().reviewFlashcard(request);
-			} catch (error) {
-				mapCourseFailure(error);
-			}
-		}
-		/**
-		* Create a spaced-repetition review reminder via optional Host `ctx.schedule`.
-		* @param request - timing (`scheduledAt` or `dailyTime` + `timeZone`) and optional source session.
-		* @param signal - cancellation signal.
-		* @returns schedule receipt or `schedule-unavailable`.
-		*/
-		async scheduleReview(request, signal) {
-			signal.throwIfAborted();
-			try {
-				return await this.requireCourse().scheduleReview(request, signal);
-			} catch (error) {
-				mapCourseFailure(error);
-			}
-		}
-		/**
-		* Query optional LiveShare co-study availability and active classroom share links for one Session.
-		* @param request - target course Session id.
-		* @returns co-study availability and active shares.
-		*/
-		async getCoStudyStatus(request) {
-			const session = this.requireSession(request.sessionId);
-			try {
-				return await this.requireCourse().getCoStudyStatus(session);
-			} catch (error) {
-				mapCourseFailure(error);
-			}
-		}
-		/**
-		* Publish a LiveShare co-study classroom link (`allowsFork: true`, `sessionMode: 'view'`).
-		* @param request - target course Session id and optional title / TTL.
-		* @returns created classroom share link metadata.
-		*/
-		async shareCoStudyClassroom(request) {
-			const session = this.requireSession(request.sessionId);
-			try {
-				return await this.requireCourse().shareCoStudyClassroom(session, {
-					...request.title === void 0 ? {} : { title: request.title },
-					...request.ttlMinutes === void 0 ? {} : { ttlMinutes: request.ttlMinutes }
-				});
-			} catch (error) {
-				mapCourseFailure(error);
-			}
-		}
-		/**
-		* Stream Host speech-synthesis availability and voice metadata so the Client can
-		* indicate cloud readiness, missing DeepSeek credentials, or local fallback mode.
-		* @param signal - Client observation lifetime.
-		* @returns current status followed by each distinct change.
-		*/
-		async *followTtsStatus(signal) {
-			yield* followHostTtsStatus(this.ownerCtx, signal);
-		}
-		/**
-		* Synthesize one committed course beat into 200ms frames of 16-bit mono PCM.
-		* The Host verifies that `beatId` belongs to the target Session's committed course
-		* beats so browser Clients cannot synthesize arbitrary unlogged text.
-		* @param request - target Session id, committed `beatId`, and optional voice override.
-		* @param signal - Client cancellation signal aborting upstream synthesis immediately.
-		* @returns whole-sample PCM frames in playback order.
-		*/
-		async *synthesizeBeat(request, signal) {
-			signal.throwIfAborted();
-			const session = this.requireSession(request.sessionId);
-			const beat = this.requireCourse().getState(session).beats.findLast((entry) => entry.beatId === request.beatId);
-			if (beat === void 0) throw new RemoteError("course/beat-not-found", `Session "${request.sessionId}" has no committed course beat "${request.beatId}"`, {
-				beatId: request.beatId,
-				reason: "beat-not-found"
-			});
-			try {
-				const snapshot = this.ownerCtx.get("textToSpeech")?.snapshot();
-				const selectedProvider = snapshot?.providers.find((provider) => provider.id === snapshot.selected);
-				const resolvedVoice = resolveVoiceForBeatSpeaker(beat.speaker, request.voice, selectedProvider?.voices);
-				yield* streamHostBeatPcmFrames(this.ownerCtx, {
-					text: beat.spokenScript,
-					...resolvedVoice === void 0 ? {} : { voice: resolvedVoice }
-				}, signal);
-			} catch (error) {
-				signal.throwIfAborted();
-				if (error instanceof CourseError) mapCourseFailure(error);
-				throw synthesisFailure(error);
-			}
-		}
-		requireCourse() {
-			const course = this.ctx.get("course");
-			if (course === void 0) throw new RemoteError("course/invalid-transition", "course service is unavailable", {
-				code: "COURSE_INVALID_TRANSITION",
-				reason: "course-service-unavailable"
-			});
-			return course;
-		}
-		requireSession(sessionId) {
-			const session = this.ctx.sessions.get(sessionId);
-			if (session === void 0) throw new RemoteError("session/not-found", `session "${sessionId}" not found`, { sessionId });
-			return session;
-		}
-	};
-})();
 //#endregion
 //#region ../../core/scope/lib/index.js
 /**
@@ -7088,6 +5003,67 @@ const userQuestionProjectionDefinition = {
 	},
 	stateVersion: 2
 };
+/** Host deadline for a blocking question. Observing it never pauses the timer. */
+/** A hold cancels expiry for every observer without ending the question. */
+var QuestionDeadline = class {
+	expired;
+	closed = new AbortController();
+	held = new AbortController();
+	expiresAt;
+	timer;
+	/** Cancellation of the answer request, independent of the caller's Turn. */
+	signal = this.closed.signal;
+	constructor(timeoutMs, expired) {
+		this.expired = expired;
+		this.expiresAt = Date.now() + timeoutMs;
+		this.timer = setTimeout(() => {
+			this.close(expired);
+		}, timeoutMs);
+	}
+	/** Check the deadline even when the event loop has delayed the timer callback. */
+	checkExpiry() {
+		if (!this.held.signal.aborted && Date.now() >= this.expiresAt) this.close(this.expired);
+	}
+	/**
+	* Permanently disable expiry for a live request.
+	* @returns Whether the request was still open.
+	*/
+	hold() {
+		this.checkExpiry();
+		if (this.signal.aborted) return false;
+		clearTimeout(this.timer);
+		this.held.abort();
+		return true;
+	}
+	/**
+	* Report the current deadline without taking ownership of the timer.
+	* @param signal - Observer lifetime.
+	* @returns Remaining duration followed by a permanent hold, or only the hold on reconnect.
+	*/
+	async *watch(signal) {
+		this.checkExpiry();
+		const ended = () => signal.aborted || this.signal.aborted;
+		if (ended()) return;
+		if (!this.held.signal.aborted) {
+			yield { remainingMs: Math.max(0, this.expiresAt - Date.now()) };
+			const changed = AbortSignal.any([
+				signal,
+				this.signal,
+				this.held.signal
+			]);
+			if (!changed.aborted) await once(changed, "abort");
+		}
+		if (!ended()) yield { held: true };
+	}
+	/**
+	* End the request and its observers.
+	* @param reason - Expiry, disposal, or completion of the answer request.
+	*/
+	close(reason) {
+		clearTimeout(this.timer);
+		this.closed.abort(reason);
+	}
+};
 /** Foreground question lifetime and Client claims; durable question state stays in the projection. */
 /** One live foreground wait, counted by the Host only while no answer UI holds it. */
 var TimedQuestionWait = class {
@@ -7181,12 +5157,12 @@ var TimedQuestionWait = class {
 *
 * @module @deepseek-ai/dsh-user-questions
 */
-var __runInitializers = function(thisArg, initializers, value) {
+var __runInitializers$1 = function(thisArg, initializers, value) {
 	var useValue = arguments.length > 2;
 	for (var i = 0; i < initializers.length; i++) value = useValue ? initializers[i].call(thisArg, value) : initializers[i].call(thisArg);
 	return useValue ? value : void 0;
 };
-var __esDecorate = function(ctor, descriptorIn, decorators, contextIn, initializers, extraInitializers) {
+var __esDecorate$1 = function(ctor, descriptorIn, decorators, contextIn, initializers, extraInitializers) {
 	function accept(f) {
 		if (f !== void 0 && typeof f !== "function") throw new TypeError("Function expected");
 		return f;
@@ -7226,6 +5202,9 @@ var UserQuestionError = class extends HarnessError {
 		this.name = "UserQuestionError";
 	}
 };
+function validateTimeout(timeoutMs) {
+	if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647) throw new UserQuestionError("timeout must fit a positive platform timer", "BAD_TIMEOUT");
+}
 function abortedQuestion(cause) {
 	return new UserQuestionError("ask_user_question was aborted before the user answered", "ASK_ABORTED", cause === void 0 ? void 0 : { cause });
 }
@@ -7242,12 +5221,16 @@ function restoreUserQuestionError(reason) {
 	let _instanceExtraInitializers = [];
 	let _answer_decorators;
 	let _attachWait_decorators;
+	let _watchTimeout_decorators;
+	let _holdTimeout_decorators;
 	return class UserQuestionService extends _classSuper {
 		static {
 			const _metadata = typeof Symbol === "function" && Symbol.metadata ? Object.create(_classSuper[Symbol.metadata] ?? null) : void 0;
 			_answer_decorators = [Remote];
 			_attachWait_decorators = [Remote({ mode: "stream" })];
-			__esDecorate(this, null, _answer_decorators, {
+			_watchTimeout_decorators = [Remote({ mode: "stream" })];
+			_holdTimeout_decorators = [Remote];
+			__esDecorate$1(this, null, _answer_decorators, {
 				kind: "method",
 				name: "answer",
 				static: false,
@@ -7258,7 +5241,7 @@ function restoreUserQuestionError(reason) {
 				},
 				metadata: _metadata
 			}, null, _instanceExtraInitializers);
-			__esDecorate(this, null, _attachWait_decorators, {
+			__esDecorate$1(this, null, _attachWait_decorators, {
 				kind: "method",
 				name: "attachWait",
 				static: false,
@@ -7266,6 +5249,28 @@ function restoreUserQuestionError(reason) {
 				access: {
 					has: (obj) => "attachWait" in obj,
 					get: (obj) => obj.attachWait
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate$1(this, null, _watchTimeout_decorators, {
+				kind: "method",
+				name: "watchTimeout",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "watchTimeout" in obj,
+					get: (obj) => obj.watchTimeout
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate$1(this, null, _holdTimeout_decorators, {
+				kind: "method",
+				name: "holdTimeout",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "holdTimeout" in obj,
+					get: (obj) => obj.holdTimeout
 				},
 				metadata: _metadata
 			}, null, _instanceExtraInitializers);
@@ -7277,7 +5282,8 @@ function restoreUserQuestionError(reason) {
 			});
 		}
 		static Config = z.object({});
-		userQuestionProjectionHandle = __runInitializers(this, _instanceExtraInitializers);
+		userQuestionProjectionHandle = __runInitializers$1(this, _instanceExtraInitializers);
+		deadlines = /* @__PURE__ */ new Map();
 		waits = /* @__PURE__ */ new Map();
 		queuedReplies = /* @__PURE__ */ new WeakMap();
 		constructor(ctx) {
@@ -7285,6 +5291,8 @@ function restoreUserQuestionError(reason) {
 			ctx.effect(() => () => {
 				for (const calls of this.waits.values()) for (const wait of calls.values()) wait.close(abortedQuestion());
 				this.waits.clear();
+				for (const { deadline } of this.deadlines.values()) deadline.close(abortedQuestion());
+				this.deadlines.clear();
 			}, "userQuestions: foreground waits");
 			ctx.on("agent/inbox/claimed", ({ agent, message, turn }) => {
 				const source = message.source;
@@ -7417,6 +5425,29 @@ function restoreUserQuestionError(reason) {
 			if (wait !== void 0) yield* wait.attach(signal);
 		}
 		/**
+		* Observe a blocking timeout without suspending it.
+		* @param agent - Live root agent owning the request.
+		* @param id - Timeout handle from the forwarded question.
+		* @param signal - Client stream cancellation.
+		* @returns Remaining duration and any subsequent hold, or no frames for an inactive request.
+		*/
+		async *watchTimeout(agent, id, signal) {
+			this.assertLiveRoot(agent);
+			const entry = this.deadlines.get(id);
+			if (entry?.agent === agent) yield* entry.deadline.watch(signal);
+		}
+		/**
+		* Permanently disable a blocking timeout while keeping the question answerable.
+		* @param agent - Live root agent owning the request.
+		* @param id - Timeout handle from the forwarded question.
+		* @returns Whether the deadline belongs to this agent and the question is still open.
+		*/
+		holdTimeout(agent, id) {
+			this.assertLiveRoot(agent);
+			const entry = this.deadlines.get(id);
+			return entry?.agent === agent && entry.deadline.hold();
+		}
+		/**
 		* Foreground wait whose first settlement the Client decides: the Client
 		* rejects with `ASK_TIMED_OUT` when its countdown ends, and this method maps
 		* that code to the pending result.
@@ -7429,7 +5460,7 @@ function restoreUserQuestionError(reason) {
 		*   or oversized wait.
 		*/
 		async askTimed(request, callId, timeoutMs) {
-			if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647) throw new UserQuestionError("timeout must fit a positive platform timer", "BAD_TIMEOUT");
+			validateTimeout(timeoutMs);
 			this.assertLiveRoot(request.agent);
 			const calls = this.waits.get(request.agent) ?? /* @__PURE__ */ new Map();
 			if (calls.has(callId)) throw new UserQuestionError("the question call already has a foreground wait", "DUPLICATE_WAIT");
@@ -7475,10 +5506,11 @@ function restoreUserQuestionError(reason) {
 		* rejects delegated callers; historical ordinary forks may retain parent
 		* metadata and still ask normally.
 		*
-		* @param request Questions, owner agent, and abort signal.
+		* @param request Questions, owner agent, abort signal, and optional blocking timeout in milliseconds.
 		* @returns The answer chosen or typed by the human.
 		* @throws {UserQuestionError} code `ASK_ABORTED` when the supplied signal
-		*   is already or becomes aborted, `CALLER_NOT_LIVE` when a supplied agent
+		*   is already or becomes aborted, `ASK_TIMED_OUT` when an unheld deadline expires,
+		*   `BAD_TIMEOUT` for an invalid platform timer duration, `CALLER_NOT_LIVE` when a supplied agent
 		*   is not the registry's exact live instance, `DELEGATED_CALLER` when
 		*   that live agent has subagent origin, or `PROVIDER_ERROR`, keeping the
 		*   original message, when an answerer fails with a value that is not a
@@ -7516,6 +5548,40 @@ function restoreUserQuestionError(reason) {
 					if (options.length !== labels.length) throw new UserQuestionError(`approval question ${question.id} requires ${labels.length} options matching its actions; received ${options.length}`, "BAD_INTENT");
 				}
 			}
+			if (request.timeoutMs === void 0) return this.dispatch(request);
+			const { timeoutMs, ...question } = request;
+			validateTimeout(timeoutMs);
+			const id = brandString(randomUUID());
+			const expired = new UserQuestionError("user question timed out before the user answered", "ASK_TIMED_OUT");
+			const deadline = new QuestionDeadline(timeoutMs, expired);
+			const signal = question.signal === void 0 ? deadline.signal : AbortSignal.any([question.signal, deadline.signal]);
+			this.deadlines.set(id, {
+				agent,
+				deadline
+			});
+			try {
+				const cancelled = once(signal, "abort").then(() => {
+					throw signal.reason;
+				});
+				const answer = await Promise.race([cancelled, this.dispatch({
+					...question,
+					signal,
+					timeout: { id }
+				})]);
+				deadline.checkExpiry();
+				signal.throwIfAborted();
+				return answer;
+			} catch (error) {
+				if (signal.reason === expired) throw expired;
+				if (signal.aborted) throw abortedQuestion(error);
+				throw error;
+			} finally {
+				this.deadlines.delete(id);
+				deadline.close(abortedQuestion());
+			}
+		}
+		async dispatch(request) {
+			const agent = request.agent;
 			const noAnswerer = () => Promise.reject(new UserQuestionError("no user-questions answerer accepted the request", "NO_PROVIDER"));
 			try {
 				return await (agent === void 0 ? this.ctx.waterfall("user-questions/request", request, noAnswerer) : this.ctx.waterfall(scopeTarget(agent, agent), "user-questions/request", {
@@ -7568,11 +5634,75 @@ function requireSession(toolName, exec) {
 	if (exec.agent === void 0) throw new ToolContextUnavailableError(`${toolName} requires an Agent-backed Session`);
 	return exec.agent.session;
 }
-function assertAllowedPhase(toolName, service, session, expectedPhase) {
+function assertAllowedPhase(toolName, service, session, expectedPhase, callId) {
 	if (session.header.origin === "side" || session.header.origin === "subagent") throw new CourseError(`tool "${toolName}" is forbidden inside a ${session.header.origin} session`, "COURSE_TOOL_FORBIDDEN_IN_STATE");
+	if (service.hasHandledCall(session, callId)) return;
 	const { phase } = service.getState(session);
 	const allowed = Array.isArray(expectedPhase) ? expectedPhase : [expectedPhase];
 	if (!allowed.includes(phase)) throw new CourseError(`tool "${toolName}" is only allowed in phase ${allowed.map((item) => `"${item}"`).join(" or ")} (current phase: "${phase}")`, "COURSE_TOOL_FORBIDDEN_IN_STATE");
+}
+const RUN_OUTPUT_SCHEMA = {
+	type: "object",
+	additionalProperties: false,
+	properties: {
+		command: { type: "string" },
+		stdout: {
+			type: "string",
+			required: true
+		},
+		stderr: {
+			type: "string",
+			required: true
+		},
+		exit_code: {
+			type: "integer",
+			required: true
+		}
+	}
+};
+function normalizeCodeHunks(raw) {
+	return raw?.map((hunk) => ({
+		start_line: hunk.start_line,
+		delete_count: hunk.delete_count,
+		insert_lines: hunk.insert_lines,
+		...hunk.annotation === void 0 ? {} : { annotation: hunk.annotation }
+	}));
+}
+function normalizeRunOutput(raw) {
+	if (raw === void 0) return void 0;
+	return {
+		...raw.command === void 0 ? {} : { command: raw.command },
+		stdout: raw.stdout,
+		stderr: raw.stderr,
+		exit_code: raw.exit_code
+	};
+}
+function extractLabOverlayFields(args) {
+	const hunks = normalizeCodeHunks(args.hunks);
+	const runOutput = normalizeRunOutput(args.run_output);
+	return {
+		...args.base_revision === void 0 ? {} : { baseRevision: args.base_revision },
+		...args.full_content === void 0 ? {} : { fullContent: args.full_content },
+		...hunks === void 0 ? {} : { hunks },
+		...args.highlight_lines === void 0 ? {} : { highlightLines: args.highlight_lines },
+		...runOutput === void 0 ? {} : { runOutput },
+		...args.lab_mode === void 0 ? {} : { labMode: args.lab_mode },
+		...args.previous_content === void 0 ? {} : { previousContent: args.previous_content },
+		...args.starter_content === void 0 ? {} : { starterContent: args.starter_content },
+		...args.runnable === void 0 ? {} : { runnable: args.runnable },
+		...args.local_path === void 0 ? {} : { localPath: args.local_path }
+	};
+}
+const LEGACY_STEM_TOOL_NAMES = new Set([
+	"math_append_step",
+	"code_apply_patch",
+	"stage_mount_sim"
+]);
+function sessionOfScope(scope) {
+	if (scope === void 0 || typeof scope !== "object") return void 0;
+	if (!("session" in scope)) return void 0;
+	const candidate = scope.session;
+	if (typeof candidate === "object" && candidate !== null && "id" in candidate && "header" in candidate) return candidate;
 }
 function formatAdvisorySuffix(advisories) {
 	if (advisories === void 0 || advisories.length === 0) return "";
@@ -8105,45 +6235,45 @@ function registerCourseTools(ctx, service) {
 	const courseStartPlanning = defineTool({
 		name: "course_start_planning",
 		host: "independent",
-		description: "Start a course from IDLE or COMPLETED. Set start_mode=\"instant\" for quick conceptual walkthroughs that enter TEACHING immediately; use default start_mode=\"planned\" for multi-chapter courses with verification and optional collaborative chapter outline review.",
+		description: "Start an interactive course from IDLE or COMPLETED (discloses stage tools on the next step). Use start_mode=\"instant\" to jump directly into TEACHING or default \"planned\" for outline review.",
 		parameters: {
 			topic: {
 				type: "string",
 				required: true,
-				description: "Topic of the interactive course to prepare or teach."
+				description: "Course topic."
 			},
 			title: {
 				type: "string",
-				description: "Optional course title (used immediately when start_mode is \"instant\")."
+				description: "Optional course title (used immediately in instant mode)."
 			},
 			outline_goal: {
 				type: "string",
-				description: "Concise learning objectives the learner should master by the end of the lesson."
+				description: "Concise learning goal."
 			},
 			target_level: {
 				type: "string",
-				description: "Target audience background or difficulty level (e.g. \"beginner\", \"undergraduate\")."
+				description: "Learner level (e.g. \"beginner\", \"undergraduate\")."
 			},
 			planned_beats_count: {
 				type: "integer",
-				description: "Estimated number of teaching beats (>= 1) planned for the lesson."
+				description: "Estimated teaching beats (>= 1)."
 			},
 			start_mode: {
 				type: "string",
 				enum: ["planned", "instant"],
 				default: "planned",
-				description: "\"planned\" enters PLANNING; \"instant\" skips PLANNING and unlocks teaching tools immediately."
+				description: "\"planned\" enters PLANNING; \"instant\" enters TEACHING immediately."
 			},
 			pedagogy_mode: {
 				type: "string",
 				enum: PEDAGOGY_MODE_ENUM,
-				description: "Optional teaching pedagogy mode (lecture, socratic, workshop, feynman, roleplay, podcast, deep_read, drill)."
+				description: "Teaching pedagogy mode."
 			},
 			chapters: OUTLINE_CHAPTERS_SCHEMA,
 			request_outline_review: {
 				type: "boolean",
 				default: false,
-				description: "When true with chapters in \"planned\" mode, prompts the learner via plan-review when supported."
+				description: "Prompt learner via plan-review when chapters are supplied in planned mode."
 			}
 		},
 		output: {
@@ -8191,7 +6321,7 @@ function registerCourseTools(ctx, service) {
 		isConcurrencySafe: () => false,
 		async execute(args, exec) {
 			const session = requireSession("course_start_planning", exec);
-			assertAllowedPhase("course_start_planning", service, session, ["IDLE", "COMPLETED"]);
+			assertAllowedPhase("course_start_planning", service, session, ["IDLE", "COMPLETED"], exec.callId);
 			if (args.start_mode === "instant") {
 				const result = service.startInstantTeaching(session, {
 					topic: args.topic,
@@ -8200,7 +6330,7 @@ function registerCourseTools(ctx, service) {
 					...args.target_level === void 0 ? {} : { targetLevel: args.target_level },
 					...args.planned_beats_count === void 0 ? {} : { plannedBeatsCount: args.planned_beats_count },
 					...args.pedagogy_mode === void 0 ? {} : { pedagogyMode: args.pedagogy_mode }
-				});
+				}, exec.callId);
 				const plannedBeats = result.state.outline?.beatsCount ?? result.state.planningBeatsCount;
 				return {
 					ok: true,
@@ -8217,7 +6347,7 @@ function registerCourseTools(ctx, service) {
 				...args.planned_beats_count === void 0 ? {} : { plannedBeatsCount: args.planned_beats_count },
 				...chapters === void 0 ? {} : { chapters },
 				...args.pedagogy_mode === void 0 ? {} : { pedagogyMode: args.pedagogy_mode }
-			});
+			}, exec.callId);
 			let outlineReview;
 			let reviewFeedback;
 			const committedChapters = result.state.planningChapters;
@@ -8277,1864 +6407,4095 @@ function registerCourseTools(ctx, service) {
 			rawInput: args.topic
 		})
 	});
-	const courseCommitOutline = defineTool({
-		name: "course_commit_outline",
-		host: "independent",
-		description: "Commit the verified lesson outline and artifacts during PLANNING, transitioning PLANNING -> TEACHING and unlocking the 5 teaching stage tools.",
-		parameters: {
-			course_id: {
-				type: "string",
-				description: "Optional stable course identifier; generated automatically when omitted."
+	const allTools = [
+		courseStartPlanning,
+		defineTool({
+			name: "course_commit_outline",
+			host: "independent",
+			description: "Commit the verified lesson outline and artifacts during PLANNING, transitioning PLANNING -> TEACHING and unlocking the course teaching and universal stage tools.",
+			parameters: {
+				course_id: {
+					type: "string",
+					description: "Optional stable course identifier; generated automatically when omitted."
+				},
+				title: {
+					type: "string",
+					required: true,
+					description: "Lesson title displayed on the Course Stage header."
+				},
+				beats_count: {
+					type: "integer",
+					required: true,
+					description: "Total planned number of teaching beats (>= 1)."
+				},
+				verified_artifacts: {
+					type: "array",
+					description: "List of teaching artifacts verified during PLANNING across any stage modality.",
+					items: {
+						type: "object",
+						additionalProperties: false,
+						properties: {
+							kind: {
+								type: "string",
+								required: true,
+								enum: [
+									"math",
+									"code",
+									"sim",
+									"canvas",
+									"lab",
+									"studio",
+									"source",
+									"widget",
+									"general"
+								],
+								description: "Course stage modality for the verified artifact."
+							},
+							label: {
+								type: "string",
+								required: true,
+								description: "Short artifact identifier or title."
+							},
+							summary: {
+								type: "string",
+								description: "Brief verification result (e.g. checked formula identity, script output, or source excerpt)."
+							}
+						}
+					}
+				},
+				chapters: OUTLINE_CHAPTERS_SCHEMA,
+				pedagogy_mode: {
+					type: "string",
+					enum: PEDAGOGY_MODE_ENUM,
+					description: "Optional pedagogy mode overriding the planning mode as TEACHING starts."
+				}
 			},
-			title: {
-				type: "string",
-				required: true,
-				description: "Lesson title displayed on the Course Stage header."
-			},
-			beats_count: {
-				type: "integer",
-				required: true,
-				description: "Total planned number of teaching beats (>= 1)."
-			},
-			verified_artifacts: {
-				type: "array",
-				description: "List of teaching artifacts verified during PLANNING across any stage modality.",
-				items: {
+			output: {
+				schema: {
 					type: "object",
 					additionalProperties: false,
 					properties: {
+						ok: {
+							type: "boolean",
+							required: true
+						},
+						state: {
+							type: "string",
+							const: "TEACHING",
+							required: true
+						},
+						course_id: {
+							type: "string",
+							required: true
+						},
+						title: {
+							type: "string",
+							required: true
+						},
+						beats_count: {
+							type: "integer",
+							required: true
+						},
+						verified_artifacts_count: {
+							type: "integer",
+							required: true
+						}
+					}
+				},
+				render: (_args, value) => [{
+					type: "text",
+					text: `Course outline "${value.title}" committed (${value.beats_count} beats, ${value.verified_artifacts_count} verified artifacts). Teaching tools are now unlocked.`
+				}],
+				presentationMeta: (_args, value) => ({
+					courseTool: "course_commit_outline",
+					courseId: value.course_id,
+					title: value.title,
+					beatsCount: value.beats_count,
+					verifiedArtifactsCount: value.verified_artifacts_count
+				})
+			},
+			isConcurrencySafe: () => false,
+			execute(args, exec) {
+				const session = requireSession("course_commit_outline", exec);
+				assertAllowedPhase("course_commit_outline", service, session, "PLANNING", exec.callId);
+				const verifiedArtifacts = args.verified_artifacts?.map((artifact, index) => {
+					const label = requireNonEmptyString(artifact.label, `verified_artifacts[${index}].label`);
+					return {
+						kind: artifact.kind,
+						label,
+						...artifact.summary === void 0 ? {} : { summary: artifact.summary.trim() }
+					};
+				});
+				const courseId = args.course_id !== void 0 && args.course_id.trim().length > 0 ? args.course_id : `course-${randomUUID().slice(0, 8)}`;
+				const chapters = normalizeChapterInputs(args.chapters);
+				const outline = service.commitOutline(session, {
+					courseId,
+					title: args.title,
+					beatsCount: args.beats_count,
+					...verifiedArtifacts === void 0 ? {} : { verifiedArtifacts },
+					...chapters === void 0 ? {} : { chapters },
+					...args.pedagogy_mode === void 0 ? {} : { pedagogyMode: args.pedagogy_mode }
+				}, exec.callId).state.outline;
+				return Promise.resolve({
+					ok: true,
+					state: "TEACHING",
+					course_id: outline?.courseId ?? courseId.trim(),
+					title: outline?.title ?? args.title.trim(),
+					beats_count: outline?.beatsCount ?? args.beats_count,
+					verified_artifacts_count: outline?.verifiedArtifacts.length ?? 0
+				});
+			},
+			presentCall: (args) => ({
+				card: "generic",
+				title: `Commit course outline: ${args.title}`,
+				kind: "other",
+				rawInput: `${args.title} (${args.beats_count} beats)`
+			})
+		}),
+		defineTool({
+			name: "course_complete",
+			host: "independent",
+			description: "Conclude the active interactive course during TEACHING with a summary, transitioning TEACHING -> COMPLETED while preserving the stage for review.",
+			parameters: { summary: {
+				type: "string",
+				required: true,
+				description: "Concise recap of key concepts, takeaways, and next practice suggestions."
+			} },
+			output: {
+				schema: {
+					type: "object",
+					additionalProperties: false,
+					properties: {
+						ok: {
+							type: "boolean",
+							required: true
+						},
+						state: {
+							type: "string",
+							const: "COMPLETED",
+							required: true
+						},
+						summary: {
+							type: "string",
+							required: true
+						}
+					}
+				},
+				render: (_args, value) => [{
+					type: "text",
+					text: `Course completed (state: COMPLETED). Summary: ${value.summary}`
+				}],
+				presentationMeta: (_args, value) => ({
+					courseTool: "course_complete",
+					summary: value.summary
+				})
+			},
+			isConcurrencySafe: () => false,
+			execute(args, exec) {
+				const session = requireSession("course_complete", exec);
+				assertAllowedPhase("course_complete", service, session, "TEACHING", exec.callId);
+				const summary = requireNonEmptyString(args.summary, "summary");
+				const result = service.completeCourse(session, summary, exec.callId);
+				return Promise.resolve({
+					ok: true,
+					state: "COMPLETED",
+					summary: result.state.lastSummary ?? summary
+				});
+			},
+			presentCall: (args) => ({
+				card: "generic",
+				title: "Complete course",
+				kind: "other",
+				rawInput: args.summary
+			})
+		}),
+		defineTool({
+			name: "math_append_step",
+			host: "independent",
+			description: "Append one KaTeX derivation step to the Math Board during TEACHING. Keep latex strictly symbolic (no surrounding $ or $$ delimiters); put spoken explanation in speak_beat.",
+			parameters: {
+				beat_id: {
+					type: "string",
+					required: true,
+					description: "Teaching beat identifier aligning this step with speak_beat."
+				},
+				step_id: {
+					type: "string",
+					required: true,
+					description: "Unique step identifier on the current Math Board (e.g. \"step-1\")."
+				},
+				latex: {
+					type: "string",
+					required: true,
+					description: "Rigorous LaTeX expression without outer $ or $$ delimiters."
+				},
+				label: {
+					type: "string",
+					description: "Short step title or derivation justification (e.g. \"Differentiate both sides\")."
+				},
+				display_mode: {
+					type: "boolean",
+					default: true,
+					description: "True for centered display equation block; false for inline math."
+				},
+				highlight: {
+					type: "boolean",
+					default: true,
+					description: "Whether to immediately focus and highlight this step."
+				},
+				derived_from: {
+					type: "array",
+					items: { type: "string" },
+					description: "Optional list of earlier step_id values this step derives from."
+				},
+				clear_board: {
+					type: "boolean",
+					default: false,
+					description: "Set true to clear existing Math Board steps before appending this step."
+				}
+			},
+			output: {
+				schema: {
+					type: "object",
+					additionalProperties: false,
+					properties: {
+						ok: {
+							type: "boolean",
+							required: true
+						},
+						step_id: {
+							type: "string",
+							required: true
+						},
+						step_index: {
+							type: "integer",
+							required: true
+						},
+						total_steps: {
+							type: "integer",
+							required: true
+						},
+						advisories: {
+							type: "array",
+							items: { type: "string" }
+						}
+					}
+				},
+				render: (_args, value) => [{
+					type: "text",
+					text: `Math step "${value.step_id}" appended (index ${value.step_index}, total ${value.total_steps}).${formatAdvisorySuffix(value.advisories)}`
+				}],
+				presentationMeta: (args, value) => ({
+					courseTool: "math_append_step",
+					beatId: args.beat_id,
+					stepId: value.step_id,
+					stepIndex: value.step_index,
+					totalSteps: value.total_steps
+				})
+			},
+			isConcurrencySafe: () => false,
+			execute(args, exec) {
+				const session = requireSession("math_append_step", exec);
+				assertAllowedPhase("math_append_step", service, session, "TEACHING", exec.callId);
+				const result = service.applyMathStep(session, {
+					beatId: args.beat_id,
+					stepId: args.step_id,
+					latex: args.latex,
+					...args.label === void 0 ? {} : { label: args.label },
+					...args.display_mode === void 0 ? {} : { displayMode: args.display_mode },
+					...args.highlight === void 0 ? {} : { highlight: args.highlight },
+					...args.derived_from === void 0 ? {} : { derivedFrom: args.derived_from },
+					...args.clear_board === void 0 ? {} : { clearBoard: args.clear_board }
+				}, exec.callId);
+				const steps = result.state.math.steps;
+				const advisories = visualAdvisoriesAfterMutation(result.state);
+				return Promise.resolve({
+					ok: true,
+					step_id: args.step_id.trim(),
+					step_index: steps.length - 1,
+					total_steps: steps.length,
+					...advisories.length === 0 ? {} : { advisories: [...advisories] }
+				});
+			},
+			presentCall: (args) => ({
+				card: "generic",
+				title: args.label ? `Math step: ${args.label}` : `Math step: ${args.step_id}`,
+				kind: "other",
+				rawInput: args.latex
+			})
+		}),
+		defineTool({
+			name: "code_apply_patch",
+			host: "independent",
+			description: "Initialize or incrementally patch a code buffer on the Code Stage during TEACHING, with optional 1-based line highlights and verified execution output.",
+			parameters: {
+				beat_id: {
+					type: "string",
+					required: true,
+					description: "Teaching beat identifier."
+				},
+				file_path: {
+					type: "string",
+					required: true,
+					description: "Logical file name or relative path on the Code Stage (e.g. \"main.py\")."
+				},
+				language: {
+					type: "string",
+					required: true,
+					description: "Language identifier for Code Stage highlighting (e.g. \"python\", \"typescript\", \"cpp\")."
+				},
+				mode: {
+					type: "string",
+					required: true,
+					enum: ["replace", "hunks"],
+					description: "\"replace\" writes full_content; \"hunks\" applies non-overlapping 1-based line hunks."
+				},
+				base_revision: {
+					type: "integer",
+					description: "Optional optimistic concurrency revision; mismatches fail with COURSE_PATCH_CONFLICT."
+				},
+				full_content: {
+					type: "string",
+					description: "Complete file content, required when mode is \"replace\"."
+				},
+				hunks: {
+					type: "array",
+					description: "Ordered non-overlapping 1-based line edits, required when mode is \"hunks\".",
+					items: {
+						type: "object",
+						additionalProperties: false,
+						properties: {
+							start_line: {
+								type: "integer",
+								required: true,
+								description: "1-based start line (may equal line_count + 1 to append)."
+							},
+							delete_count: {
+								type: "integer",
+								required: true,
+								description: "Number of existing lines deleted starting at start_line (>= 0)."
+							},
+							insert_lines: {
+								type: "array",
+								required: true,
+								items: { type: "string" },
+								description: "Lines inserted at start_line."
+							},
+							annotation: {
+								type: "string",
+								description: "Short teaching annotation anchored to this hunk."
+							}
+						}
+					}
+				},
+				highlight_lines: {
+					type: "array",
+					items: { type: "integer" },
+					description: "1-based line numbers to highlight for the current explanation."
+				},
+				run_output: RUN_OUTPUT_SCHEMA,
+				lab_mode: {
+					type: "string",
+					enum: [
+						"observe",
+						"editable",
+						"fill-blank",
+						"diff"
+					],
+					description: "Interactive mode of the Code Stage buffer."
+				},
+				previous_content: {
+					type: "string",
+					description: "Optional baseline text for diff mode comparisons."
+				},
+				starter_content: {
+					type: "string",
+					description: "Optional initial code template restored when the learner clicks Reset."
+				},
+				runnable: {
+					type: "boolean",
+					description: "Whether to expose the one-click Run button for this buffer."
+				},
+				local_path: {
+					type: "string",
+					description: "Optional local workspace path bound to this file."
+				}
+			},
+			output: {
+				schema: {
+					type: "object",
+					additionalProperties: false,
+					properties: {
+						ok: {
+							type: "boolean",
+							required: true
+						},
+						file_path: {
+							type: "string",
+							required: true
+						},
+						revision: {
+							type: "integer",
+							required: true
+						},
+						line_count: {
+							type: "integer",
+							required: true
+						},
+						changed_lines: {
+							type: "array",
+							required: true,
+							items: { type: "integer" }
+						},
+						advisories: {
+							type: "array",
+							items: { type: "string" }
+						}
+					}
+				},
+				render: (_args, value) => [{
+					type: "text",
+					text: `Code buffer "${value.file_path}" updated to rev ${value.revision} (${value.line_count} lines).${formatAdvisorySuffix(value.advisories)}`
+				}],
+				presentationMeta: (args, value) => ({
+					courseTool: "code_apply_patch",
+					beatId: args.beat_id,
+					filePath: value.file_path,
+					revision: value.revision,
+					changedLines: value.changed_lines
+				})
+			},
+			isConcurrencySafe: () => false,
+			execute(args, exec) {
+				const session = requireSession("code_apply_patch", exec);
+				assertAllowedPhase("code_apply_patch", service, session, "TEACHING", exec.callId);
+				const result = service.applyCodePatch(session, {
+					beatId: args.beat_id,
+					filePath: args.file_path,
+					language: args.language,
+					mode: args.mode,
+					...extractLabOverlayFields(args)
+				}, exec.callId);
+				const normalizedPath = args.file_path.trim();
+				const file = result.state.code.files[normalizedPath];
+				const lineCount = file === void 0 || file.content.length === 0 ? 0 : file.content.split("\n").length;
+				const advisories = visualAdvisoriesAfterMutation(result.state);
+				return Promise.resolve({
+					ok: true,
+					file_path: normalizedPath,
+					revision: file?.revision ?? 1,
+					line_count: lineCount,
+					changed_lines: [...result.changedLines ?? []],
+					...advisories.length === 0 ? {} : { advisories: [...advisories] }
+				});
+			},
+			presentCall: (args) => ({
+				card: "generic",
+				title: `Code ${args.mode}: ${args.file_path}`,
+				kind: "edit",
+				rawInput: args.file_path
+			})
+		}),
+		defineTool({
+			name: "stage_mount_sim",
+			host: "independent",
+			description: "Mount a self-contained Canvas, SVG, HTML, WebGL, or Web Audio interactive demo onto the Interactive Sim / Creative Studio stage during TEACHING with bidirectional controls synced over postMessage.",
+			parameters: {
+				beat_id: {
+					type: "string",
+					required: true,
+					description: "Teaching beat identifier."
+				},
+				sim_id: {
+					type: "string",
+					required: true,
+					description: "Simulation identifier; remounting the same sim_id recreates the sandboxed iframe."
+				},
+				title: {
+					type: "string",
+					required: true,
+					description: "Simulation panel title."
+				},
+				renderer: {
+					type: "string",
+					required: true,
+					enum: [
+						"canvas",
+						"svg",
+						"html",
+						"webgl",
+						"audio"
+					],
+					description: "Primary rendering surface of the simulation or Creative Studio scene."
+				},
+				html_bundle: {
+					type: "string",
+					required: true,
+					description: "Self-contained HTML/JS/CSS bundle (no external network requests)."
+				},
+				controls: {
+					type: "array",
+					required: true,
+					description: "Host-rendered interactive parameter controls synchronized with the simulation.",
+					items: SIM_CONTROL_ITEMS_SCHEMA
+				},
+				auto_play: {
+					type: "boolean",
+					default: true,
+					description: "Whether to start animation immediately after iframe handshake."
+				},
+				aspect_ratio: {
+					type: "string",
+					enum: [
+						"16:9",
+						"4:3",
+						"1:1",
+						"auto",
+						"full"
+					],
+					default: "16:9",
+					description: "Recommended simulation viewport aspect ratio."
+				},
+				scrollable: {
+					type: "boolean",
+					description: "Allow safe scrolling inside the sandboxed iframe (defaults to true for renderer=\"html\")."
+				},
+				reference_images: REFERENCE_IMAGES_SCHEMA
+			},
+			output: {
+				schema: {
+					type: "object",
+					additionalProperties: false,
+					properties: {
+						ok: {
+							type: "boolean",
+							required: true
+						},
+						sim_id: {
+							type: "string",
+							required: true
+						},
+						control_names: {
+							type: "array",
+							required: true,
+							items: { type: "string" }
+						},
+						bundle_bytes: {
+							type: "integer",
+							required: true
+						},
+						advisories: {
+							type: "array",
+							items: { type: "string" }
+						}
+					}
+				},
+				render: (_args, value) => [{
+					type: "text",
+					text: `Simulation "${value.sim_id}" mounted (${value.bundle_bytes} bytes, controls: ${value.control_names.join(", ") || "none"}).${formatAdvisorySuffix(value.advisories)}`
+				}],
+				presentationMeta: (args, value) => ({
+					courseTool: "stage_mount_sim",
+					beatId: args.beat_id,
+					simId: value.sim_id,
+					title: args.title,
+					controlNames: value.control_names
+				})
+			},
+			isConcurrencySafe: () => false,
+			execute(args, exec) {
+				const session = requireSession("stage_mount_sim", exec);
+				assertAllowedPhase("stage_mount_sim", service, session, "TEACHING", exec.callId);
+				const protocolCheck = validateSimHtmlBundleProtocol(args.html_bundle);
+				if (!protocolCheck.ok) throw new CourseError(protocolCheck.message, "COURSE_INVALID_INPUT");
+				const controls = normalizeSimControlInputs(args.controls);
+				const referenceImages = normalizeReferenceImageInputs(args.reference_images);
+				const result = service.mountSim(session, {
+					beatId: args.beat_id,
+					simId: args.sim_id,
+					title: args.title,
+					renderer: args.renderer,
+					htmlBundle: args.html_bundle,
+					controls,
+					...args.auto_play === void 0 ? {} : { autoPlay: args.auto_play },
+					...args.aspect_ratio === void 0 ? {} : { aspectRatio: args.aspect_ratio },
+					...args.scrollable === void 0 ? {} : { scrollable: args.scrollable },
+					...referenceImages === void 0 ? {} : { referenceImages }
+				}, exec.callId);
+				const bundleBytes = result.bundleBytes ?? Buffer.byteLength(args.html_bundle, "utf8");
+				const advisories = visualAdvisoriesAfterMutation(result.state, collectSimBundleAdvisories(bundleBytes));
+				return Promise.resolve({
+					ok: true,
+					sim_id: args.sim_id.trim(),
+					control_names: controls.map((control) => control.name.trim()),
+					bundle_bytes: bundleBytes,
+					...advisories.length === 0 ? {} : { advisories: [...advisories] }
+				});
+			},
+			presentCall: (args) => ({
+				card: "generic",
+				title: `Mount simulation: ${args.title}`,
+				kind: "other",
+				rawInput: args.sim_id
+			})
+		}),
+		defineTool({
+			name: "stage_present",
+			host: "independent",
+			description: "Present or update a polymorphic universal stage module during TEACHING: \"canvas\" (Markdown + KaTeX + bilingual/close-reading annotated blocks), \"lab\" (multi-language editable/fill-blank/diff hands-on code workshop), \"studio\" (sandboxed HTML/Canvas/SVG/WebGL/Audio Creative Studio), \"source\" (grounded PDF/Office document, homework image, or web reference), or \"widget\" (declarative interactive micro-widget).",
+			parameters: {
+				beat_id: {
+					type: "string",
+					required: true,
+					description: "Teaching beat identifier."
+				},
+				module_id: {
+					type: "string",
+					required: true,
+					description: "Stable module identifier (e.g. \"poem-canvas\", \"sql-lab\")."
+				},
+				kind: {
+					type: "string",
+					required: true,
+					enum: [
+						"canvas",
+						"lab",
+						"studio",
+						"source",
+						"widget"
+					],
+					description: "Universal stage module kind."
+				},
+				title: {
+					type: "string",
+					required: true,
+					description: "Module header title."
+				},
+				layout: {
+					type: "string",
+					enum: [
+						"focus",
+						"split-horizontal",
+						"split-vertical",
+						"gallery"
+					],
+					description: "Optional stage layout mode to apply immediately."
+				},
+				keep_existing: {
+					type: "boolean",
+					default: false,
+					description: "Keep currently visible modules on screen alongside this module (e.g. Source + Canvas side-by-side)."
+				},
+				subtitle: {
+					type: "string",
+					description: "Optional subtitle for a canvas module."
+				},
+				markdown: {
+					type: "string",
+					description: "Markdown/KaTeX prose for a canvas module."
+				},
+				blocks: {
+					type: "array",
+					description: "Structured close-reading/comparison/annotated blocks for a canvas module.",
+					items: ANNOTATED_BLOCK_ITEM_SCHEMA
+				},
+				highlighted_block_id: {
+					type: "string",
+					description: "Initial highlighted block_id on a canvas module."
+				},
+				file_path: {
+					type: "string",
+					description: "Logical file path for a lab module (e.g. \"query.sql\", \"main.rs\")."
+				},
+				language: {
+					type: "string",
+					description: "Language identifier for a lab module (e.g. \"sql\", \"rust\", \"typescript\")."
+				},
+				content: {
+					type: "string",
+					description: "Code buffer content for a lab module."
+				},
+				previous_content: {
+					type: "string",
+					description: "Baseline code for diff view on a lab module."
+				},
+				starter_content: {
+					type: "string",
+					description: "Starter template restored on Reset in editable/fill-blank lab mode."
+				},
+				lab_mode: {
+					type: "string",
+					enum: [
+						"observe",
+						"editable",
+						"fill-blank",
+						"diff"
+					],
+					description: "Interactive lab mode."
+				},
+				highlight_lines: {
+					type: "array",
+					items: { type: "integer" },
+					description: "1-based lines to highlight in a lab module."
+				},
+				runnable: {
+					type: "boolean",
+					description: "Expose one-click Run button on a lab module."
+				},
+				local_path: {
+					type: "string",
+					description: "Optional local workspace file path bound to a lab module."
+				},
+				run_output: RUN_OUTPUT_SCHEMA,
+				renderer: {
+					type: "string",
+					enum: [
+						"canvas",
+						"svg",
+						"html",
+						"webgl",
+						"audio"
+					],
+					description: "Rendering surface for a studio module."
+				},
+				html_bundle: {
+					type: "string",
+					description: "Self-contained HTML/JS/CSS bundle for a studio module."
+				},
+				controls: {
+					type: "array",
+					items: SIM_CONTROL_ITEMS_SCHEMA,
+					description: "Interactive controls for a studio module."
+				},
+				auto_play: {
+					type: "boolean",
+					description: "Start studio animation automatically after handshake."
+				},
+				aspect_ratio: {
+					type: "string",
+					enum: [
+						"16:9",
+						"4:3",
+						"1:1",
+						"auto",
+						"full"
+					],
+					description: "Viewport aspect ratio for a studio module."
+				},
+				scrollable: {
+					type: "boolean",
+					description: "Allow scrolling inside the studio iframe."
+				},
+				reference_images: REFERENCE_IMAGES_SCHEMA,
+				source_kind: {
+					type: "string",
+					enum: [
+						"document",
+						"image",
+						"web"
+					],
+					description: "Grounded material kind for a source module."
+				},
+				uri: {
+					type: "string",
+					description: "Workspace path, dsh-resource:// address, media URL, or https:// URL for a source module."
+				},
+				preview_image_url: {
+					type: "string",
+					description: "Safe data:image/... or blob: rendered page or image preview."
+				},
+				page: {
+					type: "integer",
+					description: "Current 1-based page number for a document source module."
+				},
+				total_pages: {
+					type: "integer",
+					description: "Total page count for a document source module."
+				},
+				excerpt: {
+					type: "string",
+					description: "Synchronized quoted passage or key excerpt for a source module."
+				},
+				caption: {
+					type: "string",
+					description: "Short caption explaining how this source connects to the current beat."
+				},
+				widget_type: {
+					type: "string",
+					description: "Declarative micro-widget type for a widget module. Built-in Wave 1 widgets: \"whiteboard\" (vector/freehand drawing + reference tracing + vision crop), \"mindmap\" (interactive collapsible concept graph + missing-node fill-in), \"timeline\" (multi-track causal timeline + ordering quiz), \"practice_cards\" (flashcard/drag_sort/matching/categorize/cloze_matrix deck), \"roleplay_stage\" (bilingual dialogue theater + phrasebook + objectives)."
+				},
+				spec: {
+					type: "object",
+					additionalProperties: true,
+					description: "Compact declarative JSON specification (prefer <= 1.5 KB) validated per widget_type."
+				}
+			},
+			output: {
+				schema: {
+					type: "object",
+					additionalProperties: false,
+					properties: {
+						ok: {
+							type: "boolean",
+							required: true
+						},
+						module_id: {
+							type: "string",
+							required: true
+						},
 						kind: {
+							type: "string",
+							enum: [
+								"canvas",
+								"lab",
+								"studio",
+								"source",
+								"widget"
+							],
+							required: true
+						},
+						revision: {
+							type: "integer",
+							required: true
+						},
+						layout: {
+							type: "string",
+							enum: [
+								"focus",
+								"split-horizontal",
+								"split-vertical",
+								"gallery"
+							],
+							required: true
+						},
+						active_module_ids: {
+							type: "array",
+							required: true,
+							items: { type: "string" }
+						},
+						advisories: {
+							type: "array",
+							items: { type: "string" }
+						}
+					}
+				},
+				render: (_args, value) => [{
+					type: "text",
+					text: `Stage module "${value.module_id}" (${value.kind}, rev ${value.revision}) presented in ${value.layout} layout (visible: ${value.active_module_ids.join(", ")}).${formatAdvisorySuffix(value.advisories)}`
+				}],
+				presentationMeta: (args, value) => ({
+					courseTool: "stage_present",
+					beatId: args.beat_id,
+					moduleId: value.module_id,
+					kind: value.kind,
+					title: args.title,
+					layout: value.layout,
+					...args.widget_type === void 0 ? {} : { widgetType: args.widget_type }
+				})
+			},
+			isConcurrencySafe: () => false,
+			execute(args, exec) {
+				const session = requireSession("stage_present", exec);
+				assertAllowedPhase("stage_present", service, session, "TEACHING", exec.callId);
+				if (args.kind === "studio" && args.html_bundle !== void 0) {
+					const protocolCheck = validateSimHtmlBundleProtocol(args.html_bundle);
+					if (!protocolCheck.ok) throw new CourseError(protocolCheck.message, "COURSE_INVALID_INPUT");
+				}
+				const controls = args.controls === void 0 ? void 0 : normalizeSimControlInputs(args.controls);
+				const referenceImages = normalizeReferenceImageInputs(args.reference_images);
+				const blocks = args.blocks?.map(normalizeAnnotatedBlockInput);
+				const runOutput = normalizeRunOutput(args.run_output);
+				const result = service.presentStage(session, {
+					beatId: args.beat_id,
+					moduleId: args.module_id,
+					kind: args.kind,
+					title: args.title,
+					...args.layout === void 0 ? {} : { layout: args.layout },
+					...args.keep_existing === void 0 ? {} : { keepExisting: args.keep_existing },
+					...args.subtitle === void 0 ? {} : { subtitle: args.subtitle },
+					...args.markdown === void 0 ? {} : { markdown: args.markdown },
+					...blocks === void 0 ? {} : { blocks },
+					...args.highlighted_block_id === void 0 ? {} : { highlightedBlockId: args.highlighted_block_id },
+					...args.file_path === void 0 ? {} : { filePath: args.file_path },
+					...args.language === void 0 ? {} : { language: args.language },
+					...args.content === void 0 ? {} : { content: args.content },
+					...args.previous_content === void 0 ? {} : { previousContent: args.previous_content },
+					...args.starter_content === void 0 ? {} : { starterContent: args.starter_content },
+					...args.lab_mode === void 0 ? {} : { labMode: args.lab_mode },
+					...args.highlight_lines === void 0 ? {} : { highlightLines: args.highlight_lines },
+					...runOutput === void 0 ? {} : { runOutput },
+					...args.runnable === void 0 ? {} : { runnable: args.runnable },
+					...args.local_path === void 0 ? {} : { localPath: args.local_path },
+					...args.renderer === void 0 ? {} : { renderer: args.renderer },
+					...args.html_bundle === void 0 ? {} : { htmlBundle: args.html_bundle },
+					...controls === void 0 ? {} : { controls },
+					...args.auto_play === void 0 ? {} : { autoPlay: args.auto_play },
+					...args.aspect_ratio === void 0 ? {} : { aspectRatio: args.aspect_ratio },
+					...args.scrollable === void 0 ? {} : { scrollable: args.scrollable },
+					...referenceImages === void 0 ? {} : { referenceImages },
+					...args.source_kind === void 0 ? {} : { sourceKind: args.source_kind },
+					...args.uri === void 0 ? {} : { uri: args.uri },
+					...args.preview_image_url === void 0 ? {} : { previewImageUrl: args.preview_image_url },
+					...args.page === void 0 ? {} : { page: args.page },
+					...args.total_pages === void 0 ? {} : { totalPages: args.total_pages },
+					...args.excerpt === void 0 ? {} : { excerpt: args.excerpt },
+					...args.caption === void 0 ? {} : { caption: args.caption },
+					...args.widget_type === void 0 ? {} : { widgetType: args.widget_type },
+					...args.spec === void 0 ? {} : { spec: parseJsonObjectRecord(args.spec, "spec") }
+				}, exec.callId);
+				const normalizedId = args.module_id.trim();
+				const scene = result.state.stage;
+				const mod = scene?.modules[normalizedId];
+				const extraAdvisories = result.bundleBytes === void 0 ? [] : [...collectSimBundleAdvisories(result.bundleBytes)];
+				if (mod?.kind === "widget") {
+					const specBytes = utf8ByteLength(JSON.stringify(mod.spec));
+					if (specBytes > 2048) extraAdvisories.push(`Widget "${mod.widgetType}" spec is ${specBytes} bytes (advisory <= ${WIDGET_SPEC_ADVISORY_MAX_BYTES} bytes); keep declarative specs concise and grow incrementally via stage_patch.`);
+				}
+				const advisories = visualAdvisoriesAfterMutation(result.state, extraAdvisories);
+				return Promise.resolve({
+					ok: true,
+					module_id: normalizedId,
+					kind: args.kind,
+					revision: mod?.revision ?? 1,
+					layout: scene?.layout ?? "focus",
+					active_module_ids: [...scene?.activeModuleIds ?? [normalizedId]],
+					...advisories.length === 0 ? {} : { advisories: [...advisories] }
+				});
+			},
+			presentCall: (args) => ({
+				card: "generic",
+				title: `Present ${args.kind}: ${args.title}`,
+				kind: "other",
+				rawInput: args.module_id
+			})
+		}),
+		defineTool({
+			name: "stage_patch",
+			host: "independent",
+			description: "Apply a surgical incremental update to an already-mounted stage module during TEACHING without rebuilding it: append/highlight canvas blocks, patch lab code lines, hot-update studio params without reloading the iframe, flip source page/excerpt, or merge widget spec updates.",
+			parameters: {
+				beat_id: {
+					type: "string",
+					required: true,
+					description: "Teaching beat identifier."
+				},
+				module_id: {
+					type: "string",
+					required: true,
+					description: "Existing mounted module_id to patch."
+				},
+				title: {
+					type: "string",
+					description: "Optional updated module title."
+				},
+				markdown: {
+					type: "string",
+					description: "Updated top-level markdown for a canvas module."
+				},
+				append_blocks: {
+					type: "array",
+					items: ANNOTATED_BLOCK_ITEM_SCHEMA,
+					description: "Blocks to append on a canvas module."
+				},
+				replace_blocks: {
+					type: "array",
+					items: ANNOTATED_BLOCK_ITEM_SCHEMA,
+					description: "Full replacement blocks on a canvas module."
+				},
+				update_block: ANNOTATED_BLOCK_ITEM_SCHEMA,
+				highlighted_block_id: {
+					type: "string",
+					description: "Block id to highlight on a canvas module."
+				},
+				file_path: {
+					type: "string",
+					description: "Target file path on a lab module."
+				},
+				language: {
+					type: "string",
+					description: "Language identifier when adding a file on a lab module."
+				},
+				patch_mode: {
+					type: "string",
+					enum: ["replace", "hunks"],
+					description: "Code patch mode on a lab module."
+				},
+				base_revision: {
+					type: "integer",
+					description: "Optional optimistic concurrency revision for a lab file."
+				},
+				full_content: {
+					type: "string",
+					description: "Full replacement content when patch_mode is \"replace\"."
+				},
+				hunks: {
+					type: "array",
+					items: {
+						type: "object",
+						additionalProperties: false,
+						properties: {
+							start_line: {
+								type: "integer",
+								required: true
+							},
+							delete_count: {
+								type: "integer",
+								required: true
+							},
+							insert_lines: {
+								type: "array",
+								required: true,
+								items: { type: "string" }
+							},
+							annotation: { type: "string" }
+						}
+					}
+				},
+				highlight_lines: {
+					type: "array",
+					items: { type: "integer" }
+				},
+				lab_mode: {
+					type: "string",
+					enum: [
+						"observe",
+						"editable",
+						"fill-blank",
+						"diff"
+					]
+				},
+				previous_content: { type: "string" },
+				starter_content: { type: "string" },
+				runnable: { type: "boolean" },
+				local_path: { type: "string" },
+				run_output: RUN_OUTPUT_SCHEMA,
+				params: {
+					type: "object",
+					additionalProperties: true,
+					description: "Parameter overrides hot-patched into a running studio module without destroying its iframe."
+				},
+				reference_images: REFERENCE_IMAGES_SCHEMA,
+				page: {
+					type: "integer",
+					description: "Updated 1-based page on a source module."
+				},
+				total_pages: {
+					type: "integer",
+					description: "Updated total page count on a source module."
+				},
+				excerpt: {
+					type: "string",
+					description: "Updated synchronized passage excerpt on a source module."
+				},
+				caption: {
+					type: "string",
+					description: "Updated caption on a source module."
+				},
+				preview_image_url: {
+					type: "string",
+					description: "Updated safe preview image URL on a source module."
+				},
+				spec_patch: {
+					type: "object",
+					additionalProperties: true,
+					description: "Incremental spec patch for a widget module. Supports appendStrokes (whiteboard), upsertNodes/upsertEdges (mindmap), upsertEvents/upsertCausalLinks (timeline), upsertCards (practice_cards), and appendTurns/updateObjectives (roleplay_stage)."
+				}
+			},
+			output: {
+				schema: {
+					type: "object",
+					additionalProperties: false,
+					properties: {
+						ok: {
+							type: "boolean",
+							required: true
+						},
+						module_id: {
+							type: "string",
+							required: true
+						},
+						revision: {
+							type: "integer",
+							required: true
+						},
+						changed_lines: {
+							type: "array",
+							items: { type: "integer" }
+						},
+						advisories: {
+							type: "array",
+							items: { type: "string" }
+						}
+					}
+				},
+				render: (_args, value) => [{
+					type: "text",
+					text: `Stage module "${value.module_id}" patched to rev ${value.revision}.${formatAdvisorySuffix(value.advisories)}`
+				}],
+				presentationMeta: (args, value) => ({
+					courseTool: "stage_patch",
+					beatId: args.beat_id,
+					moduleId: value.module_id,
+					revision: value.revision
+				})
+			},
+			isConcurrencySafe: () => false,
+			execute(args, exec) {
+				const session = requireSession("stage_patch", exec);
+				assertAllowedPhase("stage_patch", service, session, "TEACHING", exec.callId);
+				const params = args.params === void 0 ? void 0 : parseSimParamRecord(args.params, "params");
+				const referenceImages = normalizeReferenceImageInputs(args.reference_images);
+				const result = service.patchStage(session, {
+					beatId: args.beat_id,
+					moduleId: args.module_id,
+					...args.title === void 0 ? {} : { title: args.title },
+					...args.markdown === void 0 ? {} : { markdown: args.markdown },
+					...args.append_blocks === void 0 ? {} : { appendBlocks: args.append_blocks.map(normalizeAnnotatedBlockInput) },
+					...args.replace_blocks === void 0 ? {} : { replaceBlocks: args.replace_blocks.map(normalizeAnnotatedBlockInput) },
+					...args.update_block === void 0 ? {} : { updateBlock: normalizeAnnotatedBlockInput(args.update_block) },
+					...args.highlighted_block_id === void 0 ? {} : { highlightedBlockId: args.highlighted_block_id },
+					...args.file_path === void 0 ? {} : { filePath: args.file_path },
+					...args.language === void 0 ? {} : { language: args.language },
+					...args.patch_mode === void 0 ? {} : { patchMode: args.patch_mode },
+					...extractLabOverlayFields(args),
+					...params === void 0 ? {} : { params },
+					...referenceImages === void 0 ? {} : { referenceImages },
+					...args.page === void 0 ? {} : { page: args.page },
+					...args.total_pages === void 0 ? {} : { totalPages: args.total_pages },
+					...args.excerpt === void 0 ? {} : { excerpt: args.excerpt },
+					...args.caption === void 0 ? {} : { caption: args.caption },
+					...args.preview_image_url === void 0 ? {} : { previewImageUrl: args.preview_image_url },
+					...args.spec_patch === void 0 ? {} : { specPatch: parseJsonObjectRecord(args.spec_patch, "spec_patch") }
+				}, exec.callId);
+				const normalizedId = args.module_id.trim();
+				const mod = result.state.stage?.modules[normalizedId];
+				const advisories = visualAdvisoriesAfterMutation(result.state);
+				return Promise.resolve({
+					ok: true,
+					module_id: normalizedId,
+					revision: mod?.revision ?? 1,
+					...result.changedLines === void 0 ? {} : { changed_lines: [...result.changedLines] },
+					...advisories.length === 0 ? {} : { advisories: [...advisories] }
+				});
+			},
+			presentCall: (args) => ({
+				card: "generic",
+				title: `Update stage module: ${args.module_id}`,
+				kind: "edit",
+				rawInput: args.module_id
+			})
+		}),
+		defineTool({
+			name: "stage_layout",
+			host: "independent",
+			description: "Arrange currently mounted universal stage modules during TEACHING into focus, split-horizontal, split-vertical, or gallery layout without remounting or losing interactive state.",
+			parameters: {
+				layout: {
+					type: "string",
+					required: true,
+					enum: [
+						"focus",
+						"split-horizontal",
+						"split-vertical",
+						"gallery"
+					],
+					description: "Target visual layout mode."
+				},
+				active_module_ids: {
+					type: "array",
+					items: { type: "string" },
+					description: "Optional ordered list of mounted module_id values to show concurrently."
+				}
+			},
+			output: {
+				schema: {
+					type: "object",
+					additionalProperties: false,
+					properties: {
+						ok: {
+							type: "boolean",
+							required: true
+						},
+						layout: {
+							type: "string",
+							enum: [
+								"focus",
+								"split-horizontal",
+								"split-vertical",
+								"gallery"
+							],
+							required: true
+						},
+						active_module_ids: {
+							type: "array",
+							required: true,
+							items: { type: "string" }
+						}
+					}
+				},
+				render: (_args, value) => [{
+					type: "text",
+					text: `Stage layout set to "${value.layout}" (visible: ${value.active_module_ids.join(", ")}).`
+				}],
+				presentationMeta: (_args, value) => ({
+					courseTool: "stage_layout",
+					layout: value.layout,
+					activeModuleIds: value.active_module_ids
+				})
+			},
+			isConcurrencySafe: () => false,
+			execute(args, exec) {
+				const session = requireSession("stage_layout", exec);
+				assertAllowedPhase("stage_layout", service, session, "TEACHING", exec.callId);
+				const scene = service.setStageLayout(session, {
+					layout: args.layout,
+					...args.active_module_ids === void 0 ? {} : { activeModuleIds: args.active_module_ids }
+				}, exec.callId).state.stage;
+				return Promise.resolve({
+					ok: true,
+					layout: scene?.layout ?? args.layout,
+					active_module_ids: [...scene?.activeModuleIds ?? []]
+				});
+			},
+			presentCall: (args) => ({
+				card: "generic",
+				title: `Stage layout: ${args.layout}`,
+				kind: "other",
+				rawInput: args.active_module_ids?.join(", ") ?? args.layout
+			})
+		}),
+		defineTool({
+			name: "speak_beat",
+			host: "independent",
+			description: "Emit the natural spoken narration for one teaching beat during TEACHING in the learner's language. spoken_script must contain natural spoken words only—no LaTeX ($ or \\commands), Markdown code, HTML tags, or raw URLs.",
+			parameters: {
+				beat_id: {
+					type: "string",
+					required: true,
+					description: "Beat identifier matching visual stage updates in this beat."
+				},
+				spoken_script: {
+					type: "string",
+					required: true,
+					description: "Natural spoken narration in the learner's language without LaTeX commands, Markdown syntax, or raw code tokens."
+				},
+				sync_target: {
+					type: "object",
+					additionalProperties: false,
+					description: "Optional visual focus target synchronized when this beat plays.",
+					properties: {
+						pane: {
+							type: "string",
+							enum: [
+								"math",
+								"code",
+								"sim"
+							],
+							description: "Stage pane to focus (optional when module_id is provided)."
+						},
+						math_step_id: {
+							type: "string",
+							description: "Math step_id to highlight when pane is \"math\"."
+						},
+						code_lines: {
+							type: "array",
+							items: { type: "integer" },
+							description: "1-based code lines to highlight when pane is \"code\"."
+						},
+						sim_id: {
+							type: "string",
+							description: "Simulation id to focus when pane is \"sim\"."
+						},
+						module_id: {
+							type: "string",
+							description: "Universal stage module_id to focus."
+						},
+						block_id: {
+							type: "string",
+							description: "Annotated canvas block_id to highlight when focusing a canvas module."
+						}
+					}
+				},
+				speech_rate: {
+					type: "number",
+					default: 1,
+					description: "Relative speech rate multiplier (runtime range [0.7, 1.5])."
+				},
+				pause_after_ms: {
+					type: "integer",
+					default: 300,
+					description: "Pause duration after this beat in milliseconds (runtime range [0, 3000])."
+				},
+				prefetch_hint: {
+					type: "string",
+					description: "Optional brief hint of the next beat for client prefetch display."
+				},
+				speaker: {
+					type: "string",
+					enum: BEAT_SPEAKER_ENUM,
+					description: "Optional speaker role for dual-voice podcast or roleplay dialogue (host/character_a -> primary voice, cohost/character_b -> secondary voice)."
+				}
+			},
+			output: {
+				schema: {
+					type: "object",
+					additionalProperties: false,
+					properties: {
+						ok: {
+							type: "boolean",
+							required: true
+						},
+						beat_id: {
+							type: "string",
+							required: true
+						},
+						beat_seq: {
+							type: "integer",
+							required: true
+						},
+						char_count: {
+							type: "integer",
+							required: true
+						},
+						advisories: {
+							type: "array",
+							items: { type: "string" }
+						}
+					}
+				},
+				render: (_args, value) => [{
+					type: "text",
+					text: `Beat "${value.beat_id}" queued (#${value.beat_seq}, ${value.char_count} chars).${formatAdvisorySuffix(value.advisories)}`
+				}],
+				presentationMeta: (_args, value) => ({
+					courseTool: "speak_beat",
+					beatId: value.beat_id,
+					beatSeq: value.beat_seq,
+					charCount: value.char_count
+				})
+			},
+			isConcurrencySafe: () => false,
+			execute(args, exec) {
+				const session = requireSession("speak_beat", exec);
+				assertAllowedPhase("speak_beat", service, session, "TEACHING", exec.callId);
+				const currentState = service.getState(session);
+				let syncTarget;
+				if (args.sync_target !== void 0) {
+					let resolvedPane = args.sync_target.pane;
+					if (resolvedPane === void 0) {
+						const targetModule = args.sync_target.module_id === void 0 ? void 0 : currentState.stage?.modules[args.sync_target.module_id];
+						resolvedPane = targetModule === void 0 ? currentState.activePane : paneForStageModuleKind(targetModule.kind);
+					}
+					syncTarget = {
+						pane: resolvedPane,
+						...args.sync_target.math_step_id === void 0 ? {} : { mathStepId: args.sync_target.math_step_id },
+						...args.sync_target.code_lines === void 0 ? {} : { codeLines: args.sync_target.code_lines },
+						...args.sync_target.sim_id === void 0 ? {} : { simId: args.sync_target.sim_id },
+						...args.sync_target.module_id === void 0 ? {} : { moduleId: args.sync_target.module_id },
+						...args.sync_target.block_id === void 0 ? {} : { blockId: args.sync_target.block_id }
+					};
+				}
+				const result = service.speakBeat(session, {
+					beatId: args.beat_id,
+					spokenScript: args.spoken_script,
+					...syncTarget === void 0 ? {} : { syncTarget },
+					...args.speech_rate === void 0 ? {} : { speechRate: args.speech_rate },
+					...args.pause_after_ms === void 0 ? {} : { pauseAfterMs: args.pause_after_ms },
+					...args.prefetch_hint === void 0 ? {} : { prefetchHint: args.prefetch_hint },
+					...args.speaker === void 0 ? {} : { speaker: args.speaker }
+				}, exec.callId);
+				const committed = result.state.beats.at(-1);
+				const spokenText = committed?.spokenScript ?? args.spoken_script.trim();
+				const advisories = collectSpokenScriptAdvisories(spokenText);
+				return Promise.resolve({
+					ok: true,
+					beat_id: committed?.beatId ?? args.beat_id.trim(),
+					beat_seq: committed?.beatSeq ?? result.state.beats.length,
+					char_count: spokenText.length,
+					...advisories.length === 0 ? {} : { advisories: [...advisories] }
+				});
+			},
+			presentCall: (args) => ({
+				card: "generic",
+				title: `Speak beat: ${args.beat_id}`,
+				kind: "other",
+				rawInput: args.spoken_script
+			})
+		}),
+		defineTool({
+			name: "checkpoint_prompt",
+			host: "independent",
+			description: "Open an interactive comprehension checkpoint during TEACHING. Transitions the course to CHECKPOINT and concludes the current turn until the student submits an answer or skips.",
+			parameters: {
+				beat_id: {
+					type: "string",
+					required: true,
+					description: "Teaching beat identifier that triggered this checkpoint."
+				},
+				checkpoint_id: {
+					type: "string",
+					required: true,
+					description: "Unique identifier for this checkpoint (e.g. \"cp-1\")."
+				},
+				kind: {
+					type: "string",
+					required: true,
+					enum: [
+						"single_choice",
+						"short_answer",
+						"predict_sim"
+					],
+					description: "Checkpoint interaction format."
+				},
+				question: {
+					type: "string",
+					required: true,
+					description: "Prompt text shown to the student (Markdown and LaTeX allowed)."
+				},
+				spoken_prompt: {
+					type: "string",
+					description: "Optional pure spoken Chinese narration introducing the checkpoint."
+				},
+				options: {
+					type: "array",
+					description: "Selectable options, required (at least 2) when kind is \"single_choice\".",
+					items: {
+						type: "object",
+						additionalProperties: false,
+						properties: {
+							id: {
+								type: "string",
+								required: true,
+								description: "Option key (e.g. \"A\", \"B\")."
+							},
+							label: {
+								type: "string",
+								required: true,
+								description: "Option display text."
+							}
+						}
+					}
+				},
+				anchor: {
+					type: "object",
+					additionalProperties: false,
+					description: "Optional stage anchor tied to this checkpoint.",
+					properties: {
+						pane: {
 							type: "string",
 							required: true,
 							enum: [
 								"math",
 								"code",
-								"sim",
-								"canvas",
-								"lab",
-								"studio",
-								"source",
-								"widget",
-								"general"
-							],
-							description: "Course stage modality for the verified artifact."
+								"sim"
+							]
 						},
-						label: {
+						ref_id: {
 							type: "string",
-							required: true,
-							description: "Short artifact identifier or title."
+							description: "Referenced step_id, file_path, or sim_id."
+						}
+					}
+				},
+				allow_skip: {
+					type: "boolean",
+					default: true,
+					description: "Whether the student may skip this checkpoint."
+				},
+				hints: {
+					type: "array",
+					items: { type: "string" },
+					description: "Optional 1 to 3 progressive hints (1: directional nudge, 2: key clue, 3: worked skeleton) revealed one level at a time without spoiling the answer."
+				}
+			},
+			output: {
+				schema: {
+					type: "object",
+					additionalProperties: false,
+					properties: {
+						ok: {
+							type: "boolean",
+							required: true
+						},
+						checkpoint_id: {
+							type: "string",
+							required: true
+						},
+						state: {
+							type: "string",
+							const: "CHECKPOINT",
+							required: true
+						}
+					}
+				},
+				render: (_args, value) => [{
+					type: "text",
+					text: `Checkpoint "${value.checkpoint_id}" opened; waiting for student response.`
+				}],
+				presentationMeta: (args, value) => ({
+					courseTool: "checkpoint_prompt",
+					beatId: args.beat_id,
+					checkpointId: value.checkpoint_id,
+					kind: args.kind
+				})
+			},
+			isConcurrencySafe: () => false,
+			execute(args, exec) {
+				const session = requireSession("checkpoint_prompt", exec);
+				assertAllowedPhase("checkpoint_prompt", service, session, "TEACHING", exec.callId);
+				const anchor = args.anchor === void 0 ? void 0 : {
+					pane: args.anchor.pane,
+					...args.anchor.ref_id === void 0 ? {} : { refId: args.anchor.ref_id }
+				};
+				service.enterCheckpoint(session, {
+					checkpointId: args.checkpoint_id,
+					beatId: args.beat_id,
+					kind: args.kind,
+					question: args.question,
+					...args.spoken_prompt === void 0 ? {} : { spokenPrompt: args.spoken_prompt },
+					...args.options === void 0 ? {} : { options: args.options },
+					...anchor === void 0 ? {} : { anchor },
+					...args.allow_skip === void 0 ? {} : { allowSkip: args.allow_skip },
+					...args.hints === void 0 ? {} : { hints: args.hints }
+				}, exec.callId);
+				exec.concludeTurn();
+				return Promise.resolve({
+					ok: true,
+					checkpoint_id: args.checkpoint_id.trim(),
+					state: "CHECKPOINT"
+				});
+			},
+			presentCall: (args) => ({
+				card: "generic",
+				title: `Checkpoint: ${args.checkpoint_id}`,
+				kind: "other",
+				rawInput: args.question
+			})
+		}),
+		defineTool({
+			name: "learner_memory",
+			host: "independent",
+			description: "Read or update the learner's cross-session Personal Learning Brain (`course-brain`): record concept mastery & prerequisite edges, add FSRS flashcards, save personal analogies, or log misconception notes for future spaced-repetition reviews.",
+			parameters: {
+				action: {
+					type: "string",
+					required: true,
+					enum: [
+						"read_summary",
+						"upsert_concept",
+						"add_flashcard",
+						"save_analogy",
+						"log_error_note"
+					],
+					description: "Memory operation to perform."
+				},
+				concept_id: {
+					type: "string",
+					description: "Optional stable concept slug for upsert_concept."
+				},
+				label: {
+					type: "string",
+					description: "Concept display name for upsert_concept."
+				},
+				domain: {
+					type: "string",
+					description: "Subject domain (e.g. \"physics\", \"japanese\", \"music\")."
+				},
+				score: {
+					type: "number",
+					description: "Mastery score in [0, 1] for upsert_concept."
+				},
+				prerequisite_ids: {
+					type: "array",
+					items: { type: "string" },
+					description: "Optional prerequisite concept_id values linking to this concept."
+				},
+				front: {
+					type: "string",
+					description: "Flashcard prompt for add_flashcard."
+				},
+				back: {
+					type: "string",
+					description: "Flashcard answer/explanation for add_flashcard."
+				},
+				reading: {
+					type: "string",
+					description: "Optional phonetic reading/IPA/pinyin for add_flashcard."
+				},
+				tags: {
+					type: "array",
+					items: { type: "string" },
+					description: "Optional tags for add_flashcard."
+				},
+				analogy: {
+					type: "string",
+					description: "Personal analogy domain that resonates with this learner."
+				},
+				note: {
+					type: "string",
+					description: "Concise concept note or misconception summary."
+				}
+			},
+			output: {
+				schema: {
+					type: "object",
+					additionalProperties: false,
+					properties: {
+						ok: {
+							type: "boolean",
+							required: true
+						},
+						action: {
+							type: "string",
+							required: true
 						},
 						summary: {
 							type: "string",
-							description: "Brief verification result (e.g. checked formula identity, script output, or source excerpt)."
-						}
-					}
-				}
-			},
-			chapters: OUTLINE_CHAPTERS_SCHEMA,
-			pedagogy_mode: {
-				type: "string",
-				enum: PEDAGOGY_MODE_ENUM,
-				description: "Optional pedagogy mode overriding the planning mode as TEACHING starts."
-			}
-		},
-		output: {
-			schema: {
-				type: "object",
-				additionalProperties: false,
-				properties: {
-					ok: {
-						type: "boolean",
-						required: true
-					},
-					state: {
-						type: "string",
-						const: "TEACHING",
-						required: true
-					},
-					course_id: {
-						type: "string",
-						required: true
-					},
-					title: {
-						type: "string",
-						required: true
-					},
-					beats_count: {
-						type: "integer",
-						required: true
-					},
-					verified_artifacts_count: {
-						type: "integer",
-						required: true
-					}
-				}
-			},
-			render: (_args, value) => [{
-				type: "text",
-				text: `Course outline "${value.title}" committed (${value.beats_count} beats, ${value.verified_artifacts_count} verified artifacts). Teaching tools are now unlocked.`
-			}],
-			presentationMeta: (_args, value) => ({
-				courseTool: "course_commit_outline",
-				courseId: value.course_id,
-				title: value.title,
-				beatsCount: value.beats_count,
-				verifiedArtifactsCount: value.verified_artifacts_count
-			})
-		},
-		isConcurrencySafe: () => false,
-		execute(args, exec) {
-			const session = requireSession("course_commit_outline", exec);
-			assertAllowedPhase("course_commit_outline", service, session, "PLANNING");
-			const verifiedArtifacts = args.verified_artifacts?.map((artifact, index) => {
-				const label = requireNonEmptyString(artifact.label, `verified_artifacts[${index}].label`);
-				return {
-					kind: artifact.kind,
-					label,
-					...artifact.summary === void 0 ? {} : { summary: artifact.summary.trim() }
-				};
-			});
-			const courseId = args.course_id !== void 0 && args.course_id.trim().length > 0 ? args.course_id : `course-${randomUUID().slice(0, 8)}`;
-			const chapters = normalizeChapterInputs(args.chapters);
-			const outline = service.commitOutline(session, {
-				courseId,
-				title: args.title,
-				beatsCount: args.beats_count,
-				...verifiedArtifacts === void 0 ? {} : { verifiedArtifacts },
-				...chapters === void 0 ? {} : { chapters },
-				...args.pedagogy_mode === void 0 ? {} : { pedagogyMode: args.pedagogy_mode }
-			}).state.outline;
-			return Promise.resolve({
-				ok: true,
-				state: "TEACHING",
-				course_id: outline?.courseId ?? courseId.trim(),
-				title: outline?.title ?? args.title.trim(),
-				beats_count: outline?.beatsCount ?? args.beats_count,
-				verified_artifacts_count: outline?.verifiedArtifacts.length ?? 0
-			});
-		},
-		presentCall: (args) => ({
-			card: "generic",
-			title: `Commit course outline: ${args.title}`,
-			kind: "other",
-			rawInput: `${args.title} (${args.beats_count} beats)`
-		})
-	});
-	const courseComplete = defineTool({
-		name: "course_complete",
-		host: "independent",
-		description: "Conclude the active interactive course during TEACHING with a summary, transitioning TEACHING -> COMPLETED while preserving the stage for review.",
-		parameters: { summary: {
-			type: "string",
-			required: true,
-			description: "Concise recap of key concepts, takeaways, and next practice suggestions."
-		} },
-		output: {
-			schema: {
-				type: "object",
-				additionalProperties: false,
-				properties: {
-					ok: {
-						type: "boolean",
-						required: true
-					},
-					state: {
-						type: "string",
-						const: "COMPLETED",
-						required: true
-					},
-					summary: {
-						type: "string",
-						required: true
-					}
-				}
-			},
-			render: (_args, value) => [{
-				type: "text",
-				text: `Course completed (state: COMPLETED). Summary: ${value.summary}`
-			}],
-			presentationMeta: (_args, value) => ({
-				courseTool: "course_complete",
-				summary: value.summary
-			})
-		},
-		isConcurrencySafe: () => false,
-		execute(args, exec) {
-			const session = requireSession("course_complete", exec);
-			assertAllowedPhase("course_complete", service, session, "TEACHING");
-			const summary = requireNonEmptyString(args.summary, "summary");
-			const result = service.completeCourse(session, summary);
-			return Promise.resolve({
-				ok: true,
-				state: "COMPLETED",
-				summary: result.state.lastSummary ?? summary
-			});
-		},
-		presentCall: (args) => ({
-			card: "generic",
-			title: "Complete course",
-			kind: "other",
-			rawInput: args.summary
-		})
-	});
-	const mathAppendStep = defineTool({
-		name: "math_append_step",
-		host: "independent",
-		description: "Append one KaTeX derivation step to the Math Board during TEACHING. Keep latex strictly symbolic (no surrounding $ or $$ delimiters); put spoken explanation in speak_beat.",
-		parameters: {
-			beat_id: {
-				type: "string",
-				required: true,
-				description: "Teaching beat identifier aligning this step with speak_beat."
-			},
-			step_id: {
-				type: "string",
-				required: true,
-				description: "Unique step identifier on the current Math Board (e.g. \"step-1\")."
-			},
-			latex: {
-				type: "string",
-				required: true,
-				description: "Rigorous LaTeX expression without outer $ or $$ delimiters."
-			},
-			label: {
-				type: "string",
-				description: "Short step title or derivation justification (e.g. \"Differentiate both sides\")."
-			},
-			display_mode: {
-				type: "boolean",
-				default: true,
-				description: "True for centered display equation block; false for inline math."
-			},
-			highlight: {
-				type: "boolean",
-				default: true,
-				description: "Whether to immediately focus and highlight this step."
-			},
-			derived_from: {
-				type: "array",
-				items: { type: "string" },
-				description: "Optional list of earlier step_id values this step derives from."
-			},
-			clear_board: {
-				type: "boolean",
-				default: false,
-				description: "Set true to clear existing Math Board steps before appending this step."
-			}
-		},
-		output: {
-			schema: {
-				type: "object",
-				additionalProperties: false,
-				properties: {
-					ok: {
-						type: "boolean",
-						required: true
-					},
-					step_id: {
-						type: "string",
-						required: true
-					},
-					step_index: {
-						type: "integer",
-						required: true
-					},
-					total_steps: {
-						type: "integer",
-						required: true
-					},
-					advisories: {
-						type: "array",
-						items: { type: "string" }
-					}
-				}
-			},
-			render: (_args, value) => [{
-				type: "text",
-				text: `Math step "${value.step_id}" appended (index ${value.step_index}, total ${value.total_steps}).${formatAdvisorySuffix(value.advisories)}`
-			}],
-			presentationMeta: (args, value) => ({
-				courseTool: "math_append_step",
-				beatId: args.beat_id,
-				stepId: value.step_id,
-				stepIndex: value.step_index,
-				totalSteps: value.total_steps
-			})
-		},
-		isConcurrencySafe: () => false,
-		execute(args, exec) {
-			const session = requireSession("math_append_step", exec);
-			assertAllowedPhase("math_append_step", service, session, "TEACHING");
-			const result = service.applyMathStep(session, {
-				beatId: args.beat_id,
-				stepId: args.step_id,
-				latex: args.latex,
-				...args.label === void 0 ? {} : { label: args.label },
-				...args.display_mode === void 0 ? {} : { displayMode: args.display_mode },
-				...args.highlight === void 0 ? {} : { highlight: args.highlight },
-				...args.derived_from === void 0 ? {} : { derivedFrom: args.derived_from },
-				...args.clear_board === void 0 ? {} : { clearBoard: args.clear_board }
-			});
-			const steps = result.state.math.steps;
-			const advisories = visualAdvisoriesAfterMutation(result.state);
-			return Promise.resolve({
-				ok: true,
-				step_id: args.step_id.trim(),
-				step_index: steps.length - 1,
-				total_steps: steps.length,
-				...advisories.length === 0 ? {} : { advisories: [...advisories] }
-			});
-		},
-		presentCall: (args) => ({
-			card: "generic",
-			title: args.label ? `Math step: ${args.label}` : `Math step: ${args.step_id}`,
-			kind: "other",
-			rawInput: args.latex
-		})
-	});
-	const codeApplyPatch = defineTool({
-		name: "code_apply_patch",
-		host: "independent",
-		description: "Initialize or incrementally patch a code buffer on the Code Stage during TEACHING, with optional 1-based line highlights and verified execution output.",
-		parameters: {
-			beat_id: {
-				type: "string",
-				required: true,
-				description: "Teaching beat identifier."
-			},
-			file_path: {
-				type: "string",
-				required: true,
-				description: "Logical file name or relative path on the Code Stage (e.g. \"main.py\")."
-			},
-			language: {
-				type: "string",
-				required: true,
-				description: "Language identifier for Code Stage highlighting (e.g. \"python\", \"typescript\", \"cpp\")."
-			},
-			mode: {
-				type: "string",
-				required: true,
-				enum: ["replace", "hunks"],
-				description: "\"replace\" writes full_content; \"hunks\" applies non-overlapping 1-based line hunks."
-			},
-			base_revision: {
-				type: "integer",
-				description: "Optional optimistic concurrency revision; mismatches fail with COURSE_PATCH_CONFLICT."
-			},
-			full_content: {
-				type: "string",
-				description: "Complete file content, required when mode is \"replace\"."
-			},
-			hunks: {
-				type: "array",
-				description: "Ordered non-overlapping 1-based line edits, required when mode is \"hunks\".",
-				items: {
-					type: "object",
-					additionalProperties: false,
-					properties: {
-						start_line: {
-							type: "integer",
-							required: true,
-							description: "1-based start line (may equal line_count + 1 to append)."
-						},
-						delete_count: {
-							type: "integer",
-							required: true,
-							description: "Number of existing lines deleted starting at start_line (>= 0)."
-						},
-						insert_lines: {
-							type: "array",
-							required: true,
-							items: { type: "string" },
-							description: "Lines inserted at start_line."
-						},
-						annotation: {
-							type: "string",
-							description: "Short teaching annotation anchored to this hunk."
-						}
-					}
-				}
-			},
-			highlight_lines: {
-				type: "array",
-				items: { type: "integer" },
-				description: "1-based line numbers to highlight for the current explanation."
-			},
-			run_output: {
-				type: "object",
-				additionalProperties: false,
-				description: "Optional sandbox execution output to display beside the code.",
-				properties: {
-					command: {
-						type: "string",
-						description: "Executed command string."
-					},
-					stdout: {
-						type: "string",
-						required: true,
-						description: "Captured standard output."
-					},
-					stderr: {
-						type: "string",
-						required: true,
-						description: "Captured standard error."
-					},
-					exit_code: {
-						type: "integer",
-						required: true,
-						description: "Process exit code (0 on success)."
-					}
-				}
-			},
-			lab_mode: {
-				type: "string",
-				enum: [
-					"observe",
-					"editable",
-					"fill-blank",
-					"diff"
-				],
-				description: "Interactive mode of the Code Stage buffer."
-			},
-			previous_content: {
-				type: "string",
-				description: "Optional baseline text for diff mode comparisons."
-			},
-			starter_content: {
-				type: "string",
-				description: "Optional initial code template restored when the learner clicks Reset."
-			},
-			runnable: {
-				type: "boolean",
-				description: "Whether to expose the one-click Run button for this buffer."
-			},
-			local_path: {
-				type: "string",
-				description: "Optional local workspace path bound to this file."
-			}
-		},
-		output: {
-			schema: {
-				type: "object",
-				additionalProperties: false,
-				properties: {
-					ok: {
-						type: "boolean",
-						required: true
-					},
-					file_path: {
-						type: "string",
-						required: true
-					},
-					revision: {
-						type: "integer",
-						required: true
-					},
-					line_count: {
-						type: "integer",
-						required: true
-					},
-					changed_lines: {
-						type: "array",
-						required: true,
-						items: { type: "integer" }
-					},
-					advisories: {
-						type: "array",
-						items: { type: "string" }
-					}
-				}
-			},
-			render: (_args, value) => [{
-				type: "text",
-				text: `Code buffer "${value.file_path}" updated to rev ${value.revision} (${value.line_count} lines).${formatAdvisorySuffix(value.advisories)}`
-			}],
-			presentationMeta: (args, value) => ({
-				courseTool: "code_apply_patch",
-				beatId: args.beat_id,
-				filePath: value.file_path,
-				revision: value.revision,
-				changedLines: value.changed_lines
-			})
-		},
-		isConcurrencySafe: () => false,
-		execute(args, exec) {
-			const session = requireSession("code_apply_patch", exec);
-			assertAllowedPhase("code_apply_patch", service, session, "TEACHING");
-			const hunks = args.hunks?.map((hunk) => ({
-				start_line: hunk.start_line,
-				delete_count: hunk.delete_count,
-				insert_lines: hunk.insert_lines,
-				...hunk.annotation === void 0 ? {} : { annotation: hunk.annotation }
-			}));
-			const runOutput = args.run_output === void 0 ? void 0 : {
-				...args.run_output.command === void 0 ? {} : { command: args.run_output.command },
-				stdout: args.run_output.stdout,
-				stderr: args.run_output.stderr,
-				exit_code: args.run_output.exit_code
-			};
-			const result = service.applyCodePatch(session, {
-				beatId: args.beat_id,
-				filePath: args.file_path,
-				language: args.language,
-				mode: args.mode,
-				...args.base_revision === void 0 ? {} : { baseRevision: args.base_revision },
-				...args.full_content === void 0 ? {} : { fullContent: args.full_content },
-				...hunks === void 0 ? {} : { hunks },
-				...args.highlight_lines === void 0 ? {} : { highlightLines: args.highlight_lines },
-				...runOutput === void 0 ? {} : { runOutput },
-				...args.lab_mode === void 0 ? {} : { labMode: args.lab_mode },
-				...args.previous_content === void 0 ? {} : { previousContent: args.previous_content },
-				...args.starter_content === void 0 ? {} : { starterContent: args.starter_content },
-				...args.runnable === void 0 ? {} : { runnable: args.runnable },
-				...args.local_path === void 0 ? {} : { localPath: args.local_path }
-			});
-			const normalizedPath = args.file_path.trim();
-			const file = result.state.code.files[normalizedPath];
-			const lineCount = file === void 0 || file.content.length === 0 ? 0 : file.content.split("\n").length;
-			const advisories = visualAdvisoriesAfterMutation(result.state);
-			return Promise.resolve({
-				ok: true,
-				file_path: normalizedPath,
-				revision: file?.revision ?? 1,
-				line_count: lineCount,
-				changed_lines: [...result.changedLines ?? []],
-				...advisories.length === 0 ? {} : { advisories: [...advisories] }
-			});
-		},
-		presentCall: (args) => ({
-			card: "generic",
-			title: `Code ${args.mode}: ${args.file_path}`,
-			kind: "edit",
-			rawInput: args.file_path
-		})
-	});
-	const stageMountSim = defineTool({
-		name: "stage_mount_sim",
-		host: "independent",
-		description: "Mount a self-contained Canvas, SVG, HTML, WebGL, or Web Audio interactive demo onto the Interactive Sim / Creative Studio stage during TEACHING with bidirectional controls synced over postMessage.",
-		parameters: {
-			beat_id: {
-				type: "string",
-				required: true,
-				description: "Teaching beat identifier."
-			},
-			sim_id: {
-				type: "string",
-				required: true,
-				description: "Simulation identifier; remounting the same sim_id recreates the sandboxed iframe."
-			},
-			title: {
-				type: "string",
-				required: true,
-				description: "Simulation panel title."
-			},
-			renderer: {
-				type: "string",
-				required: true,
-				enum: [
-					"canvas",
-					"svg",
-					"html",
-					"webgl",
-					"audio"
-				],
-				description: "Primary rendering surface of the simulation or Creative Studio scene."
-			},
-			html_bundle: {
-				type: "string",
-				required: true,
-				description: "Self-contained HTML/JS/CSS bundle (no external network requests)."
-			},
-			controls: {
-				type: "array",
-				required: true,
-				description: "Host-rendered interactive parameter controls synchronized with the simulation.",
-				items: SIM_CONTROL_ITEMS_SCHEMA
-			},
-			auto_play: {
-				type: "boolean",
-				default: true,
-				description: "Whether to start animation immediately after iframe handshake."
-			},
-			aspect_ratio: {
-				type: "string",
-				enum: [
-					"16:9",
-					"4:3",
-					"1:1",
-					"auto",
-					"full"
-				],
-				default: "16:9",
-				description: "Recommended simulation viewport aspect ratio."
-			},
-			scrollable: {
-				type: "boolean",
-				description: "Allow safe scrolling inside the sandboxed iframe (defaults to true for renderer=\"html\")."
-			},
-			reference_images: REFERENCE_IMAGES_SCHEMA
-		},
-		output: {
-			schema: {
-				type: "object",
-				additionalProperties: false,
-				properties: {
-					ok: {
-						type: "boolean",
-						required: true
-					},
-					sim_id: {
-						type: "string",
-						required: true
-					},
-					control_names: {
-						type: "array",
-						required: true,
-						items: { type: "string" }
-					},
-					bundle_bytes: {
-						type: "integer",
-						required: true
-					},
-					advisories: {
-						type: "array",
-						items: { type: "string" }
-					}
-				}
-			},
-			render: (_args, value) => [{
-				type: "text",
-				text: `Simulation "${value.sim_id}" mounted (${value.bundle_bytes} bytes, controls: ${value.control_names.join(", ") || "none"}).${formatAdvisorySuffix(value.advisories)}`
-			}],
-			presentationMeta: (args, value) => ({
-				courseTool: "stage_mount_sim",
-				beatId: args.beat_id,
-				simId: value.sim_id,
-				title: args.title,
-				controlNames: value.control_names
-			})
-		},
-		isConcurrencySafe: () => false,
-		execute(args, exec) {
-			const session = requireSession("stage_mount_sim", exec);
-			assertAllowedPhase("stage_mount_sim", service, session, "TEACHING");
-			const protocolCheck = validateSimHtmlBundleProtocol(args.html_bundle);
-			if (!protocolCheck.ok) throw new CourseError(protocolCheck.message, "COURSE_INVALID_INPUT");
-			const controls = normalizeSimControlInputs(args.controls);
-			const referenceImages = normalizeReferenceImageInputs(args.reference_images);
-			const result = service.mountSim(session, {
-				beatId: args.beat_id,
-				simId: args.sim_id,
-				title: args.title,
-				renderer: args.renderer,
-				htmlBundle: args.html_bundle,
-				controls,
-				...args.auto_play === void 0 ? {} : { autoPlay: args.auto_play },
-				...args.aspect_ratio === void 0 ? {} : { aspectRatio: args.aspect_ratio },
-				...args.scrollable === void 0 ? {} : { scrollable: args.scrollable },
-				...referenceImages === void 0 ? {} : { referenceImages }
-			});
-			const bundleBytes = result.bundleBytes ?? Buffer.byteLength(args.html_bundle, "utf8");
-			const advisories = visualAdvisoriesAfterMutation(result.state, collectSimBundleAdvisories(bundleBytes));
-			return Promise.resolve({
-				ok: true,
-				sim_id: args.sim_id.trim(),
-				control_names: controls.map((control) => control.name.trim()),
-				bundle_bytes: bundleBytes,
-				...advisories.length === 0 ? {} : { advisories: [...advisories] }
-			});
-		},
-		presentCall: (args) => ({
-			card: "generic",
-			title: `Mount simulation: ${args.title}`,
-			kind: "other",
-			rawInput: args.sim_id
-		})
-	});
-	const stagePresent = defineTool({
-		name: "stage_present",
-		host: "independent",
-		description: "Present or update a polymorphic universal stage module during TEACHING: \"canvas\" (Markdown + KaTeX + bilingual/close-reading annotated blocks), \"lab\" (multi-language editable/fill-blank/diff hands-on code workshop), \"studio\" (sandboxed HTML/Canvas/SVG/WebGL/Audio Creative Studio), \"source\" (grounded PDF/Office document, homework image, or web reference), or \"widget\" (declarative interactive micro-widget).",
-		parameters: {
-			beat_id: {
-				type: "string",
-				required: true,
-				description: "Teaching beat identifier."
-			},
-			module_id: {
-				type: "string",
-				required: true,
-				description: "Stable module identifier (e.g. \"poem-canvas\", \"sql-lab\")."
-			},
-			kind: {
-				type: "string",
-				required: true,
-				enum: [
-					"canvas",
-					"lab",
-					"studio",
-					"source",
-					"widget"
-				],
-				description: "Universal stage module kind."
-			},
-			title: {
-				type: "string",
-				required: true,
-				description: "Module header title."
-			},
-			layout: {
-				type: "string",
-				enum: [
-					"focus",
-					"split-horizontal",
-					"split-vertical",
-					"gallery"
-				],
-				description: "Optional stage layout mode to apply immediately."
-			},
-			keep_existing: {
-				type: "boolean",
-				default: false,
-				description: "Keep currently visible modules on screen alongside this module (e.g. Source + Canvas side-by-side)."
-			},
-			subtitle: {
-				type: "string",
-				description: "Optional subtitle for a canvas module."
-			},
-			markdown: {
-				type: "string",
-				description: "Markdown/KaTeX prose for a canvas module."
-			},
-			blocks: {
-				type: "array",
-				description: "Structured close-reading/comparison/annotated blocks for a canvas module.",
-				items: ANNOTATED_BLOCK_ITEM_SCHEMA
-			},
-			highlighted_block_id: {
-				type: "string",
-				description: "Initial highlighted block_id on a canvas module."
-			},
-			file_path: {
-				type: "string",
-				description: "Logical file path for a lab module (e.g. \"query.sql\", \"main.rs\")."
-			},
-			language: {
-				type: "string",
-				description: "Language identifier for a lab module (e.g. \"sql\", \"rust\", \"typescript\")."
-			},
-			content: {
-				type: "string",
-				description: "Code buffer content for a lab module."
-			},
-			previous_content: {
-				type: "string",
-				description: "Baseline code for diff view on a lab module."
-			},
-			starter_content: {
-				type: "string",
-				description: "Starter template restored on Reset in editable/fill-blank lab mode."
-			},
-			lab_mode: {
-				type: "string",
-				enum: [
-					"observe",
-					"editable",
-					"fill-blank",
-					"diff"
-				],
-				description: "Interactive lab mode."
-			},
-			highlight_lines: {
-				type: "array",
-				items: { type: "integer" },
-				description: "1-based lines to highlight in a lab module."
-			},
-			runnable: {
-				type: "boolean",
-				description: "Expose one-click Run button on a lab module."
-			},
-			local_path: {
-				type: "string",
-				description: "Optional local workspace file path bound to a lab module."
-			},
-			run_output: {
-				type: "object",
-				additionalProperties: false,
-				properties: {
-					command: { type: "string" },
-					stdout: {
-						type: "string",
-						required: true
-					},
-					stderr: {
-						type: "string",
-						required: true
-					},
-					exit_code: {
-						type: "integer",
-						required: true
-					}
-				}
-			},
-			renderer: {
-				type: "string",
-				enum: [
-					"canvas",
-					"svg",
-					"html",
-					"webgl",
-					"audio"
-				],
-				description: "Rendering surface for a studio module."
-			},
-			html_bundle: {
-				type: "string",
-				description: "Self-contained HTML/JS/CSS bundle for a studio module."
-			},
-			controls: {
-				type: "array",
-				items: SIM_CONTROL_ITEMS_SCHEMA,
-				description: "Interactive controls for a studio module."
-			},
-			auto_play: {
-				type: "boolean",
-				description: "Start studio animation automatically after handshake."
-			},
-			aspect_ratio: {
-				type: "string",
-				enum: [
-					"16:9",
-					"4:3",
-					"1:1",
-					"auto",
-					"full"
-				],
-				description: "Viewport aspect ratio for a studio module."
-			},
-			scrollable: {
-				type: "boolean",
-				description: "Allow scrolling inside the studio iframe."
-			},
-			reference_images: REFERENCE_IMAGES_SCHEMA,
-			source_kind: {
-				type: "string",
-				enum: [
-					"document",
-					"image",
-					"web"
-				],
-				description: "Grounded material kind for a source module."
-			},
-			uri: {
-				type: "string",
-				description: "Workspace path, dsh-resource:// address, media URL, or https:// URL for a source module."
-			},
-			preview_image_url: {
-				type: "string",
-				description: "Safe data:image/... or blob: rendered page or image preview."
-			},
-			page: {
-				type: "integer",
-				description: "Current 1-based page number for a document source module."
-			},
-			total_pages: {
-				type: "integer",
-				description: "Total page count for a document source module."
-			},
-			excerpt: {
-				type: "string",
-				description: "Synchronized quoted passage or key excerpt for a source module."
-			},
-			caption: {
-				type: "string",
-				description: "Short caption explaining how this source connects to the current beat."
-			},
-			widget_type: {
-				type: "string",
-				description: "Declarative micro-widget type for a widget module. Built-in Wave 1 widgets: \"whiteboard\" (vector/freehand drawing + reference tracing + vision crop), \"mindmap\" (interactive collapsible concept graph + missing-node fill-in), \"timeline\" (multi-track causal timeline + ordering quiz), \"practice_cards\" (flashcard/drag_sort/matching/categorize/cloze_matrix deck), \"roleplay_stage\" (bilingual dialogue theater + phrasebook + objectives)."
-			},
-			spec: {
-				type: "object",
-				additionalProperties: true,
-				description: "Compact declarative JSON specification (prefer <= 1.5 KB) validated per widget_type."
-			}
-		},
-		output: {
-			schema: {
-				type: "object",
-				additionalProperties: false,
-				properties: {
-					ok: {
-						type: "boolean",
-						required: true
-					},
-					module_id: {
-						type: "string",
-						required: true
-					},
-					kind: {
-						type: "string",
-						enum: [
-							"canvas",
-							"lab",
-							"studio",
-							"source",
-							"widget"
-						],
-						required: true
-					},
-					revision: {
-						type: "integer",
-						required: true
-					},
-					layout: {
-						type: "string",
-						enum: [
-							"focus",
-							"split-horizontal",
-							"split-vertical",
-							"gallery"
-						],
-						required: true
-					},
-					active_module_ids: {
-						type: "array",
-						required: true,
-						items: { type: "string" }
-					},
-					advisories: {
-						type: "array",
-						items: { type: "string" }
-					}
-				}
-			},
-			render: (_args, value) => [{
-				type: "text",
-				text: `Stage module "${value.module_id}" (${value.kind}, rev ${value.revision}) presented in ${value.layout} layout (visible: ${value.active_module_ids.join(", ")}).${formatAdvisorySuffix(value.advisories)}`
-			}],
-			presentationMeta: (args, value) => ({
-				courseTool: "stage_present",
-				beatId: args.beat_id,
-				moduleId: value.module_id,
-				kind: value.kind,
-				title: args.title,
-				layout: value.layout,
-				...args.widget_type === void 0 ? {} : { widgetType: args.widget_type }
-			})
-		},
-		isConcurrencySafe: () => false,
-		execute(args, exec) {
-			const session = requireSession("stage_present", exec);
-			assertAllowedPhase("stage_present", service, session, "TEACHING");
-			if (args.kind === "studio" && args.html_bundle !== void 0) {
-				const protocolCheck = validateSimHtmlBundleProtocol(args.html_bundle);
-				if (!protocolCheck.ok) throw new CourseError(protocolCheck.message, "COURSE_INVALID_INPUT");
-			}
-			const controls = args.controls === void 0 ? void 0 : normalizeSimControlInputs(args.controls);
-			const referenceImages = normalizeReferenceImageInputs(args.reference_images);
-			const blocks = args.blocks?.map(normalizeAnnotatedBlockInput);
-			const runOutput = args.run_output === void 0 ? void 0 : {
-				...args.run_output.command === void 0 ? {} : { command: args.run_output.command },
-				stdout: args.run_output.stdout,
-				stderr: args.run_output.stderr,
-				exit_code: args.run_output.exit_code
-			};
-			const result = service.presentStage(session, {
-				beatId: args.beat_id,
-				moduleId: args.module_id,
-				kind: args.kind,
-				title: args.title,
-				...args.layout === void 0 ? {} : { layout: args.layout },
-				...args.keep_existing === void 0 ? {} : { keepExisting: args.keep_existing },
-				...args.subtitle === void 0 ? {} : { subtitle: args.subtitle },
-				...args.markdown === void 0 ? {} : { markdown: args.markdown },
-				...blocks === void 0 ? {} : { blocks },
-				...args.highlighted_block_id === void 0 ? {} : { highlightedBlockId: args.highlighted_block_id },
-				...args.file_path === void 0 ? {} : { filePath: args.file_path },
-				...args.language === void 0 ? {} : { language: args.language },
-				...args.content === void 0 ? {} : { content: args.content },
-				...args.previous_content === void 0 ? {} : { previousContent: args.previous_content },
-				...args.starter_content === void 0 ? {} : { starterContent: args.starter_content },
-				...args.lab_mode === void 0 ? {} : { labMode: args.lab_mode },
-				...args.highlight_lines === void 0 ? {} : { highlightLines: args.highlight_lines },
-				...runOutput === void 0 ? {} : { runOutput },
-				...args.runnable === void 0 ? {} : { runnable: args.runnable },
-				...args.local_path === void 0 ? {} : { localPath: args.local_path },
-				...args.renderer === void 0 ? {} : { renderer: args.renderer },
-				...args.html_bundle === void 0 ? {} : { htmlBundle: args.html_bundle },
-				...controls === void 0 ? {} : { controls },
-				...args.auto_play === void 0 ? {} : { autoPlay: args.auto_play },
-				...args.aspect_ratio === void 0 ? {} : { aspectRatio: args.aspect_ratio },
-				...args.scrollable === void 0 ? {} : { scrollable: args.scrollable },
-				...referenceImages === void 0 ? {} : { referenceImages },
-				...args.source_kind === void 0 ? {} : { sourceKind: args.source_kind },
-				...args.uri === void 0 ? {} : { uri: args.uri },
-				...args.preview_image_url === void 0 ? {} : { previewImageUrl: args.preview_image_url },
-				...args.page === void 0 ? {} : { page: args.page },
-				...args.total_pages === void 0 ? {} : { totalPages: args.total_pages },
-				...args.excerpt === void 0 ? {} : { excerpt: args.excerpt },
-				...args.caption === void 0 ? {} : { caption: args.caption },
-				...args.widget_type === void 0 ? {} : { widgetType: args.widget_type },
-				...args.spec === void 0 ? {} : { spec: parseJsonObjectRecord(args.spec, "spec") }
-			});
-			const normalizedId = args.module_id.trim();
-			const scene = result.state.stage;
-			const mod = scene?.modules[normalizedId];
-			const extraAdvisories = result.bundleBytes === void 0 ? [] : [...collectSimBundleAdvisories(result.bundleBytes)];
-			if (mod?.kind === "widget") {
-				const specBytes = utf8ByteLength(JSON.stringify(mod.spec));
-				if (specBytes > 2048) extraAdvisories.push(`Widget "${mod.widgetType}" spec is ${specBytes} bytes (advisory <= ${WIDGET_SPEC_ADVISORY_MAX_BYTES} bytes); keep declarative specs concise and grow incrementally via stage_patch.`);
-			}
-			const advisories = visualAdvisoriesAfterMutation(result.state, extraAdvisories);
-			return Promise.resolve({
-				ok: true,
-				module_id: normalizedId,
-				kind: args.kind,
-				revision: mod?.revision ?? 1,
-				layout: scene?.layout ?? "focus",
-				active_module_ids: [...scene?.activeModuleIds ?? [normalizedId]],
-				...advisories.length === 0 ? {} : { advisories: [...advisories] }
-			});
-		},
-		presentCall: (args) => ({
-			card: "generic",
-			title: `Present ${args.kind}: ${args.title}`,
-			kind: "other",
-			rawInput: args.module_id
-		})
-	});
-	const stagePatch = defineTool({
-		name: "stage_patch",
-		host: "independent",
-		description: "Apply a surgical incremental update to an already-mounted stage module during TEACHING without rebuilding it: append/highlight canvas blocks, patch lab code lines, hot-update studio params without reloading the iframe, flip source page/excerpt, or merge widget spec updates.",
-		parameters: {
-			beat_id: {
-				type: "string",
-				required: true,
-				description: "Teaching beat identifier."
-			},
-			module_id: {
-				type: "string",
-				required: true,
-				description: "Existing mounted module_id to patch."
-			},
-			title: {
-				type: "string",
-				description: "Optional updated module title."
-			},
-			markdown: {
-				type: "string",
-				description: "Updated top-level markdown for a canvas module."
-			},
-			append_blocks: {
-				type: "array",
-				items: ANNOTATED_BLOCK_ITEM_SCHEMA,
-				description: "Blocks to append on a canvas module."
-			},
-			replace_blocks: {
-				type: "array",
-				items: ANNOTATED_BLOCK_ITEM_SCHEMA,
-				description: "Full replacement blocks on a canvas module."
-			},
-			update_block: ANNOTATED_BLOCK_ITEM_SCHEMA,
-			highlighted_block_id: {
-				type: "string",
-				description: "Block id to highlight on a canvas module."
-			},
-			file_path: {
-				type: "string",
-				description: "Target file path on a lab module."
-			},
-			language: {
-				type: "string",
-				description: "Language identifier when adding a file on a lab module."
-			},
-			patch_mode: {
-				type: "string",
-				enum: ["replace", "hunks"],
-				description: "Code patch mode on a lab module."
-			},
-			base_revision: {
-				type: "integer",
-				description: "Optional optimistic concurrency revision for a lab file."
-			},
-			full_content: {
-				type: "string",
-				description: "Full replacement content when patch_mode is \"replace\"."
-			},
-			hunks: {
-				type: "array",
-				items: {
-					type: "object",
-					additionalProperties: false,
-					properties: {
-						start_line: {
-							type: "integer",
 							required: true
-						},
-						delete_count: {
-							type: "integer",
-							required: true
-						},
-						insert_lines: {
-							type: "array",
-							required: true,
-							items: { type: "string" }
-						},
-						annotation: { type: "string" }
-					}
-				}
-			},
-			highlight_lines: {
-				type: "array",
-				items: { type: "integer" }
-			},
-			lab_mode: {
-				type: "string",
-				enum: [
-					"observe",
-					"editable",
-					"fill-blank",
-					"diff"
-				]
-			},
-			previous_content: { type: "string" },
-			starter_content: { type: "string" },
-			runnable: { type: "boolean" },
-			local_path: { type: "string" },
-			run_output: {
-				type: "object",
-				additionalProperties: false,
-				properties: {
-					command: { type: "string" },
-					stdout: {
-						type: "string",
-						required: true
-					},
-					stderr: {
-						type: "string",
-						required: true
-					},
-					exit_code: {
-						type: "integer",
-						required: true
-					}
-				}
-			},
-			params: {
-				type: "object",
-				additionalProperties: true,
-				description: "Parameter overrides hot-patched into a running studio module without destroying its iframe."
-			},
-			reference_images: REFERENCE_IMAGES_SCHEMA,
-			page: {
-				type: "integer",
-				description: "Updated 1-based page on a source module."
-			},
-			total_pages: {
-				type: "integer",
-				description: "Updated total page count on a source module."
-			},
-			excerpt: {
-				type: "string",
-				description: "Updated synchronized passage excerpt on a source module."
-			},
-			caption: {
-				type: "string",
-				description: "Updated caption on a source module."
-			},
-			preview_image_url: {
-				type: "string",
-				description: "Updated safe preview image URL on a source module."
-			},
-			spec_patch: {
-				type: "object",
-				additionalProperties: true,
-				description: "Incremental spec patch for a widget module. Supports appendStrokes (whiteboard), upsertNodes/upsertEdges (mindmap), upsertEvents/upsertCausalLinks (timeline), upsertCards (practice_cards), and appendTurns/updateObjectives (roleplay_stage)."
-			}
-		},
-		output: {
-			schema: {
-				type: "object",
-				additionalProperties: false,
-				properties: {
-					ok: {
-						type: "boolean",
-						required: true
-					},
-					module_id: {
-						type: "string",
-						required: true
-					},
-					revision: {
-						type: "integer",
-						required: true
-					},
-					changed_lines: {
-						type: "array",
-						items: { type: "integer" }
-					},
-					advisories: {
-						type: "array",
-						items: { type: "string" }
-					}
-				}
-			},
-			render: (_args, value) => [{
-				type: "text",
-				text: `Stage module "${value.module_id}" patched to rev ${value.revision}.${formatAdvisorySuffix(value.advisories)}`
-			}],
-			presentationMeta: (args, value) => ({
-				courseTool: "stage_patch",
-				beatId: args.beat_id,
-				moduleId: value.module_id,
-				revision: value.revision
-			})
-		},
-		isConcurrencySafe: () => false,
-		execute(args, exec) {
-			const session = requireSession("stage_patch", exec);
-			assertAllowedPhase("stage_patch", service, session, "TEACHING");
-			const hunks = args.hunks?.map((hunk) => ({
-				start_line: hunk.start_line,
-				delete_count: hunk.delete_count,
-				insert_lines: hunk.insert_lines,
-				...hunk.annotation === void 0 ? {} : { annotation: hunk.annotation }
-			}));
-			const runOutput = args.run_output === void 0 ? void 0 : {
-				...args.run_output.command === void 0 ? {} : { command: args.run_output.command },
-				stdout: args.run_output.stdout,
-				stderr: args.run_output.stderr,
-				exit_code: args.run_output.exit_code
-			};
-			const params = args.params === void 0 ? void 0 : parseSimParamRecord(args.params, "params");
-			const referenceImages = normalizeReferenceImageInputs(args.reference_images);
-			const result = service.patchStage(session, {
-				beatId: args.beat_id,
-				moduleId: args.module_id,
-				...args.title === void 0 ? {} : { title: args.title },
-				...args.markdown === void 0 ? {} : { markdown: args.markdown },
-				...args.append_blocks === void 0 ? {} : { appendBlocks: args.append_blocks.map(normalizeAnnotatedBlockInput) },
-				...args.replace_blocks === void 0 ? {} : { replaceBlocks: args.replace_blocks.map(normalizeAnnotatedBlockInput) },
-				...args.update_block === void 0 ? {} : { updateBlock: normalizeAnnotatedBlockInput(args.update_block) },
-				...args.highlighted_block_id === void 0 ? {} : { highlightedBlockId: args.highlighted_block_id },
-				...args.file_path === void 0 ? {} : { filePath: args.file_path },
-				...args.language === void 0 ? {} : { language: args.language },
-				...args.patch_mode === void 0 ? {} : { patchMode: args.patch_mode },
-				...args.base_revision === void 0 ? {} : { baseRevision: args.base_revision },
-				...args.full_content === void 0 ? {} : { fullContent: args.full_content },
-				...hunks === void 0 ? {} : { hunks },
-				...args.highlight_lines === void 0 ? {} : { highlightLines: args.highlight_lines },
-				...runOutput === void 0 ? {} : { runOutput },
-				...args.lab_mode === void 0 ? {} : { labMode: args.lab_mode },
-				...args.previous_content === void 0 ? {} : { previousContent: args.previous_content },
-				...args.starter_content === void 0 ? {} : { starterContent: args.starter_content },
-				...args.runnable === void 0 ? {} : { runnable: args.runnable },
-				...args.local_path === void 0 ? {} : { localPath: args.local_path },
-				...params === void 0 ? {} : { params },
-				...referenceImages === void 0 ? {} : { referenceImages },
-				...args.page === void 0 ? {} : { page: args.page },
-				...args.total_pages === void 0 ? {} : { totalPages: args.total_pages },
-				...args.excerpt === void 0 ? {} : { excerpt: args.excerpt },
-				...args.caption === void 0 ? {} : { caption: args.caption },
-				...args.preview_image_url === void 0 ? {} : { previewImageUrl: args.preview_image_url },
-				...args.spec_patch === void 0 ? {} : { specPatch: parseJsonObjectRecord(args.spec_patch, "spec_patch") }
-			});
-			const normalizedId = args.module_id.trim();
-			const mod = result.state.stage?.modules[normalizedId];
-			const advisories = visualAdvisoriesAfterMutation(result.state);
-			return Promise.resolve({
-				ok: true,
-				module_id: normalizedId,
-				revision: mod?.revision ?? 1,
-				...result.changedLines === void 0 ? {} : { changed_lines: [...result.changedLines] },
-				...advisories.length === 0 ? {} : { advisories: [...advisories] }
-			});
-		},
-		presentCall: (args) => ({
-			card: "generic",
-			title: `Update stage module: ${args.module_id}`,
-			kind: "edit",
-			rawInput: args.module_id
-		})
-	});
-	const stageLayout = defineTool({
-		name: "stage_layout",
-		host: "independent",
-		description: "Arrange currently mounted universal stage modules during TEACHING into focus, split-horizontal, split-vertical, or gallery layout without remounting or losing interactive state.",
-		parameters: {
-			layout: {
-				type: "string",
-				required: true,
-				enum: [
-					"focus",
-					"split-horizontal",
-					"split-vertical",
-					"gallery"
-				],
-				description: "Target visual layout mode."
-			},
-			active_module_ids: {
-				type: "array",
-				items: { type: "string" },
-				description: "Optional ordered list of mounted module_id values to show concurrently."
-			}
-		},
-		output: {
-			schema: {
-				type: "object",
-				additionalProperties: false,
-				properties: {
-					ok: {
-						type: "boolean",
-						required: true
-					},
-					layout: {
-						type: "string",
-						enum: [
-							"focus",
-							"split-horizontal",
-							"split-vertical",
-							"gallery"
-						],
-						required: true
-					},
-					active_module_ids: {
-						type: "array",
-						required: true,
-						items: { type: "string" }
-					}
-				}
-			},
-			render: (_args, value) => [{
-				type: "text",
-				text: `Stage layout set to "${value.layout}" (visible: ${value.active_module_ids.join(", ")}).`
-			}],
-			presentationMeta: (_args, value) => ({
-				courseTool: "stage_layout",
-				layout: value.layout,
-				activeModuleIds: value.active_module_ids
-			})
-		},
-		isConcurrencySafe: () => false,
-		execute(args, exec) {
-			const session = requireSession("stage_layout", exec);
-			assertAllowedPhase("stage_layout", service, session, "TEACHING");
-			const scene = service.setStageLayout(session, {
-				layout: args.layout,
-				...args.active_module_ids === void 0 ? {} : { activeModuleIds: args.active_module_ids }
-			}).state.stage;
-			return Promise.resolve({
-				ok: true,
-				layout: scene?.layout ?? args.layout,
-				active_module_ids: [...scene?.activeModuleIds ?? []]
-			});
-		},
-		presentCall: (args) => ({
-			card: "generic",
-			title: `Stage layout: ${args.layout}`,
-			kind: "other",
-			rawInput: args.active_module_ids?.join(", ") ?? args.layout
-		})
-	});
-	const speakBeat = defineTool({
-		name: "speak_beat",
-		host: "independent",
-		description: "Emit the natural spoken narration for one teaching beat during TEACHING in the learner's language. spoken_script must contain natural spoken words only—no LaTeX ($ or \\commands), Markdown code, HTML tags, or raw URLs.",
-		parameters: {
-			beat_id: {
-				type: "string",
-				required: true,
-				description: "Beat identifier matching visual stage updates in this beat."
-			},
-			spoken_script: {
-				type: "string",
-				required: true,
-				description: "Natural spoken narration in the learner's language without LaTeX commands, Markdown syntax, or raw code tokens."
-			},
-			sync_target: {
-				type: "object",
-				additionalProperties: false,
-				description: "Optional visual focus target synchronized when this beat plays.",
-				properties: {
-					pane: {
-						type: "string",
-						enum: [
-							"math",
-							"code",
-							"sim"
-						],
-						description: "Stage pane to focus (optional when module_id is provided)."
-					},
-					math_step_id: {
-						type: "string",
-						description: "Math step_id to highlight when pane is \"math\"."
-					},
-					code_lines: {
-						type: "array",
-						items: { type: "integer" },
-						description: "1-based code lines to highlight when pane is \"code\"."
-					},
-					sim_id: {
-						type: "string",
-						description: "Simulation id to focus when pane is \"sim\"."
-					},
-					module_id: {
-						type: "string",
-						description: "Universal stage module_id to focus."
-					},
-					block_id: {
-						type: "string",
-						description: "Annotated canvas block_id to highlight when focusing a canvas module."
-					}
-				}
-			},
-			speech_rate: {
-				type: "number",
-				default: 1,
-				description: "Relative speech rate multiplier (runtime range [0.7, 1.5])."
-			},
-			pause_after_ms: {
-				type: "integer",
-				default: 300,
-				description: "Pause duration after this beat in milliseconds (runtime range [0, 3000])."
-			},
-			prefetch_hint: {
-				type: "string",
-				description: "Optional brief hint of the next beat for client prefetch display."
-			},
-			speaker: {
-				type: "string",
-				enum: BEAT_SPEAKER_ENUM,
-				description: "Optional speaker role for dual-voice podcast or roleplay dialogue (host/character_a -> primary voice, cohost/character_b -> secondary voice)."
-			}
-		},
-		output: {
-			schema: {
-				type: "object",
-				additionalProperties: false,
-				properties: {
-					ok: {
-						type: "boolean",
-						required: true
-					},
-					beat_id: {
-						type: "string",
-						required: true
-					},
-					beat_seq: {
-						type: "integer",
-						required: true
-					},
-					char_count: {
-						type: "integer",
-						required: true
-					},
-					advisories: {
-						type: "array",
-						items: { type: "string" }
-					}
-				}
-			},
-			render: (_args, value) => [{
-				type: "text",
-				text: `Beat "${value.beat_id}" queued (#${value.beat_seq}, ${value.char_count} chars).${formatAdvisorySuffix(value.advisories)}`
-			}],
-			presentationMeta: (_args, value) => ({
-				courseTool: "speak_beat",
-				beatId: value.beat_id,
-				beatSeq: value.beat_seq,
-				charCount: value.char_count
-			})
-		},
-		isConcurrencySafe: () => false,
-		execute(args, exec) {
-			const session = requireSession("speak_beat", exec);
-			assertAllowedPhase("speak_beat", service, session, "TEACHING");
-			const currentState = service.getState(session);
-			let syncTarget;
-			if (args.sync_target !== void 0) {
-				let resolvedPane = args.sync_target.pane;
-				if (resolvedPane === void 0) {
-					const targetModule = args.sync_target.module_id === void 0 ? void 0 : currentState.stage?.modules[args.sync_target.module_id];
-					resolvedPane = targetModule === void 0 ? currentState.activePane : paneForStageModuleKind(targetModule.kind);
-				}
-				syncTarget = {
-					pane: resolvedPane,
-					...args.sync_target.math_step_id === void 0 ? {} : { mathStepId: args.sync_target.math_step_id },
-					...args.sync_target.code_lines === void 0 ? {} : { codeLines: args.sync_target.code_lines },
-					...args.sync_target.sim_id === void 0 ? {} : { simId: args.sync_target.sim_id },
-					...args.sync_target.module_id === void 0 ? {} : { moduleId: args.sync_target.module_id },
-					...args.sync_target.block_id === void 0 ? {} : { blockId: args.sync_target.block_id }
-				};
-			}
-			const result = service.speakBeat(session, {
-				beatId: args.beat_id,
-				spokenScript: args.spoken_script,
-				...syncTarget === void 0 ? {} : { syncTarget },
-				...args.speech_rate === void 0 ? {} : { speechRate: args.speech_rate },
-				...args.pause_after_ms === void 0 ? {} : { pauseAfterMs: args.pause_after_ms },
-				...args.prefetch_hint === void 0 ? {} : { prefetchHint: args.prefetch_hint },
-				...args.speaker === void 0 ? {} : { speaker: args.speaker }
-			});
-			const committed = result.state.beats.at(-1);
-			const spokenText = committed?.spokenScript ?? args.spoken_script.trim();
-			const advisories = collectSpokenScriptAdvisories(spokenText);
-			return Promise.resolve({
-				ok: true,
-				beat_id: committed?.beatId ?? args.beat_id.trim(),
-				beat_seq: committed?.beatSeq ?? result.state.beats.length,
-				char_count: spokenText.length,
-				...advisories.length === 0 ? {} : { advisories: [...advisories] }
-			});
-		},
-		presentCall: (args) => ({
-			card: "generic",
-			title: `Speak beat: ${args.beat_id}`,
-			kind: "other",
-			rawInput: args.spoken_script
-		})
-	});
-	const checkpointPrompt = defineTool({
-		name: "checkpoint_prompt",
-		host: "independent",
-		description: "Open an interactive comprehension checkpoint during TEACHING. Transitions the course to CHECKPOINT and concludes the current turn until the student submits an answer or skips.",
-		parameters: {
-			beat_id: {
-				type: "string",
-				required: true,
-				description: "Teaching beat identifier that triggered this checkpoint."
-			},
-			checkpoint_id: {
-				type: "string",
-				required: true,
-				description: "Unique identifier for this checkpoint (e.g. \"cp-1\")."
-			},
-			kind: {
-				type: "string",
-				required: true,
-				enum: [
-					"single_choice",
-					"short_answer",
-					"predict_sim"
-				],
-				description: "Checkpoint interaction format."
-			},
-			question: {
-				type: "string",
-				required: true,
-				description: "Prompt text shown to the student (Markdown and LaTeX allowed)."
-			},
-			spoken_prompt: {
-				type: "string",
-				description: "Optional pure spoken Chinese narration introducing the checkpoint."
-			},
-			options: {
-				type: "array",
-				description: "Selectable options, required (at least 2) when kind is \"single_choice\".",
-				items: {
-					type: "object",
-					additionalProperties: false,
-					properties: {
-						id: {
-							type: "string",
-							required: true,
-							description: "Option key (e.g. \"A\", \"B\")."
-						},
-						label: {
-							type: "string",
-							required: true,
-							description: "Option display text."
 						}
 					}
-				}
+				},
+				render: (_args, value) => [{
+					type: "text",
+					text: value.summary
+				}],
+				presentationMeta: (_args, value) => ({
+					courseTool: "learner_memory",
+					action: value.action,
+					summary: value.summary
+				})
 			},
-			anchor: {
-				type: "object",
-				additionalProperties: false,
-				description: "Optional stage anchor tied to this checkpoint.",
-				properties: {
-					pane: {
-						type: "string",
-						required: true,
-						enum: [
-							"math",
-							"code",
-							"sim"
-						]
-					},
-					ref_id: {
-						type: "string",
-						description: "Referenced step_id, file_path, or sim_id."
+			isConcurrencySafe: () => false,
+			async execute(args, exec) {
+				const session = requireSession("learner_memory", exec);
+				if (session.header.origin === "side" || session.header.origin === "subagent") throw new CourseError(`tool "learner_memory" is forbidden inside a ${session.header.origin} session`, "COURSE_TOOL_FORBIDDEN_IN_STATE");
+				const state = service.getState(session);
+				const courseTitle = state.outline?.title ?? state.planningTopic ?? void 0;
+				switch (args.action) {
+					case "read_summary": {
+						const snap = service.brain.getSnapshot();
+						const ctxBlock = service.brain.buildLearnerPromptContext(state.outline?.topic ?? state.planningTopic);
+						return {
+							ok: true,
+							action: args.action,
+							summary: ctxBlock.length > 0 ? `${ctxBlock}\n(Courses indexed: ${snap.courses.length}, Mastery nodes: ${snap.masteryNodes.length}, FSRS due: ${snap.dueCount})` : `Personal Learning Brain is currently empty (${snap.courses.length} courses, ${snap.cards.length} cards).`
+						};
+					}
+					case "upsert_concept": {
+						const label = requireNonEmptyString(args.label ?? "", "label");
+						const score = args.score ?? .6;
+						const node = await service.brain.upsertMasteryNode({
+							conceptId: args.concept_id,
+							label,
+							domain: args.domain,
+							score,
+							notes: args.note,
+							sourceSessionId: session.id,
+							prerequisiteIds: args.prerequisite_ids
+						});
+						return {
+							ok: true,
+							action: args.action,
+							summary: `Recorded mastery node "${node.label}" (${Math.round(node.score * 100)}%, domain: ${node.domain}).`
+						};
+					}
+					case "add_flashcard": {
+						const front = requireNonEmptyString(args.front ?? "", "front");
+						const back = requireNonEmptyString(args.back ?? "", "back");
+						const cardId = `mem-${randomUUID().slice(0, 8)}`;
+						const card = await service.brain.upsertCard({
+							cardId,
+							front,
+							back,
+							reading: args.reading,
+							tags: args.tags,
+							sourceSessionId: session.id,
+							sourceCourseTitle: courseTitle
+						});
+						return {
+							ok: true,
+							action: args.action,
+							summary: `Added FSRS flashcard "${card.front}" (${card.cardId}) to spaced-repetition deck.`
+						};
+					}
+					case "save_analogy": {
+						const analogy = requireNonEmptyString(args.analogy ?? "", "analogy");
+						const profile = await service.brain.addAnalogy(analogy);
+						return {
+							ok: true,
+							action: args.action,
+							summary: `Saved personal analogy preference "${analogy}" (total: ${profile.analogies.length}).`
+						};
+					}
+					case "log_error_note": {
+						const note = requireNonEmptyString(args.note ?? "", "note");
+						await service.brain.recordErrorNote(session.id, note);
+						return {
+							ok: true,
+							action: args.action,
+							summary: `Logged review misconception note: ${note}`
+						};
 					}
 				}
 			},
-			allow_skip: {
-				type: "boolean",
-				default: true,
-				description: "Whether the student may skip this checkpoint."
-			},
-			hints: {
-				type: "array",
-				items: { type: "string" },
-				description: "Optional 1 to 3 progressive hints (1: directional nudge, 2: key clue, 3: worked skeleton) revealed one level at a time without spoiling the answer."
-			}
-		},
-		output: {
-			schema: {
-				type: "object",
-				additionalProperties: false,
-				properties: {
-					ok: {
-						type: "boolean",
-						required: true
-					},
-					checkpoint_id: {
-						type: "string",
-						required: true
-					},
-					state: {
-						type: "string",
-						const: "CHECKPOINT",
-						required: true
-					}
-				}
-			},
-			render: (_args, value) => [{
-				type: "text",
-				text: `Checkpoint "${value.checkpoint_id}" opened; waiting for student response.`
-			}],
-			presentationMeta: (args, value) => ({
-				courseTool: "checkpoint_prompt",
-				beatId: args.beat_id,
-				checkpointId: value.checkpoint_id,
-				kind: args.kind
+			presentCall: (args) => ({
+				card: "generic",
+				title: `Learner memory: ${args.action}`,
+				kind: "other",
+				rawInput: args.label ?? args.front ?? args.analogy ?? args.note ?? args.action
 			})
-		},
-		isConcurrencySafe: () => false,
-		execute(args, exec) {
-			const session = requireSession("checkpoint_prompt", exec);
-			assertAllowedPhase("checkpoint_prompt", service, session, "TEACHING");
-			const anchor = args.anchor === void 0 ? void 0 : {
-				pane: args.anchor.pane,
-				...args.anchor.ref_id === void 0 ? {} : { refId: args.anchor.ref_id }
-			};
-			service.enterCheckpoint(session, {
-				checkpointId: args.checkpoint_id,
-				beatId: args.beat_id,
-				kind: args.kind,
-				question: args.question,
-				...args.spoken_prompt === void 0 ? {} : { spokenPrompt: args.spoken_prompt },
-				...args.options === void 0 ? {} : { options: args.options },
-				...anchor === void 0 ? {} : { anchor },
-				...args.allow_skip === void 0 ? {} : { allowSkip: args.allow_skip },
-				...args.hints === void 0 ? {} : { hints: args.hints }
-			});
-			exec.concludeTurn();
-			return Promise.resolve({
-				ok: true,
-				checkpoint_id: args.checkpoint_id.trim(),
-				state: "CHECKPOINT"
-			});
-		},
-		presentCall: (args) => ({
-			card: "generic",
-			title: `Checkpoint: ${args.checkpoint_id}`,
-			kind: "other",
-			rawInput: args.question
 		})
-	});
-	const learnerMemory = defineTool({
-		name: "learner_memory",
-		host: "independent",
-		description: "Read or update the learner's cross-session Personal Learning Brain (`course-brain`): record concept mastery & prerequisite edges, add FSRS flashcards, save personal analogies, or log misconception notes for future spaced-repetition reviews.",
-		parameters: {
-			action: {
-				type: "string",
-				required: true,
-				enum: [
-					"read_summary",
-					"upsert_concept",
-					"add_flashcard",
-					"save_analogy",
-					"log_error_note"
-				],
-				description: "Memory operation to perform."
-			},
-			concept_id: {
-				type: "string",
-				description: "Optional stable concept slug for upsert_concept."
-			},
-			label: {
-				type: "string",
-				description: "Concept display name for upsert_concept."
-			},
-			domain: {
-				type: "string",
-				description: "Subject domain (e.g. \"physics\", \"japanese\", \"music\")."
-			},
-			score: {
-				type: "number",
-				description: "Mastery score in [0, 1] for upsert_concept."
-			},
-			prerequisite_ids: {
-				type: "array",
-				items: { type: "string" },
-				description: "Optional prerequisite concept_id values linking to this concept."
-			},
-			front: {
-				type: "string",
-				description: "Flashcard prompt for add_flashcard."
-			},
-			back: {
-				type: "string",
-				description: "Flashcard answer/explanation for add_flashcard."
-			},
-			reading: {
-				type: "string",
-				description: "Optional phonetic reading/IPA/pinyin for add_flashcard."
-			},
-			tags: {
-				type: "array",
-				items: { type: "string" },
-				description: "Optional tags for add_flashcard."
-			},
-			analogy: {
-				type: "string",
-				description: "Personal analogy domain that resonates with this learner."
-			},
-			note: {
-				type: "string",
-				description: "Concise concept note or misconception summary."
-			}
+	];
+	const enabledTools = service.getConfig().enableLegacyStemTools ? allTools : allTools.filter((tool) => !LEGACY_STEM_TOOL_NAMES.has(tool.name));
+	const byName = new Map(enabledTools.map((tool) => [tool.name, tool]));
+	const disclosedSessions = /* @__PURE__ */ new WeakSet();
+	const isDisclosedForScope = (name, scope) => {
+		const session = sessionOfScope(scope);
+		if (session === void 0) return true;
+		if (session.header.origin === "side" || session.header.origin === "subagent") return false;
+		const state = service.getState(session);
+		if (state.phase !== "IDLE" || state.outline !== null || state.planningTopic !== null) disclosedSessions.add(session);
+		if (disclosedSessions.has(session)) return true;
+		return name === "course_start_planning";
+	};
+	const progressiveRegistry = {
+		get(name, scope) {
+			const tool = byName.get(name);
+			if (tool === void 0) return void 0;
+			return isDisclosedForScope(name, scope) ? tool : void 0;
 		},
-		output: {
-			schema: {
-				type: "object",
-				additionalProperties: false,
-				properties: {
-					ok: {
-						type: "boolean",
-						required: true
-					},
-					action: {
-						type: "string",
-						required: true
-					},
-					summary: {
-						type: "string",
-						required: true
-					}
-				}
-			},
-			render: (_args, value) => [{
-				type: "text",
-				text: value.summary
-			}],
-			presentationMeta: (_args, value) => ({
-				courseTool: "learner_memory",
-				action: value.action,
-				summary: value.summary
-			})
-		},
-		isConcurrencySafe: () => false,
-		async execute(args, exec) {
-			const session = requireSession("learner_memory", exec);
-			if (session.header.origin === "side" || session.header.origin === "subagent") throw new CourseError(`tool "learner_memory" is forbidden inside a ${session.header.origin} session`, "COURSE_TOOL_FORBIDDEN_IN_STATE");
+		getAll(scope) {
+			const session = sessionOfScope(scope);
+			if (session === void 0) return enabledTools;
+			if (session.header.origin === "side" || session.header.origin === "subagent") return [];
 			const state = service.getState(session);
-			const courseTitle = state.outline?.title ?? state.planningTopic ?? void 0;
-			switch (args.action) {
-				case "read_summary": {
-					const snap = service.brain.getSnapshot();
-					const ctxBlock = service.brain.buildLearnerPromptContext(state.outline?.topic ?? state.planningTopic);
-					return {
-						ok: true,
-						action: args.action,
-						summary: ctxBlock.length > 0 ? `${ctxBlock}\n(Courses indexed: ${snap.courses.length}, Mastery nodes: ${snap.masteryNodes.length}, FSRS due: ${snap.dueCount})` : `Personal Learning Brain is currently empty (${snap.courses.length} courses, ${snap.cards.length} cards).`
-					};
-				}
-				case "upsert_concept": {
-					const label = requireNonEmptyString(args.label ?? "", "label");
-					const score = args.score ?? .6;
-					const node = await service.brain.upsertMasteryNode({
-						conceptId: args.concept_id,
-						label,
-						domain: args.domain,
-						score,
-						notes: args.note,
-						sourceSessionId: session.id,
-						prerequisiteIds: args.prerequisite_ids
-					});
-					return {
-						ok: true,
-						action: args.action,
-						summary: `Recorded mastery node "${node.label}" (${Math.round(node.score * 100)}%, domain: ${node.domain}).`
-					};
-				}
-				case "add_flashcard": {
-					const front = requireNonEmptyString(args.front ?? "", "front");
-					const back = requireNonEmptyString(args.back ?? "", "back");
-					const cardId = `mem-${randomUUID().slice(0, 8)}`;
-					const card = await service.brain.upsertCard({
-						cardId,
-						front,
-						back,
-						reading: args.reading,
-						tags: args.tags,
-						sourceSessionId: session.id,
-						sourceCourseTitle: courseTitle
-					});
-					return {
-						ok: true,
-						action: args.action,
-						summary: `Added FSRS flashcard "${card.front}" (${card.cardId}) to spaced-repetition deck.`
-					};
-				}
-				case "save_analogy": {
-					const analogy = requireNonEmptyString(args.analogy ?? "", "analogy");
-					const profile = await service.brain.addAnalogy(analogy);
-					return {
-						ok: true,
-						action: args.action,
-						summary: `Saved personal analogy preference "${analogy}" (total: ${profile.analogies.length}).`
-					};
-				}
-				case "log_error_note": {
-					const note = requireNonEmptyString(args.note ?? "", "note");
-					await service.brain.recordErrorNote(session.id, note);
-					return {
-						ok: true,
-						action: args.action,
-						summary: `Logged review misconception note: ${note}`
-					};
-				}
-			}
-		},
-		presentCall: (args) => ({
-			card: "generic",
-			title: `Learner memory: ${args.action}`,
-			kind: "other",
-			rawInput: args.label ?? args.front ?? args.analogy ?? args.note ?? args.action
-		})
-	});
+			if (state.phase !== "IDLE" || state.outline !== null || state.planningTopic !== null) disclosedSessions.add(session);
+			if (disclosedSessions.has(session)) return enabledTools;
+			return [courseStartPlanning];
+		}
+	};
+	if (typeof ctx.tools.include === "function") return ctx.effect(() => ctx.tools.include(progressiveRegistry), "course: progressive tools");
 	return ctx.effect(function* () {
-		yield ctx.tools.register(courseStartPlanning);
-		yield ctx.tools.register(courseCommitOutline);
-		yield ctx.tools.register(courseComplete);
-		yield ctx.tools.register(mathAppendStep);
-		yield ctx.tools.register(codeApplyPatch);
-		yield ctx.tools.register(stageMountSim);
-		yield ctx.tools.register(stagePresent);
-		yield ctx.tools.register(stagePatch);
-		yield ctx.tools.register(stageLayout);
-		yield ctx.tools.register(speakBeat);
-		yield ctx.tools.register(checkpointPrompt);
-		yield ctx.tools.register(learnerMemory);
+		for (const tool of enabledTools) yield ctx.tools.register(tool);
 	}, "course: tools");
 }
+//#endregion
+//#region lib/types/prompts.js
+/**
+* Phase-scoped system prompt sections, Teaching Assistant Q&A prompt, and bundled
+* `interactive-course` skill registration for `@deepseek-ai/dsh-course`.
+* @module @deepseek-ai/dsh-course/prompts
+*/
+/** SystemPrompt section name for dynamic phase-scoped course instructions. */
+const COURSE_PROMPT_SECTION_NAME = "course:phase-guidance";
+/** SystemPrompt section name injected inside forked Q&A Teaching Assistant child sessions. */
+const COURSE_QA_TUTOR_SECTION_NAME = "course:qa-tutor";
+/** Bundled core skill name registered on `ctx.skills` for on-demand course guidance. */
+const COURSE_SKILL_NAME = "interactive-course";
+/** Complete list of bundled course skills shipped with `@deepseek-ai/dsh-course`. */
+const COURSE_BUNDLED_SKILL_NAMES = [COURSE_SKILL_NAME, ...[
+	"pedagogy-languages",
+	"pedagogy-humanities",
+	"pedagogy-visual-design",
+	"pedagogy-coding-lab",
+	"pedagogy-stem",
+	"pedagogy-exam-coach",
+	"pedagogy-communication",
+	"pedagogy-life-craft"
+]];
+/**
+* Resolve the absolute filesystem directory containing the packaged `skills/*.md` files.
+* Works identically from both source-plane `src/prompts.ts` and built `lib/index.js`.
+* @returns absolute path to the bundled `skills/` directory.
+*/
+function resolveCourseSkillsDir() {
+	return fileURLToPath(new URL("../skills", import.meta.url));
+}
+/**
+* Resolve the absolute filesystem path of the packaged `skills/interactive-course.md` file.
+* Works identically from both source-plane `src/prompts.ts` and built `lib/index.js`.
+* @returns absolute file path to `skills/interactive-course.md`.
+*/
+function resolveCourseSkillPath() {
+	return join(resolveCourseSkillsDir(), `${COURSE_SKILL_NAME}.md`);
+}
+/**
+* Parse YAML frontmatter (`name`, `description`, optional `whenToUse`) and Markdown body
+* from a bundled course skill file.
+* @param raw - raw UTF-8 Markdown content starting with `---` frontmatter.
+* @returns parsed skill metadata and body content.
+* @throws {CourseError} if frontmatter or required metadata fields are missing.
+*/
+function parseCourseSkillMarkdown(raw) {
+	const normalized = raw.replace(/\r\n/g, "\n");
+	const match = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(normalized);
+	if (match === null) throw new CourseError("course skill markdown is missing YAML frontmatter", "COURSE_INVALID_INPUT");
+	const frontmatterText = match[1] ?? "";
+	const body = (match[2] ?? "").trim();
+	const fields = {};
+	for (const line of frontmatterText.split("\n")) {
+		const trimmed = line.trim();
+		if (trimmed.length === 0 || trimmed.startsWith("#")) continue;
+		const sep = trimmed.indexOf(":");
+		if (sep <= 0) continue;
+		const key = trimmed.slice(0, sep).trim();
+		fields[key] = trimmed.slice(sep + 1).trim().replace(/^["']|["']$/g, "");
+	}
+	const name = fields["name"]?.trim() ?? "";
+	const description = fields["description"]?.trim() ?? "";
+	const whenToUse = fields["whenToUse"]?.trim();
+	if (name.length === 0 || description.length === 0 || body.length === 0) throw new CourseError("course skill markdown requires non-empty name, description, and body", "COURSE_INVALID_INPUT");
+	return {
+		name,
+		description,
+		...whenToUse === void 0 || whenToUse.length === 0 ? {} : { whenToUse },
+		content: body
+	};
+}
+/**
+* Load and parse the bundled `interactive-course` skill Markdown from disk.
+* @param skillPath - optional override path; defaults to {@link resolveCourseSkillPath}.
+* @returns resolved file path and parsed skill definition.
+*/
+function loadCourseSkillMarkdown(skillPath = resolveCourseSkillPath()) {
+	return {
+		path: skillPath,
+		skill: parseCourseSkillMarkdown(readFileSync(skillPath, "utf8"))
+	};
+}
+/**
+* Load all bundled course skills (`interactive-course` + 8 domain pedagogy skills)
+* and any user-authored `*.md` skills inside an optional `customSkillsDir`.
+* @param options - optional custom user pedagogy skill directory.
+* @returns ordered list of loaded skill entries.
+* @throws {CourseError} if an explicitly configured `customSkillsDir` does not exist or is not a directory.
+*/
+function loadAllCourseSkills(options = {}) {
+	const bundledDir = resolveCourseSkillsDir();
+	const loaded = [];
+	for (const name of COURSE_BUNDLED_SKILL_NAMES) {
+		const filePath = join(bundledDir, `${name}.md`);
+		const { skill } = loadCourseSkillMarkdown(filePath);
+		loaded.push({
+			path: filePath,
+			source: "bundled",
+			skill
+		});
+	}
+	const customDir = options.customSkillsDir?.trim();
+	if (customDir !== void 0 && customDir.length > 0) {
+		if (!existsSync(customDir) || !statSync(customDir).isDirectory()) throw new CourseError(`configured customSkillsDir "${customDir}" does not exist or is not a directory`, "COURSE_INVALID_INPUT");
+		const entries = readdirSync(customDir).filter((entry) => entry.endsWith(".md")).sort();
+		for (const fileName of entries) {
+			const filePath = join(customDir, fileName);
+			const { skill } = loadCourseSkillMarkdown(filePath);
+			loaded.push({
+				path: filePath,
+				source: "custom",
+				skill
+			});
+		}
+	}
+	return loaded;
+}
+const PEDAGOGY_MODE_GUIDANCE = {
+	lecture: "Structured guided lecture: explain concepts clearly step-by-step with synchronized visuals and periodic comprehension checkpoints.",
+	socratic: "Socratic questioning mode: lead with targeted guiding questions via `checkpoint_prompt` (always include 2–3 progressive `hints`) rather than immediately revealing full solutions.",
+	workshop: "Hands-on workshop mode: keep an editable `lab`, `whiteboard`, or interactive `studio` front and center, ask the learner to build/run/draw, and critique their submitted work.",
+	feynman: "Feynman teach-back mode: ask the learner to explain the concept back in their own words (typed or spoken via voice input) in `checkpoint_prompt`, then pinpoint gaps and analogies.",
+	roleplay: "Immersive roleplay mode: run realistic scenario turns on `roleplay_stage`, alternate `speak_beat.speaker` (`character_a` / `character_b`) for distinct voices, and gently coach phrasing after each turn.",
+	podcast: "Dual-voice podcast mode: deliver an engaging two-host conversation alternating `speak_beat.speaker` between `\"host\"` (explainer) and `\"cohost\"` (curious questioner/summarizer) with clean visual anchors.",
+	deep_read: "Close-reading seminar mode: keep `source` and annotated `canvas` side-by-side (`split-horizontal`), unpack key terms/translations/citations line by line, and ask interpretive checkpoints.",
+	drill: "Focused exam/skill drill mode: use `practice_cards` and rapid `checkpoint_prompt` challenges with 3-level progressive `hints`, diagnosing misconceptions right away."
+};
+const STEERING_SIGNAL_GUIDANCE = {
+	slower: "Learner requested a SLOWER pace: break the next concept into smaller steps, check prerequisites, and avoid skipping intermediate reasoning.",
+	faster: "Learner requested a FASTER pace: tighten explanations, skip basic recaps, and move directly to deeper insights or harder challenges.",
+	analogy: "Learner requested a DIFFERENT ANALOGY: re-explain the current idea using a fresh concrete everyday metaphor or visual diagram before moving on.",
+	hands_on: "Learner requested HANDS-ON PRACTICE now: switch to an interactive exercise (`lab`, `widget`, `studio`, or `checkpoint_prompt`) so they can immediately try it themselves."
+};
+/**
+* Render concise phase-scoped course instructions for the current Session state.
+* Returns `''` in `IDLE` and for forked side/subagent sessions so normal non-course
+* chats incur zero system-prompt and KV-cache overhead.
+* @param state - current projected {@link CourseState} of the Session.
+* @param sessionOrigin - Session header origin (`'side'` / `'subagent'` suppress main-course guidance).
+* @returns phase guidance text, or empty string when inactive.
+*/
+function renderCoursePhasePrompt(state, sessionOrigin, learnerMemoryContext) {
+	if (sessionOrigin === "side" || sessionOrigin === "subagent") return "";
+	const memoryBlock = learnerMemoryContext?.trim() ?? "";
+	const appendMemory = (lines) => {
+		if (memoryBlock.length > 0) lines.push(memoryBlock);
+		return lines.join("\n");
+	};
+	switch (state.phase) {
+		case "IDLE":
+		case "COMPLETED": return "";
+		case "PLANNING": {
+			const details = [];
+			if (state.planningTopic !== null) details.push(`Topic: ${state.planningTopic}`);
+			if (state.planningGoal !== null) details.push(`Goal: ${state.planningGoal}`);
+			if (state.planningTargetLevel !== null) details.push(`Level: ${state.planningTargetLevel}`);
+			if (state.pedagogyMode !== void 0) details.push(`Pedagogy mode: ${state.pedagogyMode}`);
+			if (state.planningBeatsCount !== null && state.planningBeatsCount !== void 0) details.push(`Planned beats: ${state.planningBeatsCount}`);
+			if (state.planningChapters !== void 0 && state.planningChapters.length > 0) {
+				const included = state.planningChapters.filter((ch) => ch.included).map((ch) => ch.title);
+				details.push(`Included chapters (${included.length}/${state.planningChapters.length}): ${included.join(", ")}`);
+			}
+			return appendMemory([
+				`[Course Phase: PLANNING${details.length > 0 ? ` (${details.join("; ")})` : ""}]`,
+				"Teaching stage tools are locked until you prepare relevant artifacts and call `course_commit_outline`.",
+				"Before calling `course_commit_outline`:",
+				"1. Match verification to the subject: verify formulas/code with `bash`/Python for STEM or coding lessons; inspect attached PDFs/slides via `document_render` for source-grounded lessons; check key excerpts and terminology for languages/humanities/design.",
+				"2. Run executable code examples to confirm they run cleanly.",
+				"3. Ensure any interactive simulation or Creative Studio HTML is self-contained (zero external URLs), compact (<= 4 KB / 4096 bytes), and implements `window.DshSim` or the `dsh-course-sim/v1` handshake (`HOST_INIT` -> `SIM_INIT_ACK`).",
+				"4. Call `course_commit_outline` with the lesson title, beat count, optional `chapters`, and `verified_artifacts` to enter TEACHING."
+			]);
+		}
+		case "TEACHING": {
+			const outline = state.outline;
+			const lines = [
+				`[Course Phase: TEACHING${outline === null ? "" : ` (${outline.title}; beat ${state.beats.length}/${outline.beatsCount})`}]`,
+				"Follow these strict beat-pacing, stage, and narration rules:",
+				"- Choose the best stage primitive for the subject via `stage_present` / `stage_patch` / `stage_layout`: `widget` (PREFER compact <= 1.5 KB JSON Wave 1 interactive suites: `whiteboard`, `mindmap`, `timeline`, `practice_cards`, `roleplay_stage`, grown incrementally via `stage_patch`), `canvas` (Markdown + KaTeX + parallel translation & clickable term annotations), `lab` (multi-language `observe | editable | fill-blank | diff` hands-on code), `studio` (open sandboxed `html | canvas | svg | webgl | audio` with hot-patchable params), `source` (side-by-side PDF/Office/image/web material grounded via `document_render`), or legacy STEM tools (`math_append_step`, `code_apply_patch`, `stage_mount_sim`).",
+				"- Strictly alternate 1 visual stage action (`stage_present`, `stage_patch`, `math_append_step`, `code_apply_patch`, or `stage_mount_sim`) -> 1 `speak_beat` sharing the same `beat_id`. NEVER batch 2+ consecutive silent visual calls before speaking.",
+				"- Emit 1 to 3 beats per turn; keep each `speak_beat.spoken_script` concise (~60-150 CJK characters or ~35-70 English words).",
+				"- Insert `checkpoint_prompt` at key conceptual turns to check learner understanding; attach 2–3 progressive `hints` when the question invites reasoning.",
+				"- `speak_beat.spoken_script` MUST be pure natural spoken language matching the learner's language: NEVER include `$`, LaTeX commands (`\\frac`, `\\sqrt`), backticks, Markdown (`**`, `#`, `[text](url)`, code fences), HTML tags, raw URLs, or raw ASCII formula operators (`x^2`, `a_n`, `<=`, `>=`). Natural multilingual terms, music notes, and chemical symbols are fine.",
+				"- Any `stage_mount_sim` or `studio` `html_bundle` MUST be self-contained, compact (<= 4 KB / 4096 bytes), and use `window.DshSim` (or implement `dsh-course-sim/v1` with `SIM_INIT_ACK`). Prefer `stage_patch({ params })` to hot-update studio parameters without reloading the iframe.",
+				"- Use `learner_memory` when the learner masters a key concept, requests a memorable flashcard, or shares a helpful personal analogy.",
+				"- When the lesson is finished, call `course_complete` with a concise `summary`."
+			];
+			if (state.pedagogyMode !== void 0) lines.push(`[Pedagogy Mode: ${state.pedagogyMode}] ${PEDAGOGY_MODE_GUIDANCE[state.pedagogyMode]}`);
+			const latestSteer = state.steeringHistory?.at(-1);
+			if (latestSteer !== void 0) {
+				const noteSuffix = latestSteer.note ? ` Learner note: ${latestSteer.note}` : "";
+				lines.push(`[Learner Steering Cue] ${STEERING_SIGNAL_GUIDANCE[latestSteer.signal]}${noteSuffix}`);
+			}
+			return appendMemory(lines);
+		}
+		case "CHECKPOINT": {
+			const cp = state.activeCheckpoint;
+			return ["[Course Phase: CHECKPOINT]", `Waiting for the learner to submit or skip ${cp === null ? "active checkpoint" : `checkpoint "${cp.checkpointId}"`}. Do not call course stage or lifecycle tools until the checkpoint is settled.`].join("\n");
+		}
+		case "PAUSED_QA": return ["[Course Phase: PAUSED_QA]", "The main lesson is paused while the learner asks a question in a forked Q&A side session. Wait until the learner returns to class before continuing."].join("\n");
+		/* v8 ignore next 2 -- exhaustive switch; TypeScript narrows all CoursePhase variants */
+		default: return assertNever(state.phase, "CoursePhase");
+	}
+}
+/**
+* Build the scoped Teaching Assistant system prompt injected into a forked Q&A side Session.
+* @param serializedContext - structured stage anchor context captured when raising a hand.
+* @returns concise tutor guidance keeping the side session focused on the circled anchor.
+*/
+function buildCourseQaTutorPrompt(serializedContext) {
+	const focusPreview = serializedContext.trim();
+	return [
+		"[Course Q&A Teaching Assistant]",
+		"You are answering a learner who paused an interactive lesson to ask about a specific circled item on the Course Stage.",
+		"- Focus directly on the circled anchor and the learner's question; reply in the learner's language and go straight to the core insight concisely unless the learner explicitly asks for a full derivation.",
+		"- Write crisp plain paragraphs (math notation allowed); avoid multi-level headings (`##`/`###`), horizontal dividers (`---`), or long essay outlines.",
+		`- NEVER call main-course lifecycle, stage, or learner-memory tools (${COURSE_TOOL_NAMES.map((name) => `\`${name}\``).join(", ")}).`,
+		...focusPreview.length === 0 ? [] : [
+			"",
+			"Captured stage context:",
+			focusPreview
+		]
+	].join("\n");
+}
+/**
+* Register the dynamic phase-scoped course prompt section on `ctx.systemPrompt`.
+* Produces zero text while a Session is `IDLE` (no KV-cache overhead for normal chats).
+* @param ctx - plugin context providing `systemPrompt`.
+* @param service - authoritative {@link CourseService} instance.
+* @returns Cordis effect disposer removing the prompt section.
+*/
+function registerCoursePrompts(ctx, service) {
+	const order = ctx.systemPrompt.getSectionOrder("PLAN_POLICY") + 20;
+	return ctx.systemPrompt.section({
+		name: COURSE_PROMPT_SECTION_NAME,
+		order,
+		interpolate: false,
+		retirement: "Interactive course mode is no longer active; course-phase instructions no longer apply.",
+		text: (context) => {
+			if (context.agent === void 0) return "";
+			const session = context.agent.session;
+			const state = service.getState(session);
+			const memory = state.phase === "PLANNING" || state.phase === "TEACHING" ? service.brain.buildLearnerPromptContext(state.outline?.topic ?? state.planningTopic) : "";
+			return renderCoursePhasePrompt(state, session.header.origin, memory);
+		}
+	});
+}
+/**
+* Register the Teaching Assistant tutor prompt section scoped to one forked Q&A child agent.
+* @param agentCtx - child agent Cordis context providing `systemPrompt`.
+* @param qaSessionId - child Q&A SessionId used as an extra guard against cross-session leakage.
+* @param serializedContext - serialized circled anchor context captured on raise-hand.
+* @returns Cordis effect disposer removing the tutor section.
+*/
+function registerCourseQaTutorPrompt(agentCtx, qaSessionId, serializedContext) {
+	const systemPrompt = agentCtx.get("systemPrompt");
+	if (systemPrompt === void 0) return () => {};
+	const order = systemPrompt.getSectionOrder("PLAN_POLICY") + 25;
+	const promptText = buildCourseQaTutorPrompt(serializedContext);
+	return systemPrompt.section({
+		name: COURSE_QA_TUTOR_SECTION_NAME,
+		order,
+		interpolate: false,
+		text: (context) => {
+			if (context.agent?.session.id !== qaSessionId) return "";
+			return promptText;
+		}
+	});
+}
+/**
+* Register all bundled course skills (`interactive-course` + 8 domain pedagogy skills)
+* plus any custom user Markdown pedagogy skills configured via `customSkillsDir`.
+* @param ctx - plugin context providing `skills`.
+* @param options - optional custom pedagogy skill directory.
+* @returns composite Cordis effect disposer removing every registered skill.
+*/
+function registerCourseSkills(ctx, options = {}) {
+	const entries = loadAllCourseSkills(options);
+	const disposers = [];
+	try {
+		for (const entry of entries) disposers.push(ctx.skills.register({
+			name: entry.skill.name,
+			description: entry.skill.description,
+			...entry.skill.whenToUse === void 0 ? {} : { whenToUse: entry.skill.whenToUse },
+			content: entry.skill.content,
+			source: entry.source,
+			path: entry.path,
+			provider: "dsh-course",
+			invocation: {
+				modelInvocable: true,
+				userInvocable: true
+			}
+		}));
+	} catch (error) {
+		for (let i = disposers.length - 1; i >= 0; i -= 1) disposers[i]?.();
+		throw error;
+	}
+	return () => {
+		for (let i = disposers.length - 1; i >= 0; i -= 1) disposers[i]?.();
+	};
+}
+//#endregion
+//#region lib/types/qa-context.js
+/**
+* Pure Q&A circled-anchor context serializer shared by Host (`qa-fork.ts`) and
+* Client (`QaOverlay.tsx`), plus deterministic Mock answer streaming chunks.
+* Zero Node/DOM/Cordis dependencies.
+* @module @deepseek-ai/dsh-course/qa-context
+*/
+/**
+* Serialize one circled stage anchor (`math` step, `code` line range, or `sim` parameter snapshot)
+* into a self-contained prompt block and UI summary.
+* @param stage - current three-in-one stage snapshot at the moment the learner raised a hand.
+* @param anchor - circled stage anchor.
+* @param customQuestion - optional explicit learner question.
+* @returns structured {@link SerializedQaContext}.
+*/
+function serializeQaAnchorContext(stage, anchor, customQuestion) {
+	const beatLine = stage.beatId !== null ? `Beat: ${stage.beatId}` : "Beat: not started";
+	const narrationLine = stage.spokenScript ? `Narration: ${stage.spokenScript}` : void 0;
+	if (anchor.moduleId !== void 0 && stage.stageModules !== void 0) {
+		const mod = stage.stageModules[anchor.moduleId];
+		if (mod !== void 0) switch (mod.kind) {
+			case "canvas": {
+				const block = anchor.refId === void 0 ? mod.blocks.find((item) => item.blockId === mod.highlightedBlockId) : mod.blocks.find((item) => item.blockId === anchor.refId);
+				const focusLabel = block?.title ?? block?.blockId ?? mod.title;
+				const excerptText = anchor.excerpt ?? block?.content ?? mod.markdown ?? mod.title;
+				const defaultQuestion = customQuestion?.trim() || `Explain "${focusLabel}" in "${mod.title}" in more detail.`;
+				const lines = [
+					"[Course Q&A Context · Annotated Canvas]",
+					beatLine,
+					`Module: ${mod.title} (moduleId=${mod.moduleId})`,
+					...block === void 0 ? [] : [`Block: ${block.blockId} (${block.kind})`],
+					`Passage: ${excerptText}`,
+					...block?.parallelContent ? [`Parallel note: ${block.parallelContent}`] : [],
+					...narrationLine ? [narrationLine] : [],
+					`Learner question: ${defaultQuestion}`
+				];
+				return {
+					pane: anchor.pane,
+					title: `${mod.title} · ${focusLabel}`,
+					summary: excerptText.slice(0, 140),
+					defaultQuestion,
+					promptBlock: lines.join("\n")
+				};
+			}
+			case "lab": {
+				const filePath = anchor.refId ?? mod.activeFilePath ?? "unknown-file";
+				const file = mod.files[filePath];
+				const rawLines = file ? file.content.replace(/\r\n/g, "\n").split("\n") : [];
+				const requestedLines = anchor.lines && anchor.lines.length > 0 ? [...new Set(anchor.lines)].sort((a, b) => a - b) : file?.highlightLines && file.highlightLines.length > 0 ? [...file.highlightLines] : [];
+				const rangeLabel = requestedLines.length === 1 ? `L${requestedLines[0]}` : requestedLines.length > 1 ? `L${requestedLines[0]}-L${requestedLines[requestedLines.length - 1]}` : "entire file";
+				const snippet = rawLines.length > 0 && requestedLines.length > 0 ? requestedLines.map((ln) => `> ${ln} | ${rawLines[ln - 1] ?? ""}`) : anchor.excerpt ? [`> ${anchor.excerpt}`] : [];
+				const defaultQuestion = customQuestion?.trim() || `Explain ${filePath} (${rangeLabel}) in "${mod.title}".`;
+				const lines = [
+					"[Course Q&A Context · Interactive Lab]",
+					beatLine,
+					`Module: ${mod.title} (moduleId=${mod.moduleId}, mode=${mod.mode})`,
+					`File: ${filePath} (language=${file?.language ?? "text"})`,
+					`Lines: ${rangeLabel}`,
+					...snippet.length > 0 ? ["Code snippet:", ...snippet] : [],
+					...narrationLine ? [narrationLine] : [],
+					`Learner question: ${defaultQuestion}`
+				];
+				return {
+					pane: anchor.pane,
+					title: `${filePath} · ${rangeLabel}`,
+					summary: `${mod.title} (${filePath} ${rangeLabel})`,
+					defaultQuestion,
+					promptBlock: lines.join("\n")
+				};
+			}
+			case "studio": {
+				const params = Object.keys(stage.simParams).length > 0 ? stage.simParams : mod.sim.params;
+				const paramText = Object.entries(params).map(([k, v]) => `${k}=${String(v)}`).join(", ") || "default parameters";
+				const defaultQuestion = customQuestion?.trim() || `Explain what is happening in "${mod.title}" under (${paramText}).`;
+				const lines = [
+					"[Course Q&A Context · Creative Studio]",
+					beatLine,
+					`Module: ${mod.title} (moduleId=${mod.moduleId}, renderer=${mod.sim.renderer})`,
+					`Parameters: ${paramText}`,
+					...anchor.excerpt ? [`Readouts / excerpt: ${anchor.excerpt}`] : [],
+					...narrationLine ? [narrationLine] : [],
+					`Learner question: ${defaultQuestion}`
+				];
+				return {
+					pane: anchor.pane,
+					title: `${mod.title} · snapshot`,
+					summary: `${mod.title} | ${paramText}`,
+					defaultQuestion,
+					promptBlock: lines.join("\n")
+				};
+			}
+			case "source": {
+				const pageLabel = mod.page === void 0 ? "" : mod.totalPages === void 0 ? ` (page ${mod.page})` : ` (page ${mod.page}/${mod.totalPages})`;
+				const excerptText = anchor.excerpt ?? mod.excerpt ?? mod.caption ?? mod.uri;
+				const defaultQuestion = customQuestion?.trim() || `Explain this part of source "${mod.title}"${pageLabel}.`;
+				const lines = [
+					"[Course Q&A Context · Grounded Source]",
+					beatLine,
+					`Source: ${mod.title}${pageLabel} (${mod.sourceKind}, uri=${mod.uri})`,
+					...excerptText ? [`Excerpt: ${excerptText}`] : [],
+					...narrationLine ? [narrationLine] : [],
+					`Learner question: ${defaultQuestion}`
+				];
+				return {
+					pane: anchor.pane,
+					title: `${mod.title}${pageLabel}`,
+					summary: excerptText.slice(0, 140),
+					defaultQuestion,
+					promptBlock: lines.join("\n")
+				};
+			}
+			case "widget": {
+				const widgetLines = summarizeWidgetForQa(mod.widgetType, mod.spec, anchor.refId);
+				const defaultQuestion = customQuestion?.trim() || `Explain the "${mod.title}" interactive view.`;
+				const lines = [
+					"[Course Q&A Context · Interactive Widget]",
+					beatLine,
+					`Widget: ${mod.title} (type=${mod.widgetType}, moduleId=${mod.moduleId})`,
+					...widgetLines,
+					...anchor.excerpt ? [`Excerpt: ${anchor.excerpt}`] : [],
+					...narrationLine ? [narrationLine] : [],
+					`Learner question: ${defaultQuestion}`
+				];
+				return {
+					pane: anchor.pane,
+					title: mod.title,
+					summary: anchor.excerpt ?? mod.title,
+					defaultQuestion,
+					promptBlock: lines.join("\n")
+				};
+			}
+		}
+	}
+	switch (anchor.pane) {
+		case "math": {
+			const targetId = anchor.refId ?? stage.highlightedMathStepId;
+			const step = targetId !== null ? stage.mathSteps.find((item) => item.stepId === targetId) : stage.mathSteps.at(-1);
+			const stepId = step?.stepId ?? targetId ?? "unknown-step";
+			const label = step?.label ?? anchor.excerpt ?? stepId;
+			const latex = step?.latex ?? anchor.excerpt ?? "";
+			const derived = step && step.derivedFrom.length > 0 ? `Derived from: ${step.derivedFrom.join(", ")}` : void 0;
+			const defaultQuestion = customQuestion?.trim() || `Explain how step "${label}" works and why it follows.`;
+			const lines = [
+				"[Course Q&A Context · Math Board]",
+				beatLine,
+				`Step ID: ${stepId}`,
+				`Step label: ${label}`,
+				`LaTeX: ${latex}`,
+				...derived ? [derived] : [],
+				...narrationLine ? [narrationLine] : [],
+				`Learner question: ${defaultQuestion}`
+			];
+			return {
+				pane: "math",
+				title: `${stepId} · ${label}`,
+				summary: latex.length > 0 ? `${label} (${latex})` : label,
+				defaultQuestion,
+				promptBlock: lines.join("\n")
+			};
+		}
+		case "code": {
+			const filePath = anchor.refId ?? stage.activeCodeFile ?? "unknown-file";
+			const file = stage.codeFiles[filePath];
+			const rawLines = file ? file.content.replace(/\r\n/g, "\n").split("\n") : [];
+			const requestedLines = anchor.lines && anchor.lines.length > 0 ? [...new Set(anchor.lines)].sort((a, b) => a - b) : file?.highlightLines && file.highlightLines.length > 0 ? [...file.highlightLines] : [];
+			let rangeLabel = "entire file";
+			if (requestedLines.length === 1) rangeLabel = `L${requestedLines[0]}`;
+			else if (requestedLines.length > 1) rangeLabel = `L${requestedLines[0]}-L${requestedLines[requestedLines.length - 1]}`;
+			const snippetLines = [];
+			if (rawLines.length > 0 && requestedLines.length > 0) {
+				const firstLine = requestedLines[0] ?? 1;
+				const lastLine = requestedLines[requestedLines.length - 1] ?? firstLine;
+				const minLine = Math.max(1, firstLine - 1);
+				const maxLine = Math.min(rawLines.length, lastLine + 1);
+				for (let ln = minLine; ln <= maxLine; ln += 1) {
+					const marker = requestedLines.includes(ln) ? ">" : " ";
+					snippetLines.push(`${marker} ${ln} | ${rawLines[ln - 1] ?? ""}`);
+				}
+			} else if (anchor.excerpt) snippetLines.push(`> ${anchor.excerpt}`);
+			const defaultQuestion = customQuestion?.trim() || `Explain what ${filePath} (${rangeLabel}) does and why it is written this way.`;
+			const outputLine = file?.runOutput ? `Last run output (exit=${file.runOutput.exit_code}): ${file.runOutput.stdout.trim() || file.runOutput.stderr.trim()}` : void 0;
+			const lines = [
+				"[Course Q&A Context · Code Stage]",
+				beatLine,
+				`File: ${filePath} (language=${file?.language ?? "text"}, revision=r${file?.revision ?? 0})`,
+				`Line range: ${rangeLabel}`,
+				...snippetLines.length > 0 ? ["Code snippet:", ...snippetLines] : [],
+				...outputLine ? [outputLine] : [],
+				...narrationLine ? [narrationLine] : [],
+				`Learner question: ${defaultQuestion}`
+			];
+			return {
+				pane: "code",
+				title: `${filePath} · ${rangeLabel}`,
+				summary: anchor.excerpt ? `${filePath} (${rangeLabel}): ${anchor.excerpt}` : `${filePath} (${rangeLabel})`,
+				defaultQuestion,
+				promptBlock: lines.join("\n")
+			};
+		}
+		case "sim": {
+			const sim = stage.sim;
+			const simId = anchor.refId ?? sim?.simId ?? "unknown-sim";
+			const simTitle = sim?.title ?? anchor.excerpt ?? simId;
+			const paramEntries = Object.entries(stage.simParams);
+			const paramText = paramEntries.length > 0 ? paramEntries.map(([key, val]) => {
+				const ctrl = sim?.controls.find((c) => c.name === key);
+				const unit = ctrl?.kind === "slider" && ctrl.unit ? ctrl.unit : "";
+				return `${ctrl?.label ?? key}(${key})=${String(val)}${unit}`;
+			}).join(", ") : "default parameters";
+			const defaultQuestion = customQuestion?.trim() || `Under the current parameters (${paramText}), explain what is happening in "${simTitle}" and why.`;
+			const lines = [
+				"[Course Q&A Context · Interactive Stage]",
+				beatLine,
+				`View: ${simTitle} (simId=${simId}, renderer=${sim?.renderer ?? "canvas"})`,
+				`Parameters: ${paramText}`,
+				...anchor.excerpt ? [`Readouts / excerpt: ${anchor.excerpt}`] : [],
+				...narrationLine ? [narrationLine] : [],
+				`Learner question: ${defaultQuestion}`
+			];
+			return {
+				pane: "sim",
+				title: `${simTitle} · snapshot`,
+				summary: `${simTitle} | ${paramText}`,
+				defaultQuestion,
+				promptBlock: lines.join("\n")
+			};
+		}
+		/* v8 ignore next 2 -- exhaustive switch; TypeScript narrows all CoursePane variants */
+		default: return assertNever(anchor.pane);
+	}
+}
+//#endregion
+//#region lib/types/qa-fork.js
+/**
+* Host-side Q&A Session Fork orchestration using verified DSH Session/Agent APIs:
+* - `buildForkSeed` (`@deepseek-ai/dsh-session`)
+* - `ReadonlySessionData.fork` (`@deepseek-ai/dsh-session-data`)
+* - `ctx.agents.createFromData` (`@deepseek-ai/dsh-agent`)
+*
+* Keeps forked Q&A messages isolated in the side child Session (`origin: 'side'`,
+* `parentSession: mainSession.id`), clears inherited main-course inbox items and
+* session-scoped control states (`todos`, `plan`, `goal`), inherits `reasoningEffort`
+* and `agentPreset`, attaches the child to the source Workspace when available,
+* guards all main-course tools at `tools/pre-execute`, and injects the serialized
+* circled context as the child's opening question.
+* @module @deepseek-ai/dsh-course/qa-fork
+*/
+const FORBIDDEN_QA_TOOLS = new Set(COURSE_TOOL_NAMES);
+/**
+* Resolve the latest contiguous event `SessionSeq` boundary safe to fork from
+* (bounded by `persistedEventCount` when storage persistence tracks a watermark).
+* @param events - source session events with contiguous seqs starting at 0.
+* @param persistedEventCount - optional persisted event watermark.
+* @returns inclusive fork boundary seq, or `undefined` if no events exist.
+*/
+function selectCourseForkBoundary(events, persistedEventCount) {
+	if (events.length === 0) return void 0;
+	const boundaryIdx = (persistedEventCount !== void 0 && persistedEventCount > 0 ? Math.min(events.length, persistedEventCount) : events.length) - 1;
+	if (boundaryIdx < 0) return void 0;
+	const event = events[boundaryIdx];
+	if (event === void 0 || event.seq !== boundaryIdx) return void 0;
+	return SessionSeq(boundaryIdx);
+}
+/**
+* Serialize a Host `CourseState` and circled `QaAnchor` into the structured
+* context block injected as the forked Q&A child session's first user question.
+* @param state - main-course state at the raise-hand instant.
+* @param anchor - circled stage anchor.
+* @param question - optional explicit learner question.
+* @param simParamsSnapshot - optional live client slider parameter snapshot.
+* @returns structured {@link SerializedQaContext}.
+*/
+function serializeHostQaContext(state, anchor, question, simParamsSnapshot) {
+	const latestBeat = state.beats.at(-1);
+	return serializeQaAnchorContext({
+		mathSteps: state.math.steps,
+		highlightedMathStepId: state.math.highlightedStepId,
+		codeFiles: state.code.files,
+		activeCodeFile: state.code.activeFilePath,
+		sim: state.sim,
+		simParams: simParamsSnapshot ?? state.sim?.params ?? {},
+		...state.stage === void 0 ? {} : { stageModules: state.stage.modules },
+		beatId: latestBeat?.beatId ?? null,
+		spokenScript: latestBeat?.spokenScript
+	}, anchor, question);
+}
+function hasUnfinishedTodoInEvents(events) {
+	for (let i = events.length - 1; i >= 0; i--) {
+		const event = events[i];
+		if (event === void 0 || event.type !== "todo/write") continue;
+		return event.data?.todos?.some((todo) => todo.status !== "completed") === true;
+	}
+	return false;
+}
+/** Clear inherited session-scoped control state (`todos`, `plan`, `goal`) on the forked Q&A child. */
+function dropInheritedQaControlState(agentCtx, agent, hasUnfinishedTodo) {
+	const projections = agentCtx.get("sessionProjections");
+	const { session } = agent;
+	const rawValues = projections === void 0 ? {} : projections.getProjections(session, [
+		"todos",
+		"plan",
+		"goal"
+	]).values;
+	const appendRaw = session.append.bind(session);
+	if ((rawValues.todos?.length ?? 0) > 0 || hasUnfinishedTodo) appendRaw("todo/write", { todos: [] });
+	if (rawValues.plan?.active === true || rawValues.plan?.pending === true) appendRaw("plan/mode", { active: false });
+	if (rawValues.goal != null) appendRaw("goal/change", {
+		kind: "goal/change",
+		version: 1,
+		operation: "clear",
+		cleared: {
+			id: rawValues.goal.goal.id,
+			revision: rawValues.goal.goal.revision + 1
+		},
+		clearedAt: Math.max(Date.now(), rawValues.goal.updatedAt)
+	});
+}
+/** Resolve the Workspace that owns `source` (or its nearest ancestor when `sessionQuery` is mounted). */
+async function resolveSourceWorkspace(ctx, source) {
+	const registry = ctx.get("workspaceRegistry");
+	if (registry === void 0) return void 0;
+	const workspaces = registry.list();
+	const direct = workspaces.find((workspace) => workspace.sessionIds.includes(source.id));
+	if (direct !== void 0 || source.parentSession === void 0) return direct;
+	const query = ctx.get("sessionQuery");
+	if (query === void 0) return void 0;
+	try {
+		const lineage = await query.traceSession(source.id);
+		for (const ancestor of lineage.ancestors) {
+			const workspace = workspaces.find((candidate) => candidate.sessionIds.includes(ancestor.header.id));
+			if (workspace !== void 0) return workspace;
+		}
+	} catch (error) {
+		ctx.logger.warn(`course: ancestor workspace lookup failed for "${source.id}": ${String(error)}`);
+	}
+}
+/**
+* Fork an isolated side Q&A child Session from `mainSession` via the verified
+* `ReadonlySessionData.fork(...)` + `ctx.agents.createFromData(...)` path,
+* clear inherited main-course inbox items and session control state (`todos`/`plan`/`goal`),
+* inherit model/reasoning effort and `agentPreset`, attach the child to the source Workspace,
+* block all course tools at `tools/pre-execute`, and enqueue the serialized circled context
+* as the child Session's opening user question.
+* @param ctx - Host Cordis context providing `agents`.
+* @param mainSession - live main-course Session being paused for Q&A.
+* @param options - stage state, circled anchor, optional question, and optional explicit child id.
+* @returns forked child handle, id, boundary, and serialized context.
+* @throws {CourseError} with code `'COURSE_FORK_FAILED'` when forking or agent creation fails.
+*/
+async function forkCourseQaSession(ctx, mainSession, options) {
+	if (mainSession.header.origin === "side" || mainSession.header.origin === "subagent") throw new CourseError(`cannot fork a course Q&A session from a ${mainSession.header.origin} session`, "COURSE_FORK_FAILED");
+	const agents = ctx.get("agents");
+	if (agents === void 0) throw new CourseError("cannot fork Q&A child session: ctx.agents service is unavailable", "COURSE_FORK_FAILED");
+	const sourceView = mainSession.readonlyView();
+	const sourceEvents = await mainSession.readEvents();
+	const boundary = selectCourseForkBoundary(sourceEvents, sourceView.persistedEventCount);
+	if (boundary === void 0) throw new CourseError(`cannot fork Q&A child session: main session "${mainSession.id}" has no committed events`, "COURSE_FORK_FAILED");
+	const childId = options.qaSessionId ?? brandString(`course-qa-${randomUUID()}`);
+	const serialized = serializeHostQaContext(options.state, options.anchor, options.question, options.simParamsSnapshot);
+	const dynCtx = ctx;
+	const presets = dynCtx.get("agentPresets");
+	let resolvedPresetId;
+	if (presets !== void 0) {
+		const projectedValues = ctx.get("sessionProjections")?.getProjections(mainSession, ["agentPreset"]).values;
+		const sourcePreset = readAgentPreset(projectedValues);
+		try {
+			resolvedPresetId = (await presets.resolve(sourcePreset ?? void 0)).id;
+		} catch (error) {
+			ctx.logger.warn(`course: failed to resolve agentPreset for Q&A fork "${childId}": ${String(error)}`);
+		}
+	}
+	const workspace = await resolveSourceWorkspace(dynCtx, mainSession.header);
+	const hasUnfinishedTodo = hasUnfinishedTodoInEvents(sourceEvents.slice(0, boundary + 1));
+	let childData;
+	try {
+		childData = await sourceView.fork(childId, {
+			at: boundary,
+			meta: {
+				...mainSession.header.cwd === void 0 ? {} : { cwd: mainSession.header.cwd },
+				origin: "side",
+				parentSession: mainSession.id,
+				...resolvedPresetId === void 0 ? {} : { agentPreset: resolvedPresetId }
+			}
+		});
+	} catch (error) {
+		throw new CourseError(`failed to fork session "${mainSession.id}" at seq ${boundary}: ${error instanceof Error ? error.message : String(error)}`, "COURSE_FORK_FAILED", { cause: error });
+	}
+	const inheritedRoute = agents.get(mainSession.id)?.model.current() ?? mainSession.requestHeader()?.config ?? dynCtx.get("agentDefaultModel")?.currentSelection();
+	let handle;
+	try {
+		handle = await agents.createFromData(childData, {
+			mode: "create",
+			...inheritedRoute === void 0 ? {} : { agentOptions: {
+				provider: inheritedRoute.provider,
+				model: inheritedRoute.model,
+				...inheritedRoute.reasoningEffort === void 0 ? {} : { reasoningEffort: brandString(inheritedRoute.reasoningEffort) }
+			} },
+			...options.signal === void 0 ? {} : { signal: options.signal },
+			async setup(agentCtx, agent) {
+				agent.inbox.clear();
+				installModelSelection(agentCtx);
+				if (presets !== void 0 && resolvedPresetId !== void 0) await presets.mount(agentCtx, resolvedPresetId);
+				dropInheritedQaControlState(agentCtx, agent, hasUnfinishedTodo);
+				agentCtx.on("tools/pre-execute", async (exec, next) => {
+					if (FORBIDDEN_QA_TOOLS.has(exec.name)) return {
+						kind: "deny",
+						reason: `Course tool "${exec.name}" is forbidden inside a forked Q&A side session.`,
+						info: {
+							name: "CourseError",
+							code: "COURSE_TOOL_FORBIDDEN_IN_STATE"
+						}
+					};
+					return next();
+				});
+				if (agentCtx.get("systemPrompt") !== void 0) registerCourseQaTutorPrompt(agentCtx, childId, serialized.promptBlock);
+			}
+		});
+	} catch (error) {
+		throw new CourseError(`failed to start forked Q&A agent "${childId}": ${error instanceof Error ? error.message : String(error)}`, "COURSE_FORK_FAILED", { cause: error });
+	}
+	if (workspace !== void 0) try {
+		await workspace.attachSession(childId);
+	} catch (error) {
+		ctx.logger.warn(`course: Q&A session "${childId}" forked but failed to attach to workspace "${workspace.id}": ${String(error)}`);
+	}
+	handle.agent.followup(createUserMessage({
+		content: [{
+			type: "text",
+			text: serialized.promptBlock
+		}],
+		source: {
+			kind: "course",
+			reason: "qa-question"
+		}
+	}));
+	return {
+		qaSessionId: childId,
+		handle,
+		boundary,
+		serialized
+	};
+}
+/** Read the optional `agentPreset` projection without depending on its module augmentation. */
+function readAgentPreset(values) {
+	if (typeof values !== "object" || values === null || !("agentPreset" in values)) return void 0;
+	const preset = values.agentPreset;
+	return typeof preset === "string" ? preset : void 0;
+}
+//#endregion
+//#region lib/types/tts-types.js
+/**
+* Shared pluggable TTS backend contracts, pure spoken-script validation,
+* and duration estimation (zero Node/DOM deps).
+* @module @deepseek-ai/dsh-course/tts-types
+*/
+const DEFAULT_MAX_SPOKEN_CHARS = 600;
+const LATEX_COMMAND_NAMES = [
+	"frac",
+	"sum",
+	"int",
+	"sqrt",
+	"alpha",
+	"beta",
+	"gamma",
+	"delta",
+	"theta",
+	"omega",
+	"pi",
+	"lambda",
+	"sigma",
+	"ddot",
+	"dot",
+	"sin",
+	"cos",
+	"tan",
+	"log",
+	"ln",
+	"lim",
+	"text",
+	"left",
+	"right",
+	"quad",
+	"qquad",
+	"cdot",
+	"times",
+	"pm",
+	"neq",
+	"leq",
+	"geq",
+	"infty",
+	"partial",
+	"nabla",
+	"vec",
+	"hat",
+	"bar",
+	"mathbf",
+	"mathrm",
+	"begin",
+	"end"
+].join("|");
+const FORBIDDEN_SPOKEN_PATTERNS = [
+	{
+		pattern: /\$/,
+		label: "LaTeX dollar delimiter ($)"
+	},
+	{
+		pattern: new RegExp(`\\\\(?:${LATEX_COMMAND_NAMES})\\b`),
+		label: "LaTeX command sequence"
+	},
+	{
+		pattern: /```/,
+		label: "Markdown code fence (```)"
+	},
+	{
+		pattern: /`[^`]+`/,
+		label: "inline code backticks"
+	},
+	{
+		pattern: /\*\*[^*]+\*\*/,
+		label: "Markdown bold syntax (**)"
+	},
+	{
+		pattern: /^\s*#{1,6}\s/m,
+		label: "Markdown heading syntax (#)"
+	},
+	{
+		pattern: /<\/?[a-zA-Z][^>]*>/,
+		label: "HTML tag markup"
+	}
+];
+/**
+* Validate that a `speak_beat` script is pure natural-language narration free of
+* LaTeX commands, Markdown code fences/formatting, and HTML tags.
+* @param raw - candidate spoken script.
+* @param maxChars - maximum allowed character length (default 600).
+* @returns validated trimmed text or a concrete rejection reason.
+*/
+function checkPureSpokenScript(raw, maxChars = DEFAULT_MAX_SPOKEN_CHARS) {
+	const trimmed = raw.trim();
+	if (trimmed.length === 0) return {
+		ok: false,
+		reason: "spoken_script must not be empty"
+	};
+	if (trimmed.length > maxChars) return {
+		ok: false,
+		reason: `spoken_script exceeds ${maxChars} characters (got ${trimmed.length})`
+	};
+	for (const { pattern, label } of FORBIDDEN_SPOKEN_PATTERNS) if (pattern.test(trimmed)) return {
+		ok: false,
+		reason: `spoken_script contains forbidden ${label}`
+	};
+	return {
+		ok: true,
+		text: trimmed
+	};
+}
+//#endregion
+//#region lib/types/tts-host.js
+/**
+* Host-side TTS and STT adapters backed by optional `@deepseek-ai/dsh-text-to-speech`
+* (`ctx.textToSpeech`) and `@deepseek-ai/dsh-experimental-speech-to-text` (`ctx.speechToText`).
+* @module @deepseek-ai/dsh-course/tts-host
+*/
+/** Concatenate arbitrary PCM chunks into one contiguous `Uint8Array`. */
+function concatChunks(chunks) {
+	let total = 0;
+	for (const chunk of chunks) total += chunk.byteLength;
+	const merged = new Uint8Array(total);
+	let offset = 0;
+	for (const chunk of chunks) {
+		merged.set(chunk, offset);
+		offset += chunk.byteLength;
+	}
+	return merged;
+}
+/**
+* Host-owned sample sentences used for plugin-settings voice auditioning, keyed by
+* primary language tag. The Host owns every sample sentence so Clients cannot submit
+* arbitrary text to billable cloud TTS through `course.synthesizeSample`.
+*/
+const VOICE_SAMPLE_TEXTS = new Map([
+	["zh", "你好，我是你的交互式课程助教，今天一起把新知识彻底弄懂。"],
+	["en", "Hello, I am your interactive course tutor. Let us master something new together today."],
+	["ja", "こんにちは、インタラクティブ講座のチューターです。今日も一緒に新しい知識を学びましょう。"],
+	["ko", "안녕하세요, 인터랙티브 강좌 튜터입니다. 오늘도 새로운 개념을 함께 익혀 봅시다."],
+	["fr", "Bonjour, je suis votre tuteur de cours interactif. Explorons un nouveau sujet ensemble."],
+	["de", "Hallo, ich bin dein interaktiver Kurstutor. Lass uns heute gemeinsam etwas Neues lernen."],
+	["es", "Hola, soy tu tutor de curso interactivo. Aprendamos juntos algo nuevo hoy."],
+	["pt", "Olá, sou o seu tutor de curso interativo. Vamos dominar algo novo juntos hoje."],
+	["ru", "Здравствуйте, я ваш интерактивный преподаватель. Давайте вместе разберём новую тему."]
+]);
+/** Default fallback sample sentence when no matching language entry exists. */
+const VOICE_SAMPLE_DEFAULT_TEXT = VOICE_SAMPLE_TEXTS.get("en") ?? "Hello, I am your interactive course tutor. Let us master something new together today.";
+/**
+* Resolve the Host-owned sample sentence for a requested BCP-47 or short language tag.
+* @param language - optional language tag (e.g. `'zh-CN'`, `'en'`, `'ja'`).
+* @returns fixed Host-owned preview sentence.
+*/
+function resolveVoiceSampleText(language) {
+	const normalized = language?.trim().toLowerCase();
+	if (normalized === void 0 || normalized.length === 0) return VOICE_SAMPLE_DEFAULT_TEXT;
+	const exact = VOICE_SAMPLE_TEXTS.get(normalized);
+	if (exact !== void 0) return exact;
+	const primary = normalized.split(/[-_]/)[0];
+	if (primary !== void 0) {
+		const matched = VOICE_SAMPLE_TEXTS.get(primary);
+		if (matched !== void 0) return matched;
+	}
+	return VOICE_SAMPLE_DEFAULT_TEXT;
+}
+/**
+* Compute whole-sample byte size for one PCM frame at `sampleRate`.
+* @param sampleRate - audio samples per second.
+* @param frameMs - target frame duration in milliseconds (default {@link PCM_FRAME_MS}).
+* @returns positive even byte count.
+*/
+function pcmFrameByteLength(sampleRate, frameMs = 200) {
+	return Math.max(2, Math.round(sampleRate * frameMs / 1e3) * 2);
+}
+/**
+* Re-cut an arbitrary 16-bit mono PCM byte stream into fixed-size whole-sample
+* frames (plus one final shorter whole-sample frame; any trailing odd byte is dropped).
+* @param audio - 16-bit PCM byte chunks in playback order.
+* @param frameBytes - positive even byte size for each full frame.
+* @returns async generator yielding whole-sample PCM frames.
+*/
+async function* pcmFrames(audio, frameBytes) {
+	let pending = new Uint8Array(0);
+	for await (const chunk of audio) {
+		pending = pending.byteLength === 0 ? chunk : Buffer$1.concat([pending, chunk]);
+		let offset = 0;
+		for (; pending.byteLength - offset >= frameBytes; offset += frameBytes) yield pending.subarray(offset, offset + frameBytes);
+		pending = pending.subarray(offset);
+	}
+	const whole = pending.byteLength - pending.byteLength % 2;
+	if (whole > 0) yield pending.subarray(0, whole);
+}
+function selectedProviderOf(snapshot) {
+	return snapshot.providers.find((provider) => provider.id === snapshot.selected);
+}
+/** Wait until Cordis emits an `internal/service` change for `serviceName` or `signal` aborts. */
+function waitForServiceChange(ctx, serviceName, signal) {
+	if (signal.aborted) return Promise.resolve();
+	return new Promise((resolve) => {
+		let settled = false;
+		const done = () => {
+			if (settled) return;
+			settled = true;
+			offService();
+			abortDisp[Symbol.dispose]();
+			resolve();
+		};
+		const offService = ctx.on("internal/service", (name) => {
+			if (name === serviceName) done();
+		});
+		const abortDisp = addAbortListener(signal, done);
+	});
+}
+/**
+* Project a Host `ctx.textToSpeech` snapshot into the public wire {@link CourseTtsStatus}
+* (`'ready' | 'sign-in-required' | 'unavailable'` plus voices and sample rate).
+* @param snapshot - Host synthesis provider snapshot.
+* @returns wire-safe TTS availability and voice metadata.
+*/
+function ttsStatusOfSnapshot(snapshot) {
+	const provider = selectedProviderOf(snapshot);
+	if (provider === void 0) return { state: "unavailable" };
+	return {
+		state: provider.availability.phase === "ready" ? "ready" : provider.availability.phase === "unavailable" ? "sign-in-required" : "unavailable",
+		synthesis: {
+			voices: [...provider.voices],
+			voice: provider.voice,
+			sampleRate: provider.audio.sampleRate
+		}
+	};
+}
+/** Build a filter that passes a status only when its JSON form differs from the previous one. */
+function createChangeFilter() {
+	let lastKey;
+	return (status) => {
+		const key = JSON.stringify(status);
+		if (key === lastKey) return void 0;
+		lastKey = key;
+		return status;
+	};
+}
+/** Read an abort flag through a call so narrowing from an earlier loop check does not apply. */
+function isAborted(signal) {
+	return signal.aborted;
+}
+/**
+* Follow Host `ctx.textToSpeech` availability and voice list, emitting the initial
+* status followed only by distinct changes. Continues observing across dynamic
+* `textToSpeech` mount/unmount cycles until `signal` aborts.
+* @param ctx - Host Cordis context.
+* @param signal - observation cancellation signal.
+* @returns deduplicated {@link CourseTtsStatus} stream.
+*/
+async function* followHostTtsStatus(ctx, signal) {
+	signal.throwIfAborted();
+	const nextIfChanged = createChangeFilter();
+	while (!signal.aborted) {
+		const tts = ctx.get("textToSpeech");
+		if (tts === void 0) {
+			const status = nextIfChanged({ state: "unavailable" });
+			if (status !== void 0) yield status;
+			await waitForServiceChange(ctx, "textToSpeech", signal);
+			continue;
+		}
+		const innerAbort = new AbortController();
+		const offService = ctx.on("internal/service", (name) => {
+			if (name === "textToSpeech" && ctx.get("textToSpeech") !== tts) innerAbort.abort();
+		});
+		const combined = AbortSignal.any([signal, innerAbort.signal]);
+		try {
+			for await (const snapshot of tts.follow(combined)) {
+				const status = nextIfChanged(ttsStatusOfSnapshot(snapshot));
+				if (status !== void 0) yield status;
+			}
+		} catch (error) {
+			if (isAborted(signal)) return;
+			if (!innerAbort.signal.aborted) throw error;
+		} finally {
+			offService();
+		}
+		if (!isAborted(signal) && ctx.get("textToSpeech") === tts) return;
+	}
+}
+/**
+* Synthesize one validated spoken beat script into 200ms base64-encoded 16-bit
+* mono PCM frames via `ctx.textToSpeech`. Aborts upstream synthesis immediately
+* when `signal` aborts.
+* @param ctx - Host Cordis context.
+* @param options - pure spoken script, optional provider voice, and frame size.
+* @param signal - cancellation signal.
+* @returns stream of {@link CourseBeatAudioFrame} frames carrying server `sampleRate`.
+*/
+async function* streamHostBeatPcmFrames(ctx, options, signal) {
+	signal.throwIfAborted();
+	const guard = checkPureSpokenScript(options.text, options.maxSpokenChars ?? 600);
+	if (!guard.ok) throw new CourseError(guard.reason, "COURSE_INVALID_SPOKEN_SCRIPT");
+	const tts = ctx.get("textToSpeech");
+	if (tts === void 0) throw new CourseError("Host ctx.textToSpeech service is not mounted", "COURSE_TTS_UNAVAILABLE");
+	const snapshot = tts.snapshot();
+	const provider = selectedProviderOf(snapshot);
+	if (provider === void 0) throw new CourseError(`Speech synthesis provider is unavailable: ${snapshot.selected}`, "COURSE_TTS_UNAVAILABLE");
+	if (options.voice !== void 0 && !provider.voices.includes(options.voice)) throw new CourseError(`Speech synthesis provider "${provider.id}" does not offer voice "${options.voice}"`, "COURSE_INVALID_INPUT");
+	const sampleRate = provider.audio.sampleRate;
+	const frameBytes = pcmFrameByteLength(sampleRate, options.frameMs ?? 200);
+	const spec = tts.resolve(options.voice === void 0 ? { text: guard.text } : {
+		text: guard.text,
+		voice: options.voice
+	});
+	for await (const frame of pcmFrames(tts.synthesize(spec, signal), frameBytes)) {
+		signal.throwIfAborted();
+		yield {
+			pcm: Buffer$1.from(frame.buffer, frame.byteOffset, frame.byteLength).toString("base64"),
+			sampleRate
+		};
+	}
+}
+/**
+* Resolve the concrete TTS voice identifier for one spoken beat given its optional
+* dual-voice `speaker` role (`host` / `cohost` / `character_a` / `character_b`)
+* and user voice preference (`stella`, `tide`, `'dual'`, or omitted).
+* @param speaker - optional beat speaker role emitted by `speak_beat`.
+* @param requestedVoice - optional voice preference from the Client (`'dual'` enables automatic speaker alternation).
+* @param availableVoices - voices offered by the active synthesis provider.
+* @returns concrete provider voice name, or `undefined` to let the provider pick its default.
+*/
+function resolveVoiceForBeatSpeaker(speaker, requestedVoice, availableVoices) {
+	const pickPreferred = (preferred, fallbackIndex) => {
+		if (availableVoices === void 0 || availableVoices.length === 0) return preferred;
+		if (availableVoices.includes(preferred)) return preferred;
+		return availableVoices[fallbackIndex] ?? availableVoices[0];
+	};
+	const isSecondarySpeaker = speaker === "cohost" || speaker === "character_b";
+	if (requestedVoice === "dual") return isSecondarySpeaker ? pickPreferred("tide", 1) : pickPreferred("stella", 0);
+	if (requestedVoice !== void 0 && requestedVoice.trim().length > 0) return requestedVoice.trim();
+	if (speaker === void 0) return;
+	return isSecondarySpeaker ? pickPreferred("tide", 1) : pickPreferred("stella", 0);
+}
+/**
+* Stream a short Host-owned voice sample through `ctx.textToSpeech` for plugin settings auditioning.
+* @param ctx - Host Cordis context.
+* @param request - requested voice id and optional language tag selecting the Host sample sentence.
+* @param signal - cancellation signal.
+* @returns streamed 16-bit mono PCM audio frames.
+*/
+async function* streamHostSamplePcmFrames(ctx, request, signal) {
+	const sampleText = resolveVoiceSampleText(request.language);
+	const tts = ctx.get("textToSpeech");
+	const availableVoices = tts === void 0 ? void 0 : selectedProviderOf(tts.snapshot())?.voices;
+	const voice = resolveVoiceForBeatSpeaker("host", request.voice, availableVoices);
+	yield* streamHostBeatPcmFrames(ctx, {
+		text: sampleText,
+		...voice === void 0 ? {} : { voice }
+	}, signal);
+}
+/**
+* Project a Host `ctx.speechToText` snapshot into wire {@link CourseSttStatus}.
+* @param snapshot - Host STT snapshot.
+* @returns wire-safe STT availability and supported languages.
+*/
+function sttStatusOfSnapshot(snapshot) {
+	const selected = snapshot.providers.find((provider) => provider.id === snapshot.selection.providerId);
+	if (selected === void 0) return {
+		available: false,
+		languages: []
+	};
+	const phase = selected.preparation.phase;
+	return {
+		available: phase === "ready" || phase === "standby" || phase === "waking",
+		languages: [...selected.languages],
+		providerName: selected.name
+	};
+}
+/**
+* Follow Host `ctx.speechToText` availability, yielding distinct status changes.
+* Continues observing across dynamic `speechToText` mount/unmount cycles until `signal` aborts.
+* @param ctx - Host Cordis context.
+* @param signal - observation cancellation signal.
+* @returns deduplicated {@link CourseSttStatus} stream.
+*/
+async function* followHostSttStatus(ctx, signal) {
+	signal.throwIfAborted();
+	const nextIfChanged = createChangeFilter();
+	while (!signal.aborted) {
+		const stt = ctx.get("speechToText");
+		if (stt === void 0) {
+			const status = nextIfChanged({
+				available: false,
+				languages: []
+			});
+			if (status !== void 0) yield status;
+			await waitForServiceChange(ctx, "speechToText", signal);
+			continue;
+		}
+		const innerAbort = new AbortController();
+		const offService = ctx.on("internal/service", (name) => {
+			if (name === "speechToText" && ctx.get("speechToText") !== stt) innerAbort.abort();
+		});
+		const combined = AbortSignal.any([signal, innerAbort.signal]);
+		try {
+			for await (const snapshot of stt.follow(combined)) {
+				const status = nextIfChanged(sttStatusOfSnapshot(snapshot));
+				if (status !== void 0) yield status;
+			}
+		} catch (error) {
+			if (isAborted(signal)) return;
+			if (!innerAbort.signal.aborted) throw error;
+		} finally {
+			offService();
+		}
+		if (!isAborted(signal) && ctx.get("speechToText") === stt) return;
+	}
+}
+/**
+* Validate a RIFF/WAVE PCM container and verify its recording duration stays within
+* `maxDurationSeconds` before passing bytes to Host `ctx.speechToText`.
+* @param audio - decoded WAV bytes.
+* @param maxDurationSeconds - maximum allowed recording duration in seconds.
+* @throws {CourseError} with code `'COURSE_INVALID_INPUT'` when the container or duration is invalid.
+*/
+function validateCourseWave(audio, maxDurationSeconds = 120) {
+	if (audio.byteLength < 44) throw new CourseError("recorded audio must be a valid RIFF/WAVE container (minimum 44 bytes)", "COURSE_INVALID_INPUT");
+	const view = new DataView(audio.buffer, audio.byteOffset, audio.byteLength);
+	const riff = String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3));
+	const wave = String.fromCharCode(view.getUint8(8), view.getUint8(9), view.getUint8(10), view.getUint8(11));
+	if (riff !== "RIFF" || wave !== "WAVE") throw new CourseError("recorded audio header must start with RIFF/WAVE", "COURSE_INVALID_INPUT");
+	let offset = 12;
+	let audioFormat;
+	let channels;
+	let sampleRate;
+	let bitsPerSample;
+	let dataSize;
+	while (offset + 8 <= audio.byteLength) {
+		const chunkId = String.fromCharCode(view.getUint8(offset), view.getUint8(offset + 1), view.getUint8(offset + 2), view.getUint8(offset + 3));
+		const chunkSize = view.getUint32(offset + 4, true);
+		const bodyStart = offset + 8;
+		const bodyEnd = bodyStart + chunkSize;
+		if (bodyEnd > audio.byteLength) throw new CourseError(`WAV chunk "${chunkId}" extends past buffer end`, "COURSE_INVALID_INPUT");
+		if (chunkId === "fmt " && chunkSize >= 16) {
+			audioFormat = view.getUint16(bodyStart, true);
+			channels = view.getUint16(bodyStart + 2, true);
+			sampleRate = view.getUint32(bodyStart + 4, true);
+			bitsPerSample = view.getUint16(bodyStart + 14, true);
+		} else if (chunkId === "data") dataSize = chunkSize;
+		offset = bodyEnd + chunkSize % 2;
+	}
+	if (audioFormat !== 1 || channels === void 0 || channels < 1 || channels > 2 || sampleRate === void 0 || sampleRate < 8e3 || sampleRate > 48e3 || bitsPerSample !== 16) throw new CourseError("recorded WAV audio must use 16-bit PCM encoding (1-2 channels, 8-48 kHz)", "COURSE_INVALID_INPUT");
+	if (dataSize === void 0 || dataSize < channels * 2) throw new CourseError("recorded WAV audio contains no PCM data samples", "COURSE_INVALID_INPUT");
+	const bytesPerSecond = sampleRate * channels * (bitsPerSample / 8);
+	const durationSeconds = dataSize / bytesPerSecond;
+	if (durationSeconds > maxDurationSeconds) throw new CourseError(`recorded WAV duration (${durationSeconds.toFixed(1)}s) exceeds limit (${maxDurationSeconds}s)`, "COURSE_INVALID_INPUT");
+}
+/**
+* Transcribe recorded 16-bit mono WAV audio through Host `ctx.speechToText`.
+* Enforces encoded length caps before decoding, canonical base64, and WAV header/duration checks.
+* @param ctx - Host Cordis context.
+* @param request - canonical base64-encoded WAV payload and optional language hint.
+* @param signal - cancellation signal.
+* @param limits - optional byte and duration limits from plugin config.
+* @returns transcribed text and timing metadata.
+*/
+async function transcribeHostVoice(ctx, request, signal, limits = {}) {
+	signal.throwIfAborted();
+	const stt = ctx.get("speechToText");
+	if (stt === void 0) throw new CourseError("Host speech-to-text service is not mounted", "COURSE_INVALID_INPUT");
+	const maxWavBytes = limits.maxWavBytes ?? 10485760;
+	const maxDurationSeconds = limits.maxDurationSeconds ?? 120;
+	const encoded = request.audioBase64.trim();
+	if (encoded.length === 0) throw new CourseError("audioBase64 must be non-empty", "COURSE_INVALID_INPUT");
+	const maxEncodedChars = Math.ceil(maxWavBytes / 3) * 4;
+	if (encoded.length > maxEncodedChars) throw new CourseError(`recorded WAV encoded payload exceeds limit (${maxWavBytes} bytes)`, "COURSE_INVALID_INPUT");
+	const decodedBuffer = Buffer$1.from(encoded, "base64");
+	if (decodedBuffer.toString("base64") !== encoded) throw new CourseError("recorded WAV audio must use canonical base64 encoding", "COURSE_INVALID_INPUT");
+	const audioBytes = new Uint8Array(decodedBuffer.buffer, decodedBuffer.byteOffset, decodedBuffer.byteLength);
+	if (audioBytes.byteLength === 0 || audioBytes.byteLength > maxWavBytes) throw new CourseError(`recorded WAV audio size (${audioBytes.byteLength} bytes) must be within 1..${maxWavBytes} bytes`, "COURSE_INVALID_INPUT");
+	validateCourseWave(audioBytes, maxDurationSeconds);
+	const language = request.language?.trim();
+	const spec = stt.resolve({
+		audio: audioBytes,
+		...language === void 0 || language.length === 0 ? {} : { language }
+	});
+	const transcript = await stt.transcribe(spec, signal);
+	return {
+		text: transcript.text,
+		audioSeconds: transcript.audioSeconds,
+		inferenceSeconds: transcript.inferenceSeconds
+	};
+}
+/**
+* Compute exact playback duration in milliseconds for headerless 16-bit mono PCM
+* (`encoding: 'pcm-s16le'`, 2 bytes per sample).
+* @param byteLength - PCM payload size in bytes.
+* @param sampleRate - audio samples per second.
+* @returns duration in milliseconds.
+*/
+function pcmS16LeDurationMs(byteLength, sampleRate) {
+	if (byteLength <= 0 || sampleRate <= 0) return 0;
+	const samples = byteLength / 2;
+	return Math.round(samples / sampleRate * 1e3);
+}
+/**
+* Create a Host-side {@link TtsBackend} wired directly to `ctx.textToSpeech`
+* (`@deepseek-ai/dsh-text-to-speech`, verified `resolve()` + `synthesize()`).
+* Looks up `ctx.get('textToSpeech')` dynamically so `CourseService` does not
+* require `textToSpeech` to be mounted in minimal Host compositions.
+* @param ctx - Host Cordis context.
+* @param maxSpokenChars - maximum character count enforced by the spoken-script guard.
+* @returns pluggable Host {@link TtsBackend}.
+*/
+function createHostTextToSpeechBackend(ctx, maxSpokenChars = 600) {
+	return {
+		kind: "host-text-to-speech",
+		isAvailable() {
+			const tts = ctx.get("textToSpeech");
+			if (tts === void 0) return false;
+			const snapshot = tts.snapshot();
+			const selected = snapshot.providers.find((provider) => provider.id === snapshot.selected);
+			return selected !== void 0 && selected.availability.phase === "ready";
+		},
+		async synthesize(request, signal) {
+			signal.throwIfAborted();
+			const guard = checkPureSpokenScript(request.text, maxSpokenChars);
+			if (!guard.ok) throw new CourseError(guard.reason, "COURSE_INVALID_SPOKEN_SCRIPT");
+			const tts = ctx.get("textToSpeech");
+			if (tts === void 0) throw new CourseError("Host ctx.textToSpeech service is not mounted", "COURSE_TTS_UNAVAILABLE");
+			const spec = tts.resolve(request.voice === void 0 ? { text: guard.text } : {
+				text: guard.text,
+				voice: request.voice
+			});
+			const chunks = [];
+			for await (const chunk of tts.synthesize(spec, signal)) {
+				signal.throwIfAborted();
+				chunks.push(chunk);
+			}
+			const pcmBytes = concatChunks(chunks);
+			const sampleRate = spec.provider.info.audio.sampleRate;
+			return {
+				kind: "pcm-s16le",
+				sampleRate,
+				pcmBytes,
+				durationMs: pcmS16LeDurationMs(pcmBytes.byteLength, sampleRate),
+				backend: "host-text-to-speech"
+			};
+		}
+	};
+}
+//#endregion
+//#region lib/types/remote.js
+/**
+* Host Typert Remote controller (`course` namespace) bridging browser Clients
+* to `ctx.course` lifecycle mutations, isolated Q&A session forks, TTS status
+* observation, and 200ms streamed 16-bit mono PCM beat synthesis.
+* @module @deepseek-ai/dsh-course/remote
+*/
+var __runInitializers = function(thisArg, initializers, value) {
+	var useValue = arguments.length > 2;
+	for (var i = 0; i < initializers.length; i++) value = useValue ? initializers[i].call(thisArg, value) : initializers[i].call(thisArg);
+	return useValue ? value : void 0;
+};
+var __esDecorate = function(ctor, descriptorIn, decorators, contextIn, initializers, extraInitializers) {
+	function accept(f) {
+		if (f !== void 0 && typeof f !== "function") throw new TypeError("Function expected");
+		return f;
+	}
+	var kind = contextIn.kind, key = kind === "getter" ? "get" : kind === "setter" ? "set" : "value";
+	var target = !descriptorIn && ctor ? contextIn["static"] ? ctor : ctor.prototype : null;
+	var descriptor = descriptorIn || (target ? Object.getOwnPropertyDescriptor(target, contextIn.name) : {});
+	var _, done = false;
+	for (var i = decorators.length - 1; i >= 0; i--) {
+		var context = {};
+		for (var p in contextIn) context[p] = p === "access" ? {} : contextIn[p];
+		for (var p in contextIn.access) context.access[p] = contextIn.access[p];
+		context.addInitializer = function(f) {
+			if (done) throw new TypeError("Cannot add initializers after decoration has completed");
+			extraInitializers.push(accept(f || null));
+		};
+		var result = (0, decorators[i])(kind === "accessor" ? {
+			get: descriptor.get,
+			set: descriptor.set
+		} : descriptor[key], context);
+		if (kind === "accessor") {
+			if (result === void 0) continue;
+			if (result === null || typeof result !== "object") throw new TypeError("Object expected");
+			if (_ = accept(result.get)) descriptor.get = _;
+			if (_ = accept(result.set)) descriptor.set = _;
+			if (_ = accept(result.init)) initializers.unshift(_);
+		} else if (_ = accept(result)) if (kind === "field") initializers.unshift(_);
+		else descriptor[key] = _;
+	}
+	if (target) Object.defineProperty(target, contextIn.name, descriptor);
+	done = true;
+};
+var __addDisposableResource = function(env, value, async) {
+	if (value !== null && value !== void 0) {
+		if (typeof value !== "object" && typeof value !== "function") throw new TypeError("Object expected.");
+		var dispose, inner;
+		if (async) {
+			if (!Symbol.asyncDispose) throw new TypeError("Symbol.asyncDispose is not defined.");
+			dispose = value[Symbol.asyncDispose];
+		}
+		if (dispose === void 0) {
+			if (!Symbol.dispose) throw new TypeError("Symbol.dispose is not defined.");
+			dispose = value[Symbol.dispose];
+			if (async) inner = dispose;
+		}
+		if (typeof dispose !== "function") throw new TypeError("Object not disposable.");
+		if (inner) dispose = function() {
+			try {
+				inner.call(this);
+			} catch (e) {
+				return Promise.reject(e);
+			}
+		};
+		env.stack.push({
+			value,
+			dispose,
+			async
+		});
+	} else if (async) env.stack.push({ async: true });
+	return value;
+};
+var __disposeResources = (function(SuppressedError) {
+	return function(env) {
+		function fail(e) {
+			env.error = env.hasError ? new SuppressedError(e, env.error, "An error was suppressed during disposal.") : e;
+			env.hasError = true;
+		}
+		var r, s = 0;
+		function next() {
+			while (r = env.stack.pop()) try {
+				if (!r.async && s === 1) return s = 0, env.stack.push(r), Promise.resolve().then(next);
+				if (r.dispose) {
+					var result = r.dispose.call(r.value);
+					if (r.async) return s |= 2, Promise.resolve(result).then(next, function(e) {
+						fail(e);
+						return next();
+					});
+				} else s |= 1;
+			} catch (e) {
+				fail(e);
+			}
+			if (s === 1) return env.hasError ? Promise.reject(env.error) : Promise.resolve();
+			if (env.hasError) throw env.error;
+		}
+		return next();
+	};
+})(typeof SuppressedError === "function" ? SuppressedError : function(error, suppressed, message) {
+	var e = new Error(message);
+	return e.name = "SuppressedError", e.error = error, e.suppressed = suppressed, e;
+});
+function transitionSummary(result) {
+	return {
+		previousPhase: result.previousPhase,
+		nextPhase: result.nextPhase,
+		eventType: result.eventType
+	};
+}
+function speechSynthesisCodeOf(error) {
+	if (error instanceof CourseError && error.code === "COURSE_TTS_UNAVAILABLE") return "service-unavailable";
+	if (error instanceof Error && error.name === "SpeechSynthesisError" && "code" in error && typeof error.code === "string") return error.code;
+}
+function synthesisFailure(error) {
+	const reason = error instanceof Error ? error.message : String(error);
+	const code = speechSynthesisCodeOf(error);
+	return new RemoteError("course/synthesis-failed", reason, code === void 0 ? { reason } : {
+		reason,
+		code
+	});
+}
+function mapCourseFailure(error) {
+	if (error instanceof RemoteError) throw error;
+	if (error instanceof CourseError) {
+		if (error.code === "COURSE_TTS_UNAVAILABLE") throw synthesisFailure(error);
+		switch (error.code) {
+			case "COURSE_INVALID_TRANSITION":
+			case "COURSE_TOOL_FORBIDDEN_IN_STATE": throw new RemoteError("course/invalid-transition", error.message, {
+				code: error.code,
+				reason: error.message
+			});
+			case "COURSE_FORK_FAILED": throw new RemoteError("course/fork-failed", error.message, { reason: error.message });
+			default: throw new RemoteError("course/invalid-argument", error.message, {
+				code: error.code,
+				reason: error.message
+			});
+		}
+	}
+	if (speechSynthesisCodeOf(error) !== void 0) throw synthesisFailure(error);
+	throw error;
+}
+/**
+* Host Typert Remote controller for the `course` wire namespace.
+* Exposes session-scoped course lifecycle controls, isolated Q&A raising/resuming,
+* TTS/STT status observation, voice preference configuration, and session-verified
+* beat PCM streaming without allowing browser Clients to synthesize arbitrary unlogged text.
+*/
+let CourseRemoteController = (() => {
+	let _classSuper = TypertRemoteService;
+	let _instanceExtraInitializers = [];
+	let _startCourse_decorators;
+	let _updateOutlineChapters_decorators;
+	let _runLabCode_decorators;
+	let _submitLabWork_decorators;
+	let _submitWidgetAction_decorators;
+	let _abortCourse_decorators;
+	let _submitCheckpoint_decorators;
+	let _skipCheckpoint_decorators;
+	let _raiseHand_decorators;
+	let _resumeFromQa_decorators;
+	let _setPedagogyMode_decorators;
+	let _steerCourse_decorators;
+	let _exportCourse_decorators;
+	let _followSttStatus_decorators;
+	let _configureVoice_decorators;
+	let _transcribeVoice_decorators;
+	let _synthesizeSample_decorators;
+	let _getBrainSnapshot_decorators;
+	let _followBrain_decorators;
+	let _updateLearnerProfile_decorators;
+	let _upsertMasteryNode_decorators;
+	let _reviewFlashcard_decorators;
+	let _scheduleReview_decorators;
+	let _getCoStudyStatus_decorators;
+	let _shareCoStudyClassroom_decorators;
+	let _followTtsStatus_decorators;
+	let _synthesizeBeat_decorators;
+	return class CourseRemoteController extends _classSuper {
+		static {
+			const _metadata = typeof Symbol === "function" && Symbol.metadata ? Object.create(_classSuper[Symbol.metadata] ?? null) : void 0;
+			_startCourse_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
+			_updateOutlineChapters_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
+			_runLabCode_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
+			_submitLabWork_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
+			_submitWidgetAction_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
+			_abortCourse_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
+			_submitCheckpoint_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
+			_skipCheckpoint_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
+			_raiseHand_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
+			_resumeFromQa_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
+			_setPedagogyMode_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
+			_steerCourse_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
+			_exportCourse_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
+			_followSttStatus_decorators = [Remote({ mode: "stream" })];
+			_configureVoice_decorators = [Remote("configureVoice")];
+			_transcribeVoice_decorators = [Remote("transcribeVoice")];
+			_synthesizeSample_decorators = [Remote({ mode: "stream" })];
+			_getBrainSnapshot_decorators = [Remote("getBrainSnapshot")];
+			_followBrain_decorators = [Remote({ mode: "stream" })];
+			_updateLearnerProfile_decorators = [Remote("updateLearnerProfile")];
+			_upsertMasteryNode_decorators = [Remote("upsertMasteryNode")];
+			_reviewFlashcard_decorators = [Remote("reviewFlashcard")];
+			_scheduleReview_decorators = [Remote("scheduleReview")];
+			_getCoStudyStatus_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
+			_shareCoStudyClassroom_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
+			_followTtsStatus_decorators = [Remote({ mode: "stream" })];
+			_synthesizeBeat_decorators = [Remote({
+				mode: "stream",
+				resources: { session: (request) => request.sessionId }
+			})];
+			__esDecorate(this, null, _startCourse_decorators, {
+				kind: "method",
+				name: "startCourse",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "startCourse" in obj,
+					get: (obj) => obj.startCourse
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _updateOutlineChapters_decorators, {
+				kind: "method",
+				name: "updateOutlineChapters",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "updateOutlineChapters" in obj,
+					get: (obj) => obj.updateOutlineChapters
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _runLabCode_decorators, {
+				kind: "method",
+				name: "runLabCode",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "runLabCode" in obj,
+					get: (obj) => obj.runLabCode
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _submitLabWork_decorators, {
+				kind: "method",
+				name: "submitLabWork",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "submitLabWork" in obj,
+					get: (obj) => obj.submitLabWork
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _submitWidgetAction_decorators, {
+				kind: "method",
+				name: "submitWidgetAction",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "submitWidgetAction" in obj,
+					get: (obj) => obj.submitWidgetAction
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _abortCourse_decorators, {
+				kind: "method",
+				name: "abortCourse",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "abortCourse" in obj,
+					get: (obj) => obj.abortCourse
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _submitCheckpoint_decorators, {
+				kind: "method",
+				name: "submitCheckpoint",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "submitCheckpoint" in obj,
+					get: (obj) => obj.submitCheckpoint
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _skipCheckpoint_decorators, {
+				kind: "method",
+				name: "skipCheckpoint",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "skipCheckpoint" in obj,
+					get: (obj) => obj.skipCheckpoint
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _raiseHand_decorators, {
+				kind: "method",
+				name: "raiseHand",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "raiseHand" in obj,
+					get: (obj) => obj.raiseHand
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _resumeFromQa_decorators, {
+				kind: "method",
+				name: "resumeFromQa",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "resumeFromQa" in obj,
+					get: (obj) => obj.resumeFromQa
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _setPedagogyMode_decorators, {
+				kind: "method",
+				name: "setPedagogyMode",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "setPedagogyMode" in obj,
+					get: (obj) => obj.setPedagogyMode
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _steerCourse_decorators, {
+				kind: "method",
+				name: "steerCourse",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "steerCourse" in obj,
+					get: (obj) => obj.steerCourse
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _exportCourse_decorators, {
+				kind: "method",
+				name: "exportCourse",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "exportCourse" in obj,
+					get: (obj) => obj.exportCourse
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _followSttStatus_decorators, {
+				kind: "method",
+				name: "followSttStatus",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "followSttStatus" in obj,
+					get: (obj) => obj.followSttStatus
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _configureVoice_decorators, {
+				kind: "method",
+				name: "configureVoice",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "configureVoice" in obj,
+					get: (obj) => obj.configureVoice
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _transcribeVoice_decorators, {
+				kind: "method",
+				name: "transcribeVoice",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "transcribeVoice" in obj,
+					get: (obj) => obj.transcribeVoice
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _synthesizeSample_decorators, {
+				kind: "method",
+				name: "synthesizeSample",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "synthesizeSample" in obj,
+					get: (obj) => obj.synthesizeSample
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _getBrainSnapshot_decorators, {
+				kind: "method",
+				name: "getBrainSnapshot",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "getBrainSnapshot" in obj,
+					get: (obj) => obj.getBrainSnapshot
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _followBrain_decorators, {
+				kind: "method",
+				name: "followBrain",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "followBrain" in obj,
+					get: (obj) => obj.followBrain
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _updateLearnerProfile_decorators, {
+				kind: "method",
+				name: "updateLearnerProfile",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "updateLearnerProfile" in obj,
+					get: (obj) => obj.updateLearnerProfile
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _upsertMasteryNode_decorators, {
+				kind: "method",
+				name: "upsertMasteryNode",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "upsertMasteryNode" in obj,
+					get: (obj) => obj.upsertMasteryNode
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _reviewFlashcard_decorators, {
+				kind: "method",
+				name: "reviewFlashcard",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "reviewFlashcard" in obj,
+					get: (obj) => obj.reviewFlashcard
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _scheduleReview_decorators, {
+				kind: "method",
+				name: "scheduleReview",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "scheduleReview" in obj,
+					get: (obj) => obj.scheduleReview
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _getCoStudyStatus_decorators, {
+				kind: "method",
+				name: "getCoStudyStatus",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "getCoStudyStatus" in obj,
+					get: (obj) => obj.getCoStudyStatus
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _shareCoStudyClassroom_decorators, {
+				kind: "method",
+				name: "shareCoStudyClassroom",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "shareCoStudyClassroom" in obj,
+					get: (obj) => obj.shareCoStudyClassroom
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _followTtsStatus_decorators, {
+				kind: "method",
+				name: "followTtsStatus",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "followTtsStatus" in obj,
+					get: (obj) => obj.followTtsStatus
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _synthesizeBeat_decorators, {
+				kind: "method",
+				name: "synthesizeBeat",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "synthesizeBeat" in obj,
+					get: (obj) => obj.synthesizeBeat
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			if (_metadata) Object.defineProperty(this, Symbol.metadata, {
+				enumerable: true,
+				configurable: true,
+				writable: true,
+				value: _metadata
+			});
+		}
+		static inject = ["course", "sessions"];
+		ownerCtx = __runInitializers(this, _instanceExtraInitializers);
+		/** Aborts every open Remote stream immediately when the controller unloads. */
+		lifetime = new AbortController();
+		/** @param ctx - Host Cordis context carrying `course` and `sessions`. */
+		constructor(ctx) {
+			super(ctx, "courseRemote", { namespace: "course" });
+			this.ownerCtx = ctx;
+			ctx.effect(() => () => {
+				this.lifetime.abort(new CourseError("course remote withdrawn", "COURSE_SERVICE_UNLOADING"));
+			}, "course: remote streams");
+		}
+		/**
+		* Start a new course from `IDLE` or `COMPLETED` in either `PLANNING` or instant `TEACHING` mode.
+		* @param request - target Session and course topic metadata.
+		* @returns committed transition summary.
+		*/
+		startCourse(request) {
+			return Promise.resolve().then(() => {
+				const session = this.requireSession(request.sessionId);
+				try {
+					const course = this.requireCourse();
+					const isInstant = request.startMode === "instant";
+					const startInput = {
+						topic: request.topic,
+						...request.outlineGoal === void 0 ? {} : { outlineGoal: request.outlineGoal },
+						...request.targetLevel === void 0 ? {} : { targetLevel: request.targetLevel },
+						...request.pedagogyMode === void 0 ? {} : { pedagogyMode: request.pedagogyMode }
+					};
+					const result = isInstant ? course.startInstantTeaching(session, startInput) : course.startPlanning(session, startInput);
+					const agent = this.ctx.get("agents")?.get(session.id);
+					if (agent !== void 0 && agent.status === "idle") {
+						const modeCue = isInstant ? " (instant fast-launch: already in TEACHING; present the opening visual and speak beat 1 immediately)" : "";
+						const detailParts = [request.targetLevel ? `Target level: ${request.targetLevel}` : "", request.outlineGoal ? `Goal / preferences: ${request.outlineGoal}` : ""].filter((part) => part.length > 0);
+						const suffix = detailParts.length > 0 ? `\n${detailParts.join("\n")}` : "";
+						agent.followup(createUserMessage({
+							content: [{
+								type: "text",
+								text: `[Course requested${modeCue}] Prepare and teach an interactive course on: ${request.topic.trim()}${suffix}`
+							}],
+							source: {
+								kind: "course",
+								reason: "course-start"
+							}
+						}));
+					}
+					return transitionSummary(result);
+				} catch (error) {
+					mapCourseFailure(error);
+				}
+			});
+		}
+		/**
+		* Update learner-selected syllabus chapters during `PLANNING` and optionally confirm them to start teaching.
+		* @param request - target Session, edited chapters, and optional confirm flag.
+		* @returns committed transition summary.
+		*/
+		async updateOutlineChapters(request) {
+			const session = this.requireSession(request.sessionId);
+			try {
+				return transitionSummary(await this.requireCourse().updateOutlineChapters(session, request.chapters, request.confirm ?? false));
+			} catch (error) {
+				mapCourseFailure(error);
+			}
+		}
+		/**
+		* Execute learner code from an editable Lab module through Host `ctx.shell` sandbox when available.
+		* @param request - target Session, file path, language, and code content.
+		* @param signal - Client cancellation signal.
+		* @returns captured stdout/stderr/exit code and runner kind.
+		*/
+		async runLabCode(request, signal) {
+			signal.throwIfAborted();
+			const session = this.requireSession(request.sessionId);
+			try {
+				return await this.requireCourse().runLabCode(session, {
+					filePath: request.filePath,
+					language: request.language,
+					content: request.content,
+					...request.moduleId === void 0 ? {} : { moduleId: request.moduleId },
+					signal
+				});
+			} catch (error) {
+				mapCourseFailure(error);
+			}
+		}
+		/**
+		* Submit learner lab code and optional run output back to the live Agent tutor for review.
+		* @param request - target Session, edited buffer, language, and optional run output/note.
+		* @returns transition summary.
+		*/
+		async submitLabWork(request) {
+			const session = this.requireSession(request.sessionId);
+			try {
+				return transitionSummary(await this.requireCourse().submitLabWork(session, {
+					filePath: request.filePath,
+					language: request.language,
+					content: request.content,
+					...request.moduleId === void 0 ? {} : { moduleId: request.moduleId },
+					...request.runOutput === void 0 ? {} : { runOutput: request.runOutput },
+					...request.note === void 0 ? {} : { note: request.note }
+				}));
+			} catch (error) {
+				mapCourseFailure(error);
+			}
+		}
+		/**
+		* Submit a learner's interactive Micro-Widget action (and optional whiteboard visual snapshot)
+		* back to the Host course state machine and live Agent tutor.
+		* @param request - target Session, module id, widget type, action type, summary, payload, and optional snapshot image.
+		* @returns transition summary and whether the snapshot was attached to the tutor vision channel.
+		*/
+		async submitWidgetAction(request) {
+			const session = this.requireSession(request.sessionId);
+			try {
+				return await this.requireCourse().submitWidgetAction(session, {
+					moduleId: request.moduleId,
+					widgetType: request.widgetType,
+					actionType: request.actionType,
+					summary: request.summary,
+					...request.payload === void 0 ? {} : { payload: request.payload },
+					...request.snapshotImage === void 0 ? {} : { snapshotImage: request.snapshotImage }
+				});
+			} catch (error) {
+				mapCourseFailure(error);
+			}
+		}
+		/**
+		* Abort an active course from `PLANNING`, `TEACHING`, `CHECKPOINT`, or `PAUSED_QA` back to `IDLE`.
+		* @param request - target Session and abort reason.
+		* @returns committed transition summary.
+		*/
+		abortCourse(request) {
+			return Promise.resolve().then(() => {
+				const session = this.requireSession(request.sessionId);
+				try {
+					return transitionSummary(this.requireCourse().abortCourse(session, request.reason));
+				} catch (error) {
+					mapCourseFailure(error);
+				}
+			});
+		}
+		/**
+		* Submit a learner's answer to the active checkpoint and resume `TEACHING`.
+		* @param request - target Session, checkpoint id, answer text, and elapsed time.
+		* @returns committed transition summary.
+		*/
+		async submitCheckpoint(request) {
+			const session = this.requireSession(request.sessionId);
+			try {
+				return transitionSummary(await this.requireCourse().submitCheckpoint(session, {
+					checkpointId: request.checkpointId,
+					answer: request.answer,
+					elapsedMs: request.elapsedMs
+				}));
+			} catch (error) {
+				mapCourseFailure(error);
+			}
+		}
+		/**
+		* Skip the active checkpoint (when `allowSkip` is true) and resume `TEACHING`.
+		* @param request - target Session, checkpoint id, and optional skip reason.
+		* @returns committed transition summary.
+		*/
+		async skipCheckpoint(request) {
+			const session = this.requireSession(request.sessionId);
+			try {
+				return transitionSummary(await this.requireCourse().skipCheckpoint(session, {
+					checkpointId: request.checkpointId,
+					...request.reason === void 0 ? {} : { reason: request.reason }
+				}));
+			} catch (error) {
+				mapCourseFailure(error);
+			}
+		}
+		/**
+		* Pause the main course into `PAUSED_QA`, fork an isolated Q&A side Session, and
+		* enqueue the circled stage context as the child Session's opening question.
+		* @param request - target Session, circled anchor, optional question, live sim params, and audio offset.
+		* @param signal - Client cancellation signal.
+		* @returns forked Q&A child Session id, committed phase, and serialized context.
+		*/
+		async raiseHand(request, signal) {
+			signal.throwIfAborted();
+			const session = this.requireSession(request.sessionId);
+			try {
+				const result = await this.requireCourse().raiseHand(session, {
+					anchor: request.anchor,
+					...request.question === void 0 ? {} : { question: request.question },
+					...request.simParamsSnapshot === void 0 ? {} : { simParamsSnapshot: request.simParamsSnapshot },
+					audioOffsetMs: request.audioOffsetMs,
+					signal
+				});
+				const activeQa = result.state.activeQa;
+				if (activeQa === null) throw new RemoteError("course/fork-failed", "raiseHand completed without active Q&A state", { reason: "missing-active-qa" });
+				return {
+					qaSessionId: activeQa.qaSessionId,
+					phase: result.nextPhase,
+					serializedContext: activeQa.serializedContext ?? ""
+				};
+			} catch (error) {
+				mapCourseFailure(error);
+			}
+		}
+		/**
+		* Return from `PAUSED_QA` to the captured return phase (`TEACHING` or `CHECKPOINT`)
+		* without writing Q&A child dialogue into the main course timeline.
+		* @param request - target Session, active Q&A child Session id, and optional brief summary note.
+		* @returns committed transition summary.
+		*/
+		async resumeFromQa(request) {
+			const session = this.requireSession(request.sessionId);
+			try {
+				return transitionSummary(await this.requireCourse().resumeFromQa(session, {
+					qaSessionId: request.qaSessionId,
+					...request.summaryNote === void 0 ? {} : { summaryNote: request.summaryNote }
+				}));
+			} catch (error) {
+				mapCourseFailure(error);
+			}
+		}
+		/**
+		* Switch the active teaching pedagogy mode (`lecture | socratic | workshop | feynman | roleplay | podcast | deep_read | drill`).
+		* @param request - target Session and desired pedagogy mode.
+		* @returns committed transition summary.
+		*/
+		async setPedagogyMode(request) {
+			const session = this.requireSession(request.sessionId);
+			try {
+				return transitionSummary(await this.requireCourse().setPedagogyMode(session, request.mode));
+			} catch (error) {
+				mapCourseFailure(error);
+			}
+		}
+		/**
+		* Send a mid-lesson ambient learner steering cue (`slower | faster | analogy | hands_on`).
+		* @param request - target Session, steering signal, and optional note.
+		* @returns committed transition summary.
+		*/
+		async steerCourse(request) {
+			const session = this.requireSession(request.sessionId);
+			try {
+				return transitionSummary(await this.requireCourse().steerCourse(session, request.signal, request.note));
+			} catch (error) {
+				mapCourseFailure(error);
+			}
+		}
+		/**
+		* Export the Session's projected course content as Markdown notes, Anki CSV, or a self-contained offline HTML pack.
+		* @param request - target Session and export format.
+		* @returns filename, MIME type, and file content.
+		*/
+		exportCourse(request) {
+			return Promise.resolve().then(() => {
+				const session = this.requireSession(request.sessionId);
+				try {
+					return this.requireCourse().exportCourse(session, request.format);
+				} catch (error) {
+					mapCourseFailure(error);
+				}
+			});
+		}
+		/**
+		* Stream Host speech-to-text availability so the Course Client can enable voice input.
+		* @param signal - Client observation lifetime.
+		* @returns current STT availability followed by distinct changes.
+		*/
+		async *followSttStatus(signal) {
+			const combined = AbortSignal.any([signal, this.lifetime.signal]);
+			yield* followHostSttStatus(this.ownerCtx, combined);
+		}
+		/**
+		* Persist the preferred Host TTS voice via `ctx.textToSpeech.configure` when available.
+		* @param request - chosen provider voice identifier.
+		* @returns resolves once persisted.
+		*/
+		async configureVoice(request) {
+			const tts = this.ownerCtx.get("textToSpeech");
+			if (tts === void 0) throw synthesisFailure(new CourseError("Host ctx.textToSpeech service is not mounted", "COURSE_TTS_UNAVAILABLE"));
+			try {
+				await tts.configure({ voice: request.voice });
+			} catch (error) {
+				mapCourseFailure(error);
+			}
+		}
+		/**
+		* Transcribe learner-recorded WAV audio through Host `ctx.speechToText`.
+		* @param request - base64 WAV audio payload and optional language hint.
+		* @param signal - Client cancellation signal.
+		* @returns transcribed text and timing metadata.
+		*/
+		async transcribeVoice(request, signal) {
+			signal.throwIfAborted();
+			try {
+				return await this.requireCourse().transcribeVoice(request, signal);
+			} catch (error) {
+				mapCourseFailure(error);
+			}
+		}
+		/**
+		* Stream a short Host-owned voice sample via `ctx.textToSpeech` for plugin settings auditioning.
+		* The Host owns all sample sentences so Clients cannot submit arbitrary text to billable TTS.
+		* @param request - requested voice id and optional language tag.
+		* @param signal - Client cancellation signal.
+		* @returns streamed 16-bit mono PCM audio frames.
+		*/
+		async *synthesizeSample(request, signal) {
+			const combined = AbortSignal.any([signal, this.lifetime.signal]);
+			combined.throwIfAborted();
+			try {
+				yield* streamHostSamplePcmFrames(this.ownerCtx, request, combined);
+			} catch (error) {
+				combined.throwIfAborted();
+				if (error instanceof CourseError) mapCourseFailure(error);
+				throw synthesisFailure(error);
+			}
+		}
+		/**
+		* Read the cross-session Personal Learning Brain snapshot (profile, mastery graph, course library, FSRS cards).
+		* @returns complete {@link CourseBrainSnapshot}.
+		*/
+		getBrainSnapshot() {
+			return Promise.resolve().then(() => {
+				try {
+					return this.requireCourse().getBrainSnapshot();
+				} catch (error) {
+					mapCourseFailure(error);
+				}
+			});
+		}
+		/**
+		* Stream live Personal Learning Brain snapshots whenever courses, mastery nodes, profile,
+		* or FSRS reviews update so the left-sidebar badge and Learning Hub stay synchronized.
+		* @param signal - Client observation lifetime.
+		* @returns initial snapshot followed by every mutation snapshot.
+		*/
+		async *followBrain(signal) {
+			const env_1 = {
+				stack: [],
+				error: void 0,
+				hasError: false
+			};
+			try {
+				const combined = AbortSignal.any([signal, this.lifetime.signal]);
+				combined.throwIfAborted();
+				const course = this.requireCourse();
+				let wake = Promise.withResolvers();
+				let dirty = true;
+				const notify = () => {
+					dirty = true;
+					wake.resolve();
+				};
+				const unsub = course.brain.subscribe(notify);
+				__addDisposableResource(env_1, addAbortListener(combined, notify), false);
+				try {
+					while (!combined.aborted) {
+						if (!dirty) {
+							await wake.promise;
+							continue;
+						}
+						dirty = false;
+						wake = Promise.withResolvers();
+						yield course.getBrainSnapshot();
+					}
+				} finally {
+					unsub();
+				}
+			} catch (e_1) {
+				env_1.error = e_1;
+				env_1.hasError = true;
+			} finally {
+				__disposeResources(env_1);
+			}
+		}
+		/**
+		* Update persistent learner profile and personal analogy preferences in `course-brain`.
+		* @param request - partial profile fields.
+		* @returns saved {@link LearnerProfile}.
+		*/
+		async updateLearnerProfile(request) {
+			try {
+				return await this.requireCourse().updateLearnerProfile(request);
+			} catch (error) {
+				mapCourseFailure(error);
+			}
+		}
+		/**
+		* Upsert a concept node (and optional prerequisite edges) in the cross-session Knowledge Star Map.
+		* @param request - concept details and mastery score.
+		* @returns saved {@link MasteryNode}.
+		*/
+		async upsertMasteryNode(request) {
+			try {
+				return await this.requireCourse().upsertMasteryNode(request);
+			} catch (error) {
+				mapCourseFailure(error);
+			}
+		}
+		/**
+		* Grade one FSRS v4.5 flashcard review (`1=Again..4=Easy`) and persist its next due timestamp.
+		* @param request - flashcard id and self-rating.
+		* @returns updated card, interval, retrievability, and remaining due count.
+		*/
+		async reviewFlashcard(request) {
+			try {
+				return await this.requireCourse().reviewFlashcard(request);
+			} catch (error) {
+				mapCourseFailure(error);
+			}
+		}
+		/**
+		* Create a spaced-repetition review reminder via optional Host `ctx.schedule`.
+		* @param request - timing (`scheduledAt` or `dailyTime` + `timeZone`) and optional source session.
+		* @param signal - cancellation signal.
+		* @returns schedule receipt or `schedule-unavailable`.
+		*/
+		async scheduleReview(request, signal) {
+			signal.throwIfAborted();
+			try {
+				return await this.requireCourse().scheduleReview(request, signal);
+			} catch (error) {
+				mapCourseFailure(error);
+			}
+		}
+		/**
+		* Query optional LiveShare co-study availability and active classroom share links for one Session.
+		* @param request - target course Session id.
+		* @returns co-study availability and active shares.
+		*/
+		async getCoStudyStatus(request) {
+			const session = this.requireSession(request.sessionId);
+			try {
+				return await this.requireCourse().getCoStudyStatus(session);
+			} catch (error) {
+				mapCourseFailure(error);
+			}
+		}
+		/**
+		* Publish a LiveShare co-study classroom link (`allowsFork: true`, `sessionMode: 'view'`).
+		* @param request - target course Session id and optional title / TTL.
+		* @returns created classroom share link metadata.
+		*/
+		async shareCoStudyClassroom(request) {
+			const session = this.requireSession(request.sessionId);
+			try {
+				return await this.requireCourse().shareCoStudyClassroom(session, {
+					...request.title === void 0 ? {} : { title: request.title },
+					...request.ttlMinutes === void 0 ? {} : { ttlMinutes: request.ttlMinutes }
+				});
+			} catch (error) {
+				mapCourseFailure(error);
+			}
+		}
+		/**
+		* Stream Host speech-synthesis availability and voice metadata so the Client can
+		* indicate cloud readiness, missing DeepSeek credentials, or local fallback mode.
+		* @param signal - Client observation lifetime.
+		* @returns current status followed by each distinct change.
+		*/
+		async *followTtsStatus(signal) {
+			const combined = AbortSignal.any([signal, this.lifetime.signal]);
+			yield* followHostTtsStatus(this.ownerCtx, combined);
+		}
+		/**
+		* Synthesize one committed course beat into 200ms frames of 16-bit mono PCM.
+		* The Host verifies that `beatId` belongs to the target Session's committed course
+		* beats so browser Clients cannot synthesize arbitrary unlogged text.
+		* @param request - target Session id, committed `beatId`, and optional voice override.
+		* @param signal - Client cancellation signal aborting upstream synthesis immediately.
+		* @returns whole-sample PCM frames in playback order.
+		*/
+		async *synthesizeBeat(request, signal) {
+			const combined = AbortSignal.any([signal, this.lifetime.signal]);
+			combined.throwIfAborted();
+			const session = this.requireSession(request.sessionId);
+			const beat = this.requireCourse().getState(session).beats.findLast((entry) => entry.beatId === request.beatId);
+			if (beat === void 0) throw new RemoteError("course/beat-not-found", `Session "${request.sessionId}" has no committed course beat "${request.beatId}"`, {
+				beatId: request.beatId,
+				reason: "beat-not-found"
+			});
+			try {
+				const snapshot = this.ownerCtx.get("textToSpeech")?.snapshot();
+				const selectedProvider = snapshot?.providers.find((provider) => provider.id === snapshot.selected);
+				const resolvedVoice = resolveVoiceForBeatSpeaker(beat.speaker, request.voice, selectedProvider?.voices);
+				yield* streamHostBeatPcmFrames(this.ownerCtx, {
+					text: beat.spokenScript,
+					...resolvedVoice === void 0 ? {} : { voice: resolvedVoice }
+				}, combined);
+			} catch (error) {
+				combined.throwIfAborted();
+				if (error instanceof CourseError) mapCourseFailure(error);
+				throw synthesisFailure(error);
+			}
+		}
+		requireCourse() {
+			const course = this.ctx.get("course");
+			if (course === void 0) throw new RemoteError("course/invalid-transition", "course service is unavailable", {
+				code: "COURSE_INVALID_TRANSITION",
+				reason: "course-service-unavailable"
+			});
+			return course;
+		}
+		requireSession(sessionId) {
+			const session = this.ctx.sessions.get(sessionId);
+			if (session === void 0) throw new RemoteError("session/not-found", `session "${sessionId}" not found`, { sessionId });
+			return session;
+		}
+	};
+})();
 //#endregion
 //#region lib/types/export.js
 /**
@@ -10250,123 +10611,6 @@ function extractCourseFlashcards(state) {
 	return cards;
 }
 /**
-* Convert extracted study cards into a `practice_cards` widget spec for the Flashcards stage view.
-* @param state - projected course state.
-* @returns declarative JSON spec accepted by `PracticeCardsWidget`.
-*/
-function buildCourseFlashcardsWidgetSpec(state) {
-	const deckCards = extractCourseFlashcards(state).map((card) => ({
-		id: card.id,
-		kind: "flashcard",
-		front: card.front,
-		back: card.back,
-		...card.reading === void 0 ? {} : { reading: card.reading },
-		tags: card.tags
-	}));
-	return {
-		deckTitle: state.outline?.title ?? state.planningTopic ?? "Review Deck",
-		cards: deckCards.map((c) => ({
-			id: c.id,
-			kind: c.kind,
-			front: c.front,
-			back: c.back,
-			...c.reading === void 0 ? {} : { reading: c.reading },
-			...c.tags === void 0 ? {} : { tags: [...c.tags] }
-		}))
-	};
-}
-/**
-* Synthesize a panoramic `mindmap` widget spec representing the full lesson structure
-* (title -> chapters / stage modules / math steps / code files / beats) for the Mindmap view.
-* @param state - projected course state.
-* @returns declarative JSON spec accepted by `MindmapWidget`.
-*/
-function synthesizeCourseMindmapSpec(state) {
-	const nodes = [{
-		id: "course-root",
-		label: state.outline?.title ?? state.planningTopic ?? "Interactive Course",
-		...state.lastSummary ? { summary: state.lastSummary } : {}
-	}];
-	const chapters = state.outline?.chapters ?? state.planningChapters ?? [];
-	for (const ch of chapters) {
-		if (!ch.included) continue;
-		nodes.push({
-			id: `ch-${ch.chapterId}`,
-			parentId: "course-root",
-			label: ch.title,
-			badge: "Chapter",
-			...ch.summary ? { summary: ch.summary } : {}
-		});
-	}
-	if (state.stage !== void 0) for (const modId of state.stage.moduleOrder) {
-		const mod = state.stage.modules[modId];
-		if (mod === void 0) continue;
-		const modNodeId = `mod-${mod.moduleId}`;
-		nodes.push({
-			id: modNodeId,
-			parentId: "course-root",
-			label: mod.title,
-			badge: mod.kind
-		});
-		if (mod.kind === "canvas") for (const block of mod.blocks.slice(0, 6)) nodes.push({
-			id: `blk-${mod.moduleId}-${block.blockId}`,
-			parentId: modNodeId,
-			label: block.title ?? block.blockId,
-			summary: block.content.slice(0, 140)
-		});
-		else if (mod.kind === "widget" && mod.widgetType === "timeline") {
-			const tl = parseTimelineSpec(mod.spec);
-			for (const ev of tl.events.slice(0, 6)) nodes.push({
-				id: `ev-${mod.moduleId}-${ev.id}`,
-				parentId: modNodeId,
-				label: `${ev.date} ${ev.title}`,
-				summary: ev.summary
-			});
-		}
-	}
-	if (state.math.steps.length > 0) {
-		nodes.push({
-			id: "legacy-math",
-			parentId: "course-root",
-			label: "Math derivations",
-			badge: `${state.math.steps.length}`
-		});
-		for (const step of state.math.steps.slice(0, 6)) nodes.push({
-			id: `m-${step.stepId}`,
-			parentId: "legacy-math",
-			label: step.label ?? step.stepId,
-			summary: step.latex
-		});
-	}
-	const codePaths = Object.keys(state.code.files);
-	if (codePaths.length > 0) {
-		nodes.push({
-			id: "legacy-code",
-			parentId: "course-root",
-			label: "Code lab",
-			badge: `${codePaths.length}`
-		});
-		for (const fp of codePaths.slice(0, 6)) nodes.push({
-			id: `code-${fp}`,
-			parentId: "legacy-code",
-			label: fp,
-			summary: state.code.files[fp]?.language ?? "code"
-		});
-	}
-	if (state.sim !== null) nodes.push({
-		id: `sim-${state.sim.simId}`,
-		parentId: "course-root",
-		label: state.sim.title,
-		badge: state.sim.renderer
-	});
-	return {
-		rootId: "course-root",
-		layout: "tree-right",
-		nodes,
-		activeNodeId: "course-root"
-	};
-}
-/**
 * Render the entire course session as clean illustrated Markdown study notes.
 * @param state - projected course state.
 * @returns UTF-8 Markdown document.
@@ -10474,20 +10718,67 @@ function exportCourseAnkiCsv(state) {
 	}
 	return `${rows.join("\n")}\n`;
 }
+const OFFLINE_HTML_COPY_ZH = {
+	lang: "zh",
+	notesTab: "课程笔记",
+	transcriptTab: "逐字稿",
+	flashcardsTab: "互动闪卡",
+	emptyTranscript: "本课程暂无逐字稿记录。",
+	emptyFlashcards: "本课程未提取到复习闪卡。",
+	prev: "上一张",
+	flip: "翻转",
+	next: "下一张",
+	answerBadge: " · 答案",
+	promptBadge: " · 题目"
+};
+const OFFLINE_HTML_COPY_EN = {
+	lang: "en",
+	notesTab: "Notes",
+	transcriptTab: "Transcript",
+	flashcardsTab: "Flashcards",
+	emptyTranscript: "No transcript beats recorded.",
+	emptyFlashcards: "No flashcards extracted for this lesson.",
+	prev: "Previous",
+	flip: "Flip",
+	next: "Next",
+	answerBadge: " · Answer",
+	promptBadge: " · Prompt"
+};
+function resolveOfflineHtmlCopy(state, language) {
+	const normalized = language?.trim().toLowerCase().split(/[-_]/)[0];
+	if (normalized === "zh") return OFFLINE_HTML_COPY_ZH;
+	if (normalized !== void 0 && normalized.length > 0) return normalized === "en" ? OFFLINE_HTML_COPY_EN : {
+		...OFFLINE_HTML_COPY_EN,
+		lang: normalized
+	};
+	const sample = [
+		state.outline?.title ?? "",
+		state.planningTopic ?? "",
+		state.beats[0]?.spokenScript ?? ""
+	].join(" ");
+	return /[\u4e00-\u9fff]/.test(sample) ? OFFLINE_HTML_COPY_ZH : OFFLINE_HTML_COPY_EN;
+}
 /**
 * Render a 100% self-contained single-file offline interactive HTML courseware bundle
 * (zero network dependencies, tabbed Notes / Timeline & Outline / Interactive Flip Flashcards).
 * @param state - projected course state.
+* @param language - optional BCP-47 language code; auto-detects Chinese vs English from content when omitted.
 * @returns complete HTML5 document string.
 */
-function exportCourseOfflineHtml(state) {
+function exportCourseOfflineHtml(state, language) {
+	const copy = resolveOfflineHtmlCopy(state, language);
 	const title = state.outline?.title ?? state.planningTopic ?? "Interactive Course";
 	const cards = extractCourseFlashcards(state);
 	const markdownNotes = exportCourseMarkdown(state);
 	const safeCardsJson = JSON.stringify(cards).replace(/</g, "\\u003c");
+	const safeCopyJson = JSON.stringify({
+		emptyFlashcards: copy.emptyFlashcards,
+		answerBadge: copy.answerBadge,
+		promptBadge: copy.promptBadge
+	}).replace(/</g, "\\u003c");
 	const safeBeatsHtml = state.beats.map((beat) => `<div class="beat"><span class="badge">#${beat.beatSeq}${beat.speaker ? ` · ${escapeHtml(beat.speaker)}` : ""}</span><p>${escapeHtml(beat.spokenScript)}</p></div>`).join("");
 	return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${escapeHtml(copy.lang)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -10512,26 +10803,27 @@ pre{white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,monospace;font-
 <header>
   <h1>${escapeHtml(title)}</h1>
   <nav class="tabs" role="tablist">
-    <button class="tab active" data-tab="notes">Notes</button>
-    <button class="tab" data-tab="transcript">Transcript (${state.beats.length})</button>
-    <button class="tab" data-tab="flashcards">Flashcards (${cards.length})</button>
+    <button class="tab active" data-tab="notes">${escapeHtml(copy.notesTab)}</button>
+    <button class="tab" data-tab="transcript">${escapeHtml(copy.transcriptTab)} (${state.beats.length})</button>
+    <button class="tab" data-tab="flashcards">${escapeHtml(copy.flashcardsTab)} (${cards.length})</button>
   </nav>
 </header>
 <main>
   <section id="panel-notes" class="panel active"><div class="card"><pre>${escapeHtml(markdownNotes)}</pre></div></section>
-  <section id="panel-transcript" class="panel">${safeBeatsHtml || "<div class=\"card\">No transcript beats recorded.</div>"}</section>
+  <section id="panel-transcript" class="panel">${safeBeatsHtml || `<div class="card">${escapeHtml(copy.emptyTranscript)}</div>`}</section>
   <section id="panel-flashcards" class="panel">
     <div id="fc-card" class="card flashcard"></div>
     <div class="fc-controls">
-      <button class="tab" id="fc-prev">Previous</button>
-      <button class="tab active" id="fc-flip">Flip</button>
-      <button class="tab" id="fc-next">Next</button>
+      <button class="tab" id="fc-prev">${escapeHtml(copy.prev)}</button>
+      <button class="tab active" id="fc-flip">${escapeHtml(copy.flip)}</button>
+      <button class="tab" id="fc-next">${escapeHtml(copy.next)}</button>
     </div>
   </section>
 </main>
 <script>
 (function(){
   var cards=${safeCardsJson};
+  var copy=${safeCopyJson};
   var idx=0,flipped=false;
   document.querySelectorAll('.tab[data-tab]').forEach(function(btn){
     btn.addEventListener('click',function(){
@@ -10543,11 +10835,11 @@ pre{white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,monospace;font-
   function renderCard(){
     var el=document.getElementById('fc-card');
     el.textContent='';
-    if(!cards.length){el.textContent='No flashcards extracted for this lesson.';return;}
+    if(!cards.length){el.textContent=copy.emptyFlashcards;return;}
     var c=cards[idx];
     var badge=document.createElement('div');
     badge.className='badge';
-    badge.textContent=(idx+1)+' / '+cards.length+(flipped?' · Answer':' · Prompt');
+    badge.textContent=(idx+1)+' / '+cards.length+(flipped?copy.answerBadge:copy.promptBadge);
     var body=document.createElement('div');
     body.textContent=flipped?c.back:c.front;
     el.appendChild(badge);
@@ -10574,9 +10866,10 @@ pre{white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,monospace;font-
 * Build a complete take-away export artifact in the requested format (`markdown`, `anki_csv`, or `offline_html`).
 * @param state - projected course state.
 * @param format - target export format.
+* @param language - optional BCP-47 language code for localized offline HTML chrome.
 * @returns filename, MIME type, and serialized file contents.
 */
-function buildCourseExportArtifact(state, format) {
+function buildCourseExportArtifact(state, format, language) {
 	const slug = slugifyFilename(state.outline?.title ?? state.planningTopic ?? "interactive-course");
 	switch (format) {
 		case "markdown": return {
@@ -10592,7 +10885,7 @@ function buildCourseExportArtifact(state, format) {
 		case "offline_html": return {
 			filename: `${slug}-courseware.html`,
 			mimeType: "text/html;charset=utf-8",
-			content: exportCourseOfflineHtml(state)
+			content: exportCourseOfflineHtml(state, language)
 		};
 	}
 }
@@ -10739,12 +11032,6 @@ function isFsrsCardDue(card, nowMs = Date.now()) {
 	const dueMs = Date.parse(card.dueAt);
 	return !Number.isFinite(dueMs) || dueMs <= nowMs;
 }
-/** Classify a mastery score (`0..1`) into a semantic tier for Knowledge Star Map rendering. */
-function masteryTierOfScore(score) {
-	if (score >= .8) return "mastered";
-	if (score >= .45) return "learning";
-	return "needs_review";
-}
 //#endregion
 //#region lib/types/brain-store.js
 /**
@@ -10883,12 +11170,19 @@ var CourseBrainStore = class {
 	fsrsCards = /* @__PURE__ */ new Map();
 	listeners = /* @__PURE__ */ new Set();
 	writeChain = Promise.resolve();
+	logger = null;
+	lastPersistError = null;
+	/** Most recent durable write failure, or `null` when all writes succeeded. */
+	getLastPersistError() {
+		return this.lastPersistError;
+	}
 	/**
 	* Bind to Host `ctx.storageDomain` when mounted, loading all persisted records.
 	* When `ctx.storageDomain` is unavailable, operates smoothly in memory.
 	* @param ctx - Host Cordis context.
 	*/
 	async open(ctx) {
+		this.logger = ctx.logger;
 		const facility = ctx.get("storageDomain");
 		if (facility === void 0) return;
 		try {
@@ -11033,7 +11327,7 @@ var CourseBrainStore = class {
 	/** Apply an FSRS v4.5 review rating (`1..4`) to an existing flashcard and persist its next due date. */
 	async reviewCard(cardId, rating, nowMs = Date.now()) {
 		const existing = this.fsrsCards.get(cardId);
-		if (existing === void 0) throw new Error(`FSRS card "${cardId}" not found`);
+		if (existing === void 0) throw new CourseError(`FSRS card "${cardId}" not found`, "COURSE_INVALID_INPUT");
 		const outcome = scheduleFsrsReview(existing, rating, nowMs);
 		this.fsrsCards.set(cardId, outcome.card);
 		this.emit();
@@ -11173,8 +11467,18 @@ var CourseBrainStore = class {
 		return this.writeChain;
 	}
 	persist(op) {
-		const run = this.writeChain.then(op, op);
-		this.writeChain = run.catch(() => {});
+		const run = this.writeChain.then(async () => {
+			await op();
+			this.lastPersistError = null;
+		}, async () => {
+			await op();
+			this.lastPersistError = null;
+		});
+		this.writeChain = run.catch((error) => {
+			const wrapped = error instanceof CourseError ? error : new CourseError(`course-brain durable write failed: ${error instanceof Error ? error.message : String(error)}`, "COURSE_BRAIN_IO_ERROR", { cause: error });
+			this.lastPersistError = wrapped;
+			this.logger?.warn(wrapped.message);
+		});
 		return run;
 	}
 	emit() {
@@ -11199,13 +11503,35 @@ const ALLOWED_SNAPSHOT_MEDIA_TYPES = new Set([
 	"image/jpeg",
 	"image/webp"
 ]);
-function decodeWidgetSnapshotImage(snapshot) {
+const PNG_MAGIC = [
+	137,
+	80,
+	78,
+	71,
+	13,
+	10,
+	26,
+	10
+];
+function hasValidImageMagic(bytes, mediaType) {
+	if (mediaType === "image/png") {
+		if (bytes.byteLength < PNG_MAGIC.length) return false;
+		return PNG_MAGIC.every((byte, idx) => bytes[idx] === byte);
+	}
+	if (mediaType === "image/jpeg") return bytes.byteLength >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+	return bytes.byteLength >= 12 && bytes.subarray(0, 4).toString("ascii") === "RIFF" && bytes.subarray(8, 12).toString("ascii") === "WEBP";
+}
+function decodeWidgetSnapshotImage(snapshot, maxBytes = WIDGET_SNAPSHOT_MAX_BYTES) {
 	const rawMediaType = snapshot.mediaType;
 	if (!ALLOWED_SNAPSHOT_MEDIA_TYPES.has(rawMediaType)) throw new CourseError(`unsupported widget snapshot media type "${rawMediaType}"`, "COURSE_INVALID_INPUT");
 	const cleaned = snapshot.dataBase64.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, "").replace(/\s+/g, "");
-	if (cleaned.length === 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleaned)) throw new CourseError("widget snapshot image must be valid base64 data", "COURSE_INVALID_INPUT");
+	const maxEncodedChars = Math.ceil(maxBytes / 3) * 4;
+	if (cleaned.length > maxEncodedChars) throw new CourseError(`widget snapshot encoded payload exceeds limit (${maxBytes} bytes)`, "COURSE_INVALID_INPUT");
+	if (cleaned.length === 0 || cleaned.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleaned)) throw new CourseError("widget snapshot image must be valid base64 data", "COURSE_INVALID_INPUT");
 	const bytes = Buffer$1.from(cleaned, "base64");
-	if (bytes.byteLength === 0 || bytes.byteLength > 4194304) throw new CourseError(`widget snapshot image size (${bytes.byteLength} bytes) exceeds limit (${WIDGET_SNAPSHOT_MAX_BYTES} bytes)`, "COURSE_INVALID_INPUT");
+	if (bytes.toString("base64") !== cleaned) throw new CourseError("widget snapshot image must use canonical base64 encoding", "COURSE_INVALID_INPUT");
+	if (bytes.byteLength === 0 || bytes.byteLength > maxBytes) throw new CourseError(`widget snapshot image size (${bytes.byteLength} bytes) exceeds limit (${maxBytes} bytes)`, "COURSE_INVALID_INPUT");
+	if (!hasValidImageMagic(bytes, snapshot.mediaType)) throw new CourseError(`widget snapshot bytes do not match declared media type "${snapshot.mediaType}"`, "COURSE_INVALID_INPUT");
 	const ext = snapshot.mediaType === "image/jpeg" ? "jpg" : snapshot.mediaType === "image/webp" ? "webp" : "png";
 	return {
 		bytes,
@@ -11218,10 +11544,11 @@ function decodeWidgetSnapshotImage(snapshot) {
 * the vision-capable tutor model receives a durable `ImageBlock`.
 * @param ctx - Host Cordis context optionally providing `attachments`.
 * @param snapshot - Client-uploaded encoded snapshot payload.
+* @param maxBytes - maximum decoded snapshot byte size.
 * @returns durable attachment reference (when `ctx.attachments` is mounted) plus decoded byte count.
 */
-async function persistWidgetSnapshotAttachment(ctx, snapshot) {
-	const decoded = decodeWidgetSnapshotImage(snapshot);
+async function persistWidgetSnapshotAttachment(ctx, snapshot, maxBytes = WIDGET_SNAPSHOT_MAX_BYTES) {
+	const decoded = decodeWidgetSnapshotImage(snapshot, maxBytes);
 	const attachments = ctx.get("attachments");
 	if (attachments === void 0) return {
 		attachment: null,
@@ -11243,12 +11570,14 @@ async function persistWidgetSnapshotAttachment(ctx, snapshot) {
 /**
 * Interactive course service (`ctx.course`): owns the per-Session explicit
 * teaching state machine (`IDLE | PLANNING | TEACHING | PAUSED_QA | CHECKPOINT | COMPLETED`),
-* durable `plugin:course/state` records, Session projection, and five teaching tools.
+* durable `plugin:course/state` records, Session projection, Personal Learning Brain,
+* and progressively disclosed lifecycle, universal stage, and learner-memory tools.
 * @module @deepseek-ai/dsh-course
 */
 /**
 * Cordis service (`ctx.course`) coordinating per-Session course state machines,
-* durable `plugin:course/state` records, Session projections, and the five teaching tools.
+* durable `plugin:course/state` records, Session projections, Personal Learning Brain,
+* and progressively disclosed lifecycle, universal stage, and learner-memory tools.
 */
 var CourseService = class extends Service {
 	static inject = [
@@ -11258,15 +11587,23 @@ var CourseService = class extends Service {
 	];
 	static Config = z.object({
 		maxLatexBytes: z.number().step(1).min(256).default(DEFAULT_COURSE_CONFIG.maxLatexBytes).description("Maximum UTF-8 byte length of a single Math Board LaTeX step."),
-		maxCodeBytes: z.number().step(1).min(1024).default(DEFAULT_COURSE_CONFIG.maxCodeBytes).description("Maximum UTF-8 byte length of a single Code Stage file buffer."),
-		maxSimBundleBytes: z.number().step(1).min(1024).default(DEFAULT_COURSE_CONFIG.maxSimBundleBytes).description("Maximum UTF-8 byte length of an Interactive Sim HTML bundle."),
+		maxCodeBytes: z.number().step(1).min(1024).default(DEFAULT_COURSE_CONFIG.maxCodeBytes).description("Maximum UTF-8 byte length of a single Code Stage or Lab file buffer."),
+		maxSimBundleBytes: z.number().step(1).min(1024).default(DEFAULT_COURSE_CONFIG.maxSimBundleBytes).description("Maximum UTF-8 byte length of an Interactive Sim or Studio HTML bundle."),
 		maxSpokenScriptChars: z.number().step(1).min(32).default(DEFAULT_COURSE_CONFIG.maxSpokenScriptChars).description("Maximum character count of a single spoken beat narration."),
-		customSkillsDir: z.string().description("Optional filesystem directory containing user-authored Markdown pedagogy skills.")
+		sttMaxWavBytes: z.number().step(1).min(1024).default(DEFAULT_COURSE_CONFIG.sttMaxWavBytes).description("Maximum decoded WAV byte length accepted by course.transcribeVoice."),
+		sttMaxDurationSeconds: z.number().min(1).default(DEFAULT_COURSE_CONFIG.sttMaxDurationSeconds).description("Maximum WAV recording duration in seconds accepted by course.transcribeVoice."),
+		labRunTimeoutMs: z.number().step(1).min(500).default(DEFAULT_COURSE_CONFIG.labRunTimeoutMs).description("Execution timeout in milliseconds for Host ctx.shell lab runs."),
+		labRunMaxOutputBytes: z.number().step(1).min(1024).default(DEFAULT_COURSE_CONFIG.labRunMaxOutputBytes).description("Maximum captured stdout/stderr bytes for Host ctx.shell lab runs."),
+		widgetSnapshotMaxBytes: z.number().step(1).min(4096).default(DEFAULT_COURSE_CONFIG.widgetSnapshotMaxBytes).description("Maximum decoded image byte size accepted for widget visual snapshots."),
+		enableLegacyStemTools: z.boolean().default(DEFAULT_COURSE_CONFIG.enableLegacyStemTools).description("Whether to disclose legacy STEM stage tools alongside universal stage tools during teaching."),
+		customSkillsDir: z.string().default(DEFAULT_COURSE_CONFIG.customSkillsDir).description("Optional filesystem directory containing user-authored Markdown pedagogy skills (empty string disables).")
 	});
 	projectionHandle;
 	ownerCtx;
-	sessionLocks = /* @__PURE__ */ new WeakMap();
+	sessionLocks = /* @__PURE__ */ new Map();
 	qaInterruptedSessions = /* @__PURE__ */ new WeakSet();
+	activeQaHandles = /* @__PURE__ */ new Map();
+	pendingCleanups = /* @__PURE__ */ new Set();
 	config;
 	/** Host TTS backend backed by optional `ctx.textToSpeech`. */
 	ttsBackend;
@@ -11276,7 +11613,7 @@ var CourseService = class extends Service {
 	* @param ctx - owning Cordis context.
 	* @param config - validated plugin limits; defaults to {@link DEFAULT_COURSE_CONFIG}.
 	*/
-	constructor(ctx, config = {}) {
+	constructor(ctx, config = DEFAULT_COURSE_CONFIG) {
 		super(ctx, "course");
 		this.ownerCtx = ctx;
 		this.config = {
@@ -11284,20 +11621,41 @@ var CourseService = class extends Service {
 			maxCodeBytes: config.maxCodeBytes ?? DEFAULT_COURSE_CONFIG.maxCodeBytes,
 			maxSimBundleBytes: config.maxSimBundleBytes ?? DEFAULT_COURSE_CONFIG.maxSimBundleBytes,
 			maxSpokenScriptChars: config.maxSpokenScriptChars ?? DEFAULT_COURSE_CONFIG.maxSpokenScriptChars,
-			...config.customSkillsDir === void 0 || config.customSkillsDir.trim().length === 0 ? {} : { customSkillsDir: config.customSkillsDir.trim() }
+			sttMaxWavBytes: config.sttMaxWavBytes ?? DEFAULT_COURSE_CONFIG.sttMaxWavBytes,
+			sttMaxDurationSeconds: config.sttMaxDurationSeconds ?? DEFAULT_COURSE_CONFIG.sttMaxDurationSeconds,
+			labRunTimeoutMs: config.labRunTimeoutMs ?? DEFAULT_COURSE_CONFIG.labRunTimeoutMs,
+			labRunMaxOutputBytes: config.labRunMaxOutputBytes ?? DEFAULT_COURSE_CONFIG.labRunMaxOutputBytes,
+			widgetSnapshotMaxBytes: config.widgetSnapshotMaxBytes ?? DEFAULT_COURSE_CONFIG.widgetSnapshotMaxBytes,
+			enableLegacyStemTools: config.enableLegacyStemTools ?? DEFAULT_COURSE_CONFIG.enableLegacyStemTools,
+			customSkillsDir: (config.customSkillsDir ?? DEFAULT_COURSE_CONFIG.customSkillsDir).trim()
 		};
 		this.ttsBackend = createHostTextToSpeechBackend(ctx, this.config.maxSpokenScriptChars);
 		this.brain = new CourseBrainStore();
 	}
+	/** Read resolved validated plugin configuration. */
+	getConfig() {
+		return this.config;
+	}
+	active() {
+		return this.ctx.fiber.state === 2;
+	}
+	assertActive(operation) {
+		if (!this.active()) throw new CourseError(`course service is unloading; refusing "${operation}"`, "COURSE_SERVICE_UNLOADING");
+	}
 	async [Service.init]() {
-		this.projectionHandle = await this.ctx.sessionProjections.register(createCourseProjection());
+		let handle;
+		const projectionOwner = this.ctx.plugin({
+			name: "course-projection",
+			apply: async (scope) => {
+				handle = await scope.sessionProjections.register(createCourseProjection());
+			}
+		});
+		await projectionOwner;
 		this.ctx.fiber.assertActive();
+		this.projectionHandle = handle;
 		await this.brain.open(this.ownerCtx);
 		this.ctx.fiber.assertActive();
-		this.ctx.effect(() => async () => {
-			await this.brain.close();
-		}, "course: brain store");
-		registerCourseTools(this.ctx, this);
+		const disposeTools = registerCourseTools(this.ctx, this);
 		this.ctx.inject(["systemPrompt"], (scope) => {
 			registerCoursePrompts(scope, this);
 		});
@@ -11307,7 +11665,24 @@ var CourseService = class extends Service {
 		this.ctx.inject(["commands"], (scope) => {
 			registerCourseCommand(scope, this);
 		});
-		new CourseRemoteController(this.ownerCtx);
+		const remoteOwner = this.ownerCtx.plugin(CourseRemoteController);
+		this.ctx.effect(function* () {
+			yield () => projectionOwner.dispose();
+			yield async () => {
+				await this.brain.close();
+			};
+			yield async () => {
+				const entries = [...this.activeQaHandles.entries()];
+				this.activeQaHandles.clear();
+				await Promise.allSettled(entries.map(([, entry]) => entry.handle.dispose()));
+				while (this.pendingCleanups.size > 0) await Promise.allSettled([...this.pendingCleanups]);
+			};
+			yield async () => {
+				while (this.sessionLocks.size > 0) await Promise.allSettled([...this.sessionLocks.values()]);
+			};
+			yield () => remoteOwner.dispose();
+			yield disposeTools;
+		}.bind(this), "course: ordered lifecycle teardown");
 	}
 	/**
 	* Read the current projected course state of one Session.
@@ -11316,22 +11691,43 @@ var CourseService = class extends Service {
 	* @returns immutable current {@link CourseState}.
 	*/
 	getState(session) {
-		return this.projectionHandle?.stateOf(session) ?? createInitialCourseState();
+		return this.projectionHandle?.stateOf(session).state ?? createInitialCourseState();
+	}
+	/**
+	* Check whether a tool `callId` has already committed a transition on `session`.
+	* @param session - target Session.
+	* @param callId - tool execution call identifier.
+	* @returns true if `callId` is present in the Session's projected recovery window.
+	*/
+	hasHandledCall(session, callId) {
+		if (callId === void 0 || callId.length === 0) return false;
+		return this.projectionHandle?.stateOf(session).handledCallIds.includes(callId) === true;
 	}
 	/**
 	* Execute one explicit state-machine transition and commit the resulting state
-	* to the Session log as a `plugin:course/state` record.
+	* to the Session log as a `plugin:course/state` record. When `callId` was already
+	* committed on `session`, returns the existing state idempotently without re-writing.
 	* @param session - target Session.
 	* @param event - state-machine event to apply.
+	* @param callId - optional tool execution call id for retry idempotency.
 	* @returns transition result with previous/next phases and committed state.
 	*/
-	dispatch(session, event) {
-		const projected = this.projectionHandle?.stateOf(session) ?? null;
-		const result = transitionCourseState(projected ?? createInitialCourseState(), event, this.config);
+	dispatch(session, event, callId) {
+		const unit = this.projectionHandle?.stateOf(session);
+		const projected = unit?.state ?? null;
+		const current = projected ?? createInitialCourseState();
+		if (callId !== void 0 && callId.length > 0 && unit?.handledCallIds.includes(callId) === true) return {
+			state: current,
+			previousPhase: current.phase,
+			nextPhase: current.phase,
+			eventType: event.type
+		};
+		const result = transitionCourseState(current, event, this.config);
 		appendPluginRecord(session, COURSE_STATE_RECORD, {
 			version: 2,
 			eventType: event.type,
-			state: compactCourseStateForRecord(projected, result.state)
+			state: compactCourseStateForRecord(projected, result.state),
+			...callId === void 0 || callId.length === 0 ? {} : { callId }
 		});
 		this.brain.syncCourseState(session.id, result.state, event.type);
 		return result;
@@ -11342,7 +11738,7 @@ var CourseService = class extends Service {
 	* @param input - topic and optional planning goal/target level.
 	* @returns committed transition result.
 	*/
-	startPlanning(session, input) {
+	startPlanning(session, input, callId) {
 		return this.dispatch(session, {
 			type: "START_PLANNING",
 			topic: input.topic,
@@ -11351,15 +11747,16 @@ var CourseService = class extends Service {
 			...input.plannedBeatsCount === void 0 ? {} : { plannedBeatsCount: input.plannedBeatsCount },
 			...input.chapters === void 0 ? {} : { chapters: input.chapters },
 			...input.pedagogyMode === void 0 ? {} : { pedagogyMode: input.pedagogyMode }
-		});
+		}, callId);
 	}
 	/**
 	* Fast-launch directly into `TEACHING` from `IDLE` or `COMPLETED` without blocking on `PLANNING`.
 	* @param session - target Session.
 	* @param input - topic and optional title, goal, target level, or beat estimate.
+	* @param callId - optional tool call id for idempotent retries.
 	* @returns committed transition result.
 	*/
-	startInstantTeaching(session, input) {
+	startInstantTeaching(session, input, callId) {
 		return this.dispatch(session, {
 			type: "START_INSTANT_TEACHING",
 			topic: input.topic,
@@ -11369,7 +11766,7 @@ var CourseService = class extends Service {
 			...input.targetLevel === void 0 ? {} : { targetLevel: input.targetLevel },
 			...input.plannedBeatsCount === void 0 ? {} : { plannedBeatsCount: input.plannedBeatsCount },
 			...input.pedagogyMode === void 0 ? {} : { pedagogyMode: input.pedagogyMode }
-		});
+		}, callId);
 	}
 	/**
 	* Publish editable syllabus chapters during `PLANNING` for collaborative learner review.
@@ -11436,7 +11833,7 @@ var CourseService = class extends Service {
 	* @param input - verified course outline metadata.
 	* @returns committed transition result.
 	*/
-	commitOutline(session, input) {
+	commitOutline(session, input, callId) {
 		return this.dispatch(session, {
 			type: "COMMIT_OUTLINE",
 			courseId: input.courseId,
@@ -11445,85 +11842,91 @@ var CourseService = class extends Service {
 			...input.verifiedArtifacts === void 0 ? {} : { verifiedArtifacts: input.verifiedArtifacts },
 			...input.chapters === void 0 ? {} : { chapters: input.chapters },
 			...input.pedagogyMode === void 0 ? {} : { pedagogyMode: input.pedagogyMode }
-		});
+		}, callId);
 	}
 	/**
 	* Append a KaTeX derivation step during `TEACHING`.
 	* @param session - target Session.
 	* @param payload - step parameters.
+	* @param callId - optional tool call id for idempotent retries.
 	* @returns committed transition result.
 	*/
-	applyMathStep(session, payload) {
+	applyMathStep(session, payload, callId) {
 		return this.dispatch(session, {
 			type: "STAGE_MUTATION",
 			tool: "math_append_step",
 			payload
-		});
+		}, callId);
 	}
 	/**
 	* Apply a full replace or incremental hunk patch to the Code Stage during `TEACHING`.
 	* @param session - target Session.
 	* @param payload - code patch parameters.
+	* @param callId - optional tool call id for idempotent retries.
 	* @returns committed transition result including affected line numbers.
 	*/
-	applyCodePatch(session, payload) {
+	applyCodePatch(session, payload, callId) {
 		return this.dispatch(session, {
 			type: "STAGE_MUTATION",
 			tool: "code_apply_patch",
 			payload
-		});
+		}, callId);
 	}
 	/**
 	* Mount a sandboxed Canvas/SVG simulation on the Interactive Sim pane during `TEACHING`.
 	* @param session - target Session.
 	* @param payload - simulation bundle and control definitions.
+	* @param callId - optional tool call id for idempotent retries.
 	* @returns committed transition result including UTF-8 bundle size.
 	*/
-	mountSim(session, payload) {
+	mountSim(session, payload, callId) {
 		return this.dispatch(session, {
 			type: "STAGE_MUTATION",
 			tool: "stage_mount_sim",
 			payload
-		});
+		}, callId);
 	}
 	/**
 	* Present or replace a polymorphic universal stage module (`canvas`, `lab`, `studio`, `source`, or `widget`) during `TEACHING`.
 	* @param session - target Session.
 	* @param payload - module payload and layout intent.
+	* @param callId - optional tool call id for idempotent retries.
 	* @returns committed transition result.
 	*/
-	presentStage(session, payload) {
+	presentStage(session, payload, callId) {
 		return this.dispatch(session, {
 			type: "STAGE_MUTATION",
 			tool: "stage_present",
 			payload
-		});
+		}, callId);
 	}
 	/**
 	* Apply a surgical incremental update to an already-mounted stage module during `TEACHING`.
 	* @param session - target Session.
 	* @param payload - incremental patch fields matching the target module kind.
+	* @param callId - optional tool call id for idempotent retries.
 	* @returns committed transition result.
 	*/
-	patchStage(session, payload) {
+	patchStage(session, payload, callId) {
 		return this.dispatch(session, {
 			type: "STAGE_MUTATION",
 			tool: "stage_patch",
 			payload
-		});
+		}, callId);
 	}
 	/**
 	* Arrange active modules across `focus`, `split-horizontal`, `split-vertical`, or `gallery` during `TEACHING`.
 	* @param session - target Session.
 	* @param payload - layout mode and optional ordered visible module ids.
+	* @param callId - optional tool call id for idempotent retries.
 	* @returns committed transition result.
 	*/
-	setStageLayout(session, payload) {
+	setStageLayout(session, payload, callId) {
 		return this.dispatch(session, {
 			type: "STAGE_MUTATION",
 			tool: "stage_layout",
 			payload
-		});
+		}, callId);
 	}
 	/**
 	* Execute a learner's edited hands-on lab buffer through Host `ctx.shell` when available.
@@ -11537,6 +11940,8 @@ var CourseService = class extends Service {
 			language: input.language,
 			content: input.content,
 			maxCodeBytes: this.config.maxCodeBytes,
+			timeoutMs: this.config.labRunTimeoutMs,
+			maxOutputBytes: this.config.labRunMaxOutputBytes,
 			...input.signal === void 0 ? {} : { signal: input.signal }
 		});
 	}
@@ -11610,7 +12015,7 @@ var CourseService = class extends Service {
 			let imageBlock = null;
 			let imageNote = "";
 			if (input.snapshotImage !== void 0) {
-				const persisted = await persistWidgetSnapshotAttachment(this.ownerCtx, input.snapshotImage);
+				const persisted = await persistWidgetSnapshotAttachment(this.ownerCtx, input.snapshotImage, this.config.widgetSnapshotMaxBytes);
 				const region = input.snapshotImage.region;
 				const regionText = region === void 0 ? "full canvas" : `cropped region x=${Math.round(region.x)}, y=${Math.round(region.y)}, w=${Math.round(region.width)}, h=${Math.round(region.height)}`;
 				if (persisted.attachment !== null) {
@@ -11659,7 +12064,7 @@ var CourseService = class extends Service {
 	* @param input - beat text, sync target, and pacing fields.
 	* @returns committed transition result.
 	*/
-	speakBeat(session, input) {
+	speakBeat(session, input, callId) {
 		return this.dispatch(session, {
 			type: "SPEAK_BEAT",
 			beatId: input.beatId,
@@ -11669,15 +12074,16 @@ var CourseService = class extends Service {
 			...input.pauseAfterMs === void 0 ? {} : { pauseAfterMs: input.pauseAfterMs },
 			...input.prefetchHint === void 0 ? {} : { prefetchHint: input.prefetchHint },
 			...input.speaker === void 0 ? {} : { speaker: input.speaker }
-		});
+		}, callId);
 	}
 	/**
 	* Open an interactive checkpoint and transition `TEACHING -> CHECKPOINT`.
 	* @param session - target Session.
 	* @param input - checkpoint question and metadata.
+	* @param callId - optional tool call id for idempotent retries.
 	* @returns committed transition result.
 	*/
-	enterCheckpoint(session, input) {
+	enterCheckpoint(session, input, callId) {
 		return this.dispatch(session, {
 			type: "ENTER_CHECKPOINT",
 			checkpointId: input.checkpointId,
@@ -11689,7 +12095,7 @@ var CourseService = class extends Service {
 			...input.anchor === void 0 ? {} : { anchor: input.anchor },
 			...input.allowSkip === void 0 ? {} : { allowSkip: input.allowSkip },
 			...input.hints === void 0 ? {} : { hints: input.hints }
-		});
+		}, callId);
 	}
 	/**
 	* Record a student's checkpoint answer, return to `TEACHING`, and wake the live Agent if present.
@@ -11781,7 +12187,7 @@ var CourseService = class extends Service {
 			try {
 				if (input.signal?.aborted) {
 					if (input.signal.reason instanceof Error) throw input.signal.reason;
-					throw new Error("raiseHand aborted");
+					throw new CourseError("raiseHand aborted", "COURSE_FORK_FAILED");
 				}
 				const result = this.dispatch(session, {
 					type: "RAISE_HAND",
@@ -11793,6 +12199,14 @@ var CourseService = class extends Service {
 					...input.simParamsSnapshot === void 0 ? {} : { simParamsSnapshot: input.simParamsSnapshot },
 					audioOffsetMs: input.audioOffsetMs
 				});
+				if (forkedHandle !== void 0) {
+					const prior = this.activeQaHandles.get(session.id);
+					if (prior !== void 0) this.scheduleHandleDispose(prior.qaSessionId, prior.handle);
+					this.activeQaHandles.set(session.id, {
+						qaSessionId: resolvedQaSessionId,
+						handle: forkedHandle
+					});
+				}
 				const agent = this.ctx.get("agents")?.get(session.id);
 				if (agent !== void 0 && agent.status === "running") {
 					agent.cancel({
@@ -11835,12 +12249,13 @@ var CourseService = class extends Service {
 	* @returns committed transition result.
 	*/
 	resumeFromQa(session, input) {
-		return this.runSerialized(session, () => {
+		return this.runSerialized(session, async () => {
 			const result = this.dispatch(session, {
 				type: "RESUME_FROM_QA",
 				qaSessionId: input.qaSessionId,
 				...input.summaryNote === void 0 ? {} : { summaryNote: input.summaryNote }
 			});
+			await this.disposeActiveQaHandle(session.id, input.qaSessionId);
 			const wasInterrupted = this.qaInterruptedSessions.delete(session);
 			const note = input.summaryNote?.trim();
 			const agent = this.ctx.get("agents")?.get(session.id);
@@ -11952,7 +12367,10 @@ var CourseService = class extends Service {
 	* @returns transcribed text and timing metadata.
 	*/
 	transcribeVoice(request, signal) {
-		return transcribeHostVoice(this.ownerCtx, request, signal);
+		return transcribeHostVoice(this.ownerCtx, request, signal, {
+			maxWavBytes: this.config.sttMaxWavBytes,
+			maxDurationSeconds: this.config.sttMaxDurationSeconds
+		});
 	}
 	/**
 	* Read the current cross-session Personal Learning Brain snapshot (profile, mastery graph,
@@ -12115,12 +12533,13 @@ var CourseService = class extends Service {
 	* @param summary - optional final course summary.
 	* @returns committed transition result.
 	*/
-	completeCourse(session, summary) {
+	completeCourse(session, summary, callId) {
 		const result = this.dispatch(session, {
 			type: "COMPLETE_COURSE",
 			...summary === void 0 ? {} : { summary }
-		});
+		}, callId);
 		this.qaInterruptedSessions.delete(session);
+		this.detachAndDisposeActiveQaHandle(session.id);
 		return result;
 	}
 	/**
@@ -12135,6 +12554,7 @@ var CourseService = class extends Service {
 			reason
 		});
 		this.qaInterruptedSessions.delete(session);
+		this.detachAndDisposeActiveQaHandle(session.id);
 		return result;
 	}
 	/**
@@ -12146,20 +12566,48 @@ var CourseService = class extends Service {
 	synthesizeBeatAudio(request, signal) {
 		return this.ttsBackend.synthesize(request, signal);
 	}
-	/** Serialize asynchronous Session mutations so concurrent UI clicks cannot race. */
+	scheduleHandleDispose(qaSessionId, handle) {
+		const task = Promise.resolve().then(() => handle.dispose()).catch((error) => {
+			this.ctx.logger.warn(`course: failed to dispose Q&A handle "${qaSessionId}": ${String(error)}`);
+		}).finally(() => {
+			this.pendingCleanups.delete(task);
+		});
+		this.pendingCleanups.add(task);
+	}
+	detachAndDisposeActiveQaHandle(sessionId) {
+		const entry = this.activeQaHandles.get(sessionId);
+		if (entry === void 0) return;
+		this.activeQaHandles.delete(sessionId);
+		this.scheduleHandleDispose(entry.qaSessionId, entry.handle);
+	}
+	async disposeActiveQaHandle(sessionId, qaSessionId) {
+		const entry = this.activeQaHandles.get(sessionId);
+		if (entry === void 0) return;
+		if (qaSessionId !== void 0 && entry.qaSessionId !== qaSessionId) return;
+		this.activeQaHandles.delete(sessionId);
+		try {
+			await entry.handle.dispose();
+		} catch (error) {
+			this.ctx.logger.warn(`course: failed to dispose Q&A handle "${entry.qaSessionId}": ${String(error)}`);
+		}
+	}
+	/** Serialize asynchronous Session mutations so concurrent UI clicks cannot race and unload drains them. */
 	async runSerialized(session, operation) {
-		const previous = this.sessionLocks.get(session) ?? Promise.resolve();
+		this.assertActive("session-mutation");
+		const key = session.id;
+		const previous = this.sessionLocks.get(key) ?? Promise.resolve();
 		const gate = Promise.withResolvers();
 		const tail = previous.then(() => gate.promise);
-		this.sessionLocks.set(session, tail);
+		this.sessionLocks.set(key, tail);
 		await previous;
 		try {
+			this.assertActive("session-mutation");
 			return await operation();
 		} finally {
 			gate.resolve();
-			if (this.sessionLocks.get(session) === tail) this.sessionLocks.delete(session);
+			if (this.sessionLocks.get(key) === tail) this.sessionLocks.delete(key);
 		}
 	}
 };
 //#endregion
-export { CONSECUTIVE_VISUAL_ADVISORY_THRESHOLD, COURSE_BRAIN_DOMAIN_SPEC, COURSE_BUNDLED_SKILL_NAMES, COURSE_COMMAND_DEFINITION_ID, COURSE_LIFECYCLE_TOOL_NAMES, COURSE_MEMORY_TOOL_NAMES, COURSE_PEDAGOGY_SKILL_NAMES, COURSE_PROMPT_SECTION_NAME, COURSE_QA_TUTOR_SECTION_NAME, COURSE_SKILL_NAME, COURSE_STATE_RECORD, COURSE_TEACHING_TOOL_NAMES, COURSE_TOOL_NAMES, COURSE_TRANSITIONS, COURSE_WAVE1_WIDGET_TYPES, CourseBrainStore, CourseError, CourseRemoteController, CourseService, CourseService as default, DEFAULT_COURSE_CONFIG, LAB_RUN_MAX_OUTPUT_BYTES, LAB_RUN_TIMEOUT_MS, PCM_FRAME_MS, PCM_SAMPLE_BYTES, SIM_BUNDLE_ADVISORY_MAX_BYTES, SIM_HTML_REQUIRED_KEYWORDS, SPOKEN_SCRIPT_ADVISORY_MAX_CHARS, STT_MAX_WAV_BYTES, VOICE_SAMPLE_DEFAULT_TEXT, WIDGET_SNAPSHOT_MAX_BYTES, WIDGET_SPEC_ADVISORY_MAX_BYTES, applyAndValidateWidgetPatch, applyCodeHunks, buildCourseExportArtifact, buildCourseFlashcardsWidgetSpec, buildCourseQaForkSeed, buildCourseQaTutorPrompt, buildMockQaAnswerChunks, canTransition, checkPureSpokenScript, clampSpeechRate, collectConsecutiveVisualAdvisories, collectSimBundleAdvisories, collectSpokenScriptAdvisories, computeFsrsIntervalDays, computeFsrsRetrievability, courseRecordSchema, courseStateSchema, createCourseProjection, createDefaultLearnerProfile, createFsrsCard, createHostTextToSpeechBackend, createInitialCourseState, decodeWidgetSnapshotImage, estimateSpokenDurationMs, executeCourseLabCode, exportCourseAnkiCsv, exportCourseMarkdown, exportCourseOfflineHtml, extractCourseFlashcards, followHostSttStatus, followHostTtsStatus, forkCourseQaSession, isCourseWave1WidgetType, isFsrsCardDue, isValidHexColor, loadAllCourseSkills, loadCourseSkillMarkdown, masteryTierOfScore, mergeWidgetSpecPatch, mindmapSpecSchema, parseCourseSkillMarkdown, parseMindmapSpec, parsePracticeCardsSpec, parseRoleplaySpec, parseTimelineSpec, parseWhiteboardSpec, parseXyPadValue, pcmFrameByteLength, pcmFrames, pcmS16LeDurationMs, persistWidgetSnapshotAttachment, practiceCardsSpecSchema, registerCourseCommand, registerCoursePrompts, registerCourseQaTutorPrompt, registerCourseSkill, registerCourseSkills, registerCourseTools, renderCoursePhasePrompt, requireNonEmptyString, resolveCourseSkillPath, resolveCourseSkillsDir, resolveLabCommand, resolveVoiceForBeatSpeaker, roleplaySpecSchema, scheduleFsrsReview, selectCourseForkBoundary, serializeHostQaContext, serializeQaAnchorContext, splitCodeLines, streamHostBeatPcmFrames, streamHostSamplePcmFrames, sttStatusOfSnapshot, summarizeWidgetForQa, synthesizeCourseMindmapSpec, timelineSpecSchema, transcribeHostVoice, transitionCourseState, ttsStatusOfSnapshot, utf8ByteLength, validateAnnotatedBlocks, validateOutlineChapters, validateReferenceImages, validateSafeMediaUrl, validateSafeSourceUri, validateSimControls, validateSimHtmlBundleProtocol, validateSpokenScript, validateWidgetSpec, whiteboardSpecSchema };
+export { CourseError, CourseService, CourseService as default };

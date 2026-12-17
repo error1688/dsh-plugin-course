@@ -1,5 +1,5 @@
 /**
- * Singleton Web Audio streaming PCM output (`CourseAudioOutput`) and browser
+ * Web Audio streaming PCM output (`CourseAudioOutput`) and browser
  * Autoplay unlock state machine.
  * Mirrors `packages/experimental/client-ui-read-aloud/src/client/player.ts`:
  * - Uses `PCM_LEAD_SECONDS = 0.03` so streamed chunks schedule seamlessly back to back;
@@ -126,7 +126,3 @@ export declare class CourseAudioOutput {
     private waitForUnlockOrFallback;
     private emit;
 }
-/** Return the browser-wide singleton {@link CourseAudioOutput} instance. */
-export declare function getSharedCourseAudioOutput(): CourseAudioOutput;
-/** Dispose and reset the shared singleton (intended for unit tests). */
-export declare function resetSharedCourseAudioOutput(): void;

@@ -1,6 +1,6 @@
 /**
  * Live Q&A child-session retention, embedded Conversation slot contract, and
- * `turn/end` summary candidate extraction for Decision 2-A.
+ * `turn/end` summary candidate extraction for isolated Q&A side sessions.
  * @module @deepseek-ai/dsh-course/client/qa-live-session
  */
 import type { ReactNode } from 'react';

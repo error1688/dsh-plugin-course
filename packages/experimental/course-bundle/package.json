@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-course-bundle",
-  "description": "Experimental interactive math and programming course bundle with isolated speech synthesis",
+  "description": "Experimental interactive learning studio bundle with isolated speech synthesis",
   "version": "0.3.0-alpha.1",
   "icon": "./icon.svg",
   "publishConfig": {

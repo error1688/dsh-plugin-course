@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-course/client/stage/SourceStage
  */
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   IconDeliverDocRegular,
@@ -15,12 +15,12 @@ import {
   IconRightUpOutlineRegular,
   ImageLightbox,
   MarkdownText,
-  type MarkdownLabels,
   Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SourceKind, SourceStageModule } from '../../types.ts'
 import type { CourseLocaleKey, NS } from '../locales.ts'
+import { useStageMarkdownAndLightboxLabels } from './stage-shared.ts'
 import css from './SourceStage.module.css'
 
 /** Inputs of {@link SourceStage}. */
@@ -68,18 +68,7 @@ export function SourceStage({
   const previewSrc = module.previewImageUrl
     ?? (module.sourceKind === 'image' && isRenderableImageUrl(module.uri) ? module.uri : undefined)
 
-  const markdownLabels = useMemo<MarkdownLabels>(() => ({
-    code: {
-      copyLabel: t('code.copyCode'),
-      copiedLabel: t('math.copied'),
-    },
-    footnotes: t('stage.markdownFootnotes'),
-  }), [t])
-
-  const lightboxLabels = useMemo(() => ({
-    dialog: t('canvas.lightboxDialog'),
-    close: t('canvas.lightboxClose'),
-  }), [t])
+  const { markdownLabels, lightboxLabels } = useStageMarkdownAndLightboxLabels(t)
 
   const handleOpenPreview = useCallback(() => {
     if (module.sourceKind === 'document') {

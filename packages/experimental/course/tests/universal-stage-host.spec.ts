@@ -18,18 +18,13 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import UserQuestionService from '@deepseek-ai/dsh-user-questions'
 import type WorkingDirectoryService from '@deepseek-ai/dsh-working-directory'
-import CourseService, {
-  COURSE_TOOL_NAMES,
-  createCourseProjection,
-  createInitialCourseState,
-  executeCourseLabCode,
-  resolveLabCommand,
-  serializeHostQaContext,
-  transitionCourseState,
-  validateSafeMediaUrl,
-  validateSafeSourceUri,
-  validateSimControls,
-} from '../src/index.ts'
+import CourseService from '../src/index.ts'
+import { COURSE_TOOL_NAMES } from '../src/tools.ts'
+import { createCourseProjection } from '../src/projection.ts'
+import { createInitialCourseState, transitionCourseState } from '../src/state-machine.ts'
+import { executeCourseLabCode, resolveLabCommand } from '../src/lab-runner.ts'
+import { serializeHostQaContext } from '../src/qa-fork.ts'
+import { validateSafeMediaUrl, validateSafeSourceUri, validateSimControls } from '../src/validators.ts'
 import { compactCourseStateForRecord, COURSE_STATE_RECORD } from '../src/projection.ts'
 import {
   buildSandboxedSimDocument,
@@ -597,12 +592,13 @@ describe('Phase B Host: Universal Stage, Open Studio, Sandboxed Lab Runner, Sour
     for (const ev of await session.readEvents()) {
       folded = projection.apply(folded, ev)
     }
-    expect(folded?.stage?.modules['c1']?.kind).toBe('canvas')
-    if (folded?.stage?.modules['c1']?.kind === 'canvas') {
-      expect(folded.stage.modules['c1'].markdown).toBe('Repeated long markdown paragraph.')
+    const hydrated = folded.state
+    expect(hydrated?.stage?.modules['c1']?.kind).toBe('canvas')
+    if (hydrated?.stage?.modules['c1']?.kind === 'canvas') {
+      expect(hydrated.stage.modules['c1'].markdown).toBe('Repeated long markdown paragraph.')
     }
-    if (folded?.stage?.modules['s1']?.kind === 'studio') {
-      expect(folded.stage.modules['s1'].sim.htmlBundle).toBe(STUDIO_HTML_BUNDLE)
+    if (hydrated?.stage?.modules['s1']?.kind === 'studio') {
+      expect(hydrated.stage.modules['s1'].sim.htmlBundle).toBe(STUDIO_HTML_BUNDLE)
     }
 
     // Verify legacy v1 math/code/sim snapshot without `stage` field still folds losslessly
@@ -630,8 +626,8 @@ describe('Phase B Host: Universal Stage, Open Studio, Sandboxed Lab Runner, Sour
     for (const ev of await session.readEvents()) {
       legacyFolded = projection.apply(legacyFolded, ev)
     }
-    expect(legacyFolded?.math.steps[0]?.latex).toBe('T = 2\\pi\\sqrt{L/g}')
-    expect(legacyFolded?.stage).toBeUndefined()
+    expect(legacyFolded.state?.math.steps[0]?.latex).toBe('T = 2\\pi\\sqrt{L/g}')
+    expect(legacyFolded.state?.stage).toBeUndefined()
   })
 
   it('executes real SQL (single-quoted python3 driver) and TypeScript (--input-type=module-typescript) via stdin and forwards session sandboxPolicy + workingDirectory', async () => {

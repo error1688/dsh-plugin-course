@@ -5,6 +5,8 @@
  * @module @deepseek-ai/dsh-course/client/audio/voice-recorder
  */
 
+import { CourseError } from '../../errors.ts'
+
 /** Target sample rate (16 kHz mono) expected by standard speech-to-text providers. */
 export const VOICE_RECORDING_SAMPLE_RATE = 16_000
 
@@ -161,7 +163,7 @@ export function isBrowserSpeechRecognitionSupported(): boolean {
  */
 export async function startMicWavRecording(): Promise<VoiceRecordingHandle> {
   if (!isMicRecordingSupported()) {
-    throw new Error('Microphone recording is unavailable in this browser')
+    throw new CourseError('Microphone recording is unavailable in this browser', 'COURSE_VOICE_RECORDING_ERROR')
   }
   const stream = await globalThis.navigator.mediaDevices.getUserMedia({ audio: true })
   const recorder = new globalThis.MediaRecorder(stream)
@@ -251,7 +253,7 @@ export function startBrowserSpeechRecognition(options: {
   const Ctor = resolveSpeechRecognitionCtor()
   if (Ctor === null) {
     return {
-      finished: Promise.reject(new Error('Browser SpeechRecognition is unavailable')),
+      finished: Promise.reject(new CourseError('Browser SpeechRecognition is unavailable', 'COURSE_VOICE_RECORDING_ERROR')),
       stop() {},
       cancel() {},
     }
@@ -270,7 +272,11 @@ export function startBrowserSpeechRecognition(options: {
     settled = true
     options.signal?.removeEventListener('abort', onAbort)
     if (err !== undefined) {
-      deferred.reject(err instanceof Error ? err : new Error(typeof err === 'string' ? err : 'SpeechRecognition failed'))
+      deferred.reject(
+        err instanceof Error
+          ? err
+          : new CourseError(typeof err === 'string' ? err : 'SpeechRecognition failed', 'COURSE_VOICE_RECORDING_ERROR'),
+      )
     } else {
       deferred.resolve(captured.trim())
     }
@@ -299,7 +305,7 @@ export function startBrowserSpeechRecognition(options: {
     if (event.error === 'aborted' || event.error === 'no-speech') {
       settle()
     } else {
-      settle(new Error(`SpeechRecognition error: ${event.error ?? 'unknown'}`))
+      settle(new CourseError(`SpeechRecognition error: ${event.error ?? 'unknown'}`, 'COURSE_VOICE_RECORDING_ERROR'))
     }
   }
   recognition.onend = () => { settle() }

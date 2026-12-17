@@ -1,0 +1,461 @@
+diff --git a/apps/cli/package.json b/apps/cli/package.json
+index 9430cb23..02b02407 100644
+--- a/apps/cli/package.json
++++ b/apps/cli/package.json
+@@ -105,6 +105,7 @@
+     "@deepseek-ai/dsh-agent-preset": "workspace:*",
+     "@deepseek-ai/dsh-experimental-voice-input-bundle": "workspace:*",
+     "@deepseek-ai/dsh-read-aloud-bundle": "workspace:*",
++    "@deepseek-ai/dsh-course-bundle": "workspace:*",
+     "@deepseek-ai/dsh-experimental-auto-review": "workspace:*",
+     "@deepseek-ai/dsh-experimental-cot-translation-bundle": "workspace:*",
+     "@deepseek-ai/dsh-experimental-badge-skill-bundle": "workspace:*",
+diff --git a/packages/experimental/README.md b/packages/experimental/README.md
+index 38d3d949..f6e1ee04 100644
+--- a/packages/experimental/README.md
++++ b/packages/experimental/README.md
+@@ -82,6 +82,8 @@ Promotion requires a named product role, documented public behavior and limitati
+ | [`claude-code-mods`](claude-code-mods/README.md) | Run Claude Code mods as plugins: their hook chains on harness extension points and a band above the prompt | `ctx.claudeCodeMods` |
+ | [`client-ui-claude-code-mods`](client-ui-claude-code-mods/README.md) | The Web band that draws a mod's tree above the prompt and sends button clicks back | — |
+ | [`timeline`](timeline/README.md) | Task trees, progress bars, and interval reports for the current session | `ctx.timeline` |
++| [`course`](course/README.md) | Interactive course plugin with explicit teaching state machine, universal stage tools, Personal Learning Brain, and interactive Web studio | `ctx.course` |
++| [`course-bundle`](course-bundle/README.md) | Default-disabled optional interactive course composition with isolated speech synthesis | — |
+ | [`computer-use-cua-driver-mcp`](computer-use-cua-driver-mcp/README.md) | Use an installed Cua Driver through MCP | `ctx.computerUse` |
+ | [`computer-use-cua-driver-native`](computer-use-cua-driver-native/README.md) | Embed the Cua Driver native npm runtime | `ctx.computerUse` |
+ | [`browser-use-playwright-mcp`](browser-use-playwright-mcp/README.md) | Playwright browser tools over MCP | `ctx.browserUse` |
+diff --git a/packages/experimental/README.zh.md b/packages/experimental/README.zh.md
+index 112256f4..ba3150d8 100644
+--- a/packages/experimental/README.zh.md
++++ b/packages/experimental/README.zh.md
+@@ -82,6 +82,8 @@ kind: "package-group"
+ | [`claude-code-mods`](claude-code-mods/README.zh.md) | 把 Claude Code 模组作为插件运行：钩子链落在 harness 扩展点上，并在提示框上方绘制横幅 | `ctx.claudeCodeMods` |
+ | [`client-ui-claude-code-mods`](client-ui-claude-code-mods/README.zh.md) | 在提示框上方绘制模组树并把按钮点击发回的 Web 横幅 | — |
+ | [`timeline`](timeline/README.zh.md) | 当前会话的任务树、进度条与间隔报告 | `ctx.timeline` |
++| [`course`](course/README.zh.md) | 互动课程插件：显式教学状态机、通用多模块舞台工具、个人学习大脑与交互式 Web 舞台 | `ctx.course` |
++| [`course-bundle`](course-bundle/README.zh.md) | 默认禁用的可选互动课程组合，隔离语音合成提供方 | — |
+ | [`computer-use-cua-driver-mcp`](computer-use-cua-driver-mcp/README.zh.md) | 通过 MCP 使用已安装的 Cua Driver | `ctx.computerUse` |
+ | [`computer-use-cua-driver-native`](computer-use-cua-driver-native/README.zh.md) | 嵌入 Cua Driver 原生 npm 运行时 | `ctx.computerUse` |
+ | [`browser-use-playwright-mcp`](browser-use-playwright-mcp/README.zh.md) | 通过 MCP 提供 Playwright 浏览器工具 | `ctx.browserUse` |
+diff --git a/packages/util/official-bundles/src/bundles.ts b/packages/util/official-bundles/src/bundles.ts
+index 27a240e9..22c40335 100644
+--- a/packages/util/official-bundles/src/bundles.ts
++++ b/packages/util/official-bundles/src/bundles.ts
+@@ -74,6 +74,7 @@ export const OPTIONAL_BUNDLES: readonly string[] = [
+   '@deepseek-ai/dsh-experimental-session-titles-bundle',
+   '@deepseek-ai/dsh-experimental-voice-input-bundle',
+   '@deepseek-ai/dsh-read-aloud-bundle',
++  '@deepseek-ai/dsh-course-bundle',
+   '@deepseek-ai/dsh-experimental-cot-translation-bundle',
+   '@deepseek-ai/dsh-experimental-auto-review',
+   '@deepseek-ai/dsh-experimental-inspector-profile',
+diff --git a/packages/util/official-bundles/src/plugin-manager.ts b/packages/util/official-bundles/src/plugin-manager.ts
+index eba57e05..7c44e2e3 100644
+--- a/packages/util/official-bundles/src/plugin-manager.ts
++++ b/packages/util/official-bundles/src/plugin-manager.ts
+@@ -59,6 +59,7 @@ export const EXTENSION_BUNDLES: readonly string[] = [
+ export const MORE_BUNDLES: readonly string[] = [
+   '@deepseek-ai/dsh-experimental-inspector-profile',
+   '@deepseek-ai/dsh-timeline',
++  '@deepseek-ai/dsh-course-bundle',
+   '@deepseek-ai/dsh-experimental-terminal-bundle',
+   '@deepseek-ai/dsh-experimental-cot-translation-bundle',
+   '@deepseek-ai/dsh-experimental-session-search',
+@@ -77,6 +78,7 @@ export const EXPERIMENTAL_BUNDLES: ReadonlySet<string> = new Set([
+   '@deepseek-ai/dsh-experimental-terminal-bundle',
+   '@deepseek-ai/dsh-experimental-voice-input-bundle',
+   '@deepseek-ai/dsh-read-aloud-bundle',
++  '@deepseek-ai/dsh-course-bundle',
+   '@deepseek-ai/dsh-experimental-auto-review',
+   '@deepseek-ai/dsh-experimental-inspector-profile',
+   '@deepseek-ai/dsh-experimental-forge-bundle',
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index bf3fb011..b8b49995 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -426,6 +426,9 @@ importers:
+       '@deepseek-ai/dsh-cordis-client-runner':
+         specifier: workspace:*
+         version: link:../../packages/extensions/cordis-client-runner
++      '@deepseek-ai/dsh-course-bundle':
++        specifier: workspace:*
++        version: link:../../packages/experimental/course-bundle
+       '@deepseek-ai/dsh-cua-mcp':
+         specifier: workspace:*
+         version: link:../../packages/computer-use/cua-mcp
+@@ -13300,6 +13303,233 @@ importers:
+         specifier: ^4.3.2
+         version: 4.3.2
+ 
++  packages/experimental/course:
++    dependencies:
++      '@deepseek-ai/dsh-brand':
++        specifier: workspace:*
++        version: link:../../util/brand
++      '@deepseek-ai/dsh-typert-protocol':
++        specifier: workspace:*
++        version: link:../../typert/protocol
++      '@deepseek-ai/schemastery':
++        specifier: link:../../../vendor/schemastery
++        version: link:../../../vendor/schemastery
++      zod:
++        specifier: 4.6.6
++        version: 4.6.6
++    devDependencies:
++      '@codemirror/lang-javascript':
++        specifier: ^6.2.3
++        version: 6.2.5
++      '@codemirror/lang-python':
++        specifier: ^6.1.6
++        version: 6.2.1
++      '@codemirror/language':
++        specifier: ^6.11.0
++        version: 6.13.1
++      '@codemirror/state':
++        specifier: ^6.5.2
++        version: 6.7.6
++      '@codemirror/view':
++        specifier: ^6.36.5
++        version: 6.44.0
++      '@deepseek-ai/cordis':
++        specifier: workspace:~
++        version: link:../../../vendor/cordis
++      '@deepseek-ai/cordis-plugin-loader':
++        specifier: workspace:~
++        version: link:../../../vendor/loader
++      '@deepseek-ai/cosmokit':
++        specifier: link:../../../vendor/cosmokit
++        version: link:../../../vendor/cosmokit
++      '@deepseek-ai/dsh-agent':
++        specifier: workspace:*
++        version: link:../../core/agent
++      '@deepseek-ai/dsh-agent-loop-testkit':
++        specifier: workspace:*
++        version: link:../../test-support/agent-loop-testkit
++      '@deepseek-ai/dsh-api-gateway':
++        specifier: workspace:*
++        version: link:../../api/gateway
++      '@deepseek-ai/dsh-api-remotes':
++        specifier: workspace:*
++        version: link:../../api/remotes
++      '@deepseek-ai/dsh-api-session-controller':
++        specifier: workspace:*
++        version: link:../../api/session-controller
++      '@deepseek-ai/dsh-attachment':
++        specifier: workspace:*
++        version: link:../../attachment/attachment
++      '@deepseek-ai/dsh-client-locale':
++        specifier: workspace:*
++        version: link:../../client/locale
++      '@deepseek-ai/dsh-client-shortcuts':
++        specifier: workspace:*
++        version: link:../../client/shortcuts
++      '@deepseek-ai/dsh-client-store':
++        specifier: workspace:*
++        version: link:../../client/store
++      '@deepseek-ai/dsh-client-ui-chat':
++        specifier: workspace:*
++        version: link:../../client/ui-chat
++      '@deepseek-ai/dsh-client-ui-commands':
++        specifier: workspace:*
++        version: link:../../client/ui-commands
++      '@deepseek-ai/dsh-client-ui-conversation':
++        specifier: workspace:*
++        version: link:../../client/ui-conversation
++      '@deepseek-ai/dsh-client-ui-layout':
++        specifier: workspace:*
++        version: link:../../client/ui-layout
++      '@deepseek-ai/dsh-client-ui-plugin-manager':
++        specifier: workspace:*
++        version: link:../../client/ui-plugin-manager
++      '@deepseek-ai/dsh-client-ui-primitives':
++        specifier: workspace:*
++        version: link:../../client/ui-primitives
++      '@deepseek-ai/dsh-client-ui-renderer':
++        specifier: workspace:*
++        version: link:../../client/ui-renderer
++      '@deepseek-ai/dsh-client-ui-responsive':
++        specifier: workspace:*
++        version: link:../../client/ui-responsive
++      '@deepseek-ai/dsh-client-ui-session':
++        specifier: workspace:*
++        version: link:../../client/ui-session
++      '@deepseek-ai/dsh-client-ui-sidebar':
++        specifier: workspace:*
++        version: link:../../client/ui-sidebar
++      '@deepseek-ai/dsh-client-ui-sidebar-right':
++        specifier: workspace:*
++        version: link:../../client/ui-sidebar-right
++      '@deepseek-ai/dsh-client-ui-slots':
++        specifier: workspace:*
++        version: link:../../client/ui-slots
++      '@deepseek-ai/dsh-client-ui-theme':
++        specifier: workspace:*
++        version: link:../../client/ui-theme
++      '@deepseek-ai/dsh-client-ui-tool':
++        specifier: workspace:*
++        version: link:../../client/ui-tool
++      '@deepseek-ai/dsh-commands':
++        specifier: workspace:*
++        version: link:../../interaction/commands
++      '@deepseek-ai/dsh-error':
++        specifier: workspace:*
++        version: link:../../util/error
++      '@deepseek-ai/dsh-experimental-liveshare':
++        specifier: workspace:*
++        version: link:../liveshare
++      '@deepseek-ai/dsh-experimental-speech-to-text':
++        specifier: workspace:*
++        version: link:../speech-to-text
++      '@deepseek-ai/dsh-llm':
++        specifier: workspace:*
++        version: link:../../llm/llm
++      '@deepseek-ai/dsh-message-quotes':
++        specifier: workspace:*
++        version: link:../../session/message-quotes
++      '@deepseek-ai/dsh-sandbox-policy':
++        specifier: workspace:*
++        version: link:../../sandbox/sandbox-policy
++      '@deepseek-ai/dsh-schedule':
++        specifier: workspace:*
++        version: link:../../schedule/schedule
++      '@deepseek-ai/dsh-session':
++        specifier: workspace:*
++        version: link:../../core/session
++      '@deepseek-ai/dsh-session-data':
++        specifier: workspace:*
++        version: link:../../core/session-data
++      '@deepseek-ai/dsh-session-projection':
++        specifier: workspace:*
++        version: link:../../session/session-projection
++      '@deepseek-ai/dsh-session-store':
++        specifier: workspace:*
++        version: link:../../core/session-store
++      '@deepseek-ai/dsh-shell':
++        specifier: workspace:*
++        version: link:../../shell/shell
++      '@deepseek-ai/dsh-skill':
++        specifier: workspace:*
++        version: link:../../skill/skill
++      '@deepseek-ai/dsh-storage-domain':
++        specifier: workspace:*
++        version: link:../../storage/storage-domain
++      '@deepseek-ai/dsh-system-prompt':
++        specifier: workspace:*
++        version: link:../../core/system-prompt
++      '@deepseek-ai/dsh-text-to-speech':
++        specifier: workspace:*
++        version: link:../text-to-speech
++      '@deepseek-ai/dsh-tool-registry-native':
++        specifier: workspace:*
++        version: link:../../core/tool-registry-native
++      '@deepseek-ai/dsh-tool-testkit':
++        specifier: workspace:*
++        version: link:../../test-support/tool-testkit
++      '@deepseek-ai/dsh-tools':
++        specifier: workspace:*
++        version: link:../../core/tools
++      '@deepseek-ai/dsh-user-questions':
++        specifier: workspace:*
++        version: link:../../interaction/user-questions
++      '@deepseek-ai/dsh-util-values':
++        specifier: workspace:*
++        version: link:../../util/values
++      '@deepseek-ai/dsh-working-directory':
++        specifier: workspace:*
++        version: link:../../session/working-directory
++      '@lezer/highlight':
++        specifier: ^1.2.1
++        version: 1.2.5
++      '@testing-library/react':
++        specifier: ^16.3.3
++        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
++      '@types/node':
++        specifier: ^22.20.1
++        version: 22.20.1
++      clsx:
++        specifier: ^2.0.0
++        version: 2.1.1
++      react:
++        specifier: ^19.3.1
++        version: 19.3.1
++      react-dom:
++        specifier: ^19.3.1
++        version: 19.3.1(react@19.3.1)
++      typescript:
++        specifier: ^6.0.3
++        version: 6.0.3
++      vite-tsconfig-paths:
++        specifier: ^6.1.1
++        version: 6.1.1(supports-color@9.4.0)(typescript@6.0.3)(vite@8.2.2(@types/node@22.20.1)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.0))
++      vitest:
++        specifier: ^4.1.11
++        version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(@vitest/coverage-v8@4.1.11)(happy-dom@20.11.6)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@8.2.2(@types/node@22.20.1)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.0))
++
++  packages/experimental/course-bundle:
++    dependencies:
++      '@deepseek-ai/dsh-course':
++        specifier: workspace:*
++        version: link:../course
++      '@deepseek-ai/dsh-text-to-speech':
++        specifier: workspace:*
++        version: link:../text-to-speech
++      '@deepseek-ai/dsh-text-to-speech-deepseek':
++        specifier: workspace:*
++        version: link:../text-to-speech-deepseek
++    devDependencies:
++      '@deepseek-ai/cordis':
++        specifier: workspace:~
++        version: link:../../../vendor/cordis
++      '@deepseek-ai/cordis-plugin-include':
++        specifier: workspace:~
++        version: link:../../../vendor/include
++      js-yaml:
++        specifier: ^4.3.2
++        version: 4.3.2
++
+   packages/experimental/exec-host:
+     dependencies:
+       '@deepseek-ai/dsh-brand':
+@@ -36581,7 +36811,7 @@ snapshots:
+   '@types/body-parser@1.19.6':
+     dependencies:
+       '@types/connect': 3.4.38
+-      '@types/node': 22.20.1
++      '@types/node': 26.4.1
+ 
+   '@types/cacheable-request@6.0.3':
+     dependencies:
+@@ -36598,11 +36828,11 @@ snapshots:
+   '@types/compression@1.8.1':
+     dependencies:
+       '@types/express': 5.0.6
+-      '@types/node': 22.20.1
++      '@types/node': 26.4.1
+ 
+   '@types/connect@3.4.38':
+     dependencies:
+-      '@types/node': 22.20.1
++      '@types/node': 26.4.1
+ 
+   '@types/d3-array@3.2.2': {}
+ 
+@@ -36735,7 +36965,7 @@ snapshots:
+ 
+   '@types/express-serve-static-core@5.1.3':
+     dependencies:
+-      '@types/node': 22.20.1
++      '@types/node': 26.4.1
+       '@types/qs': 6.15.1
+       '@types/range-parser': 1.2.7
+       '@types/send': 1.2.1
+@@ -36802,7 +37032,7 @@ snapshots:
+ 
+   '@types/node-fetch@2.6.13':
+     dependencies:
+-      '@types/node': 22.20.1
++      '@types/node': 26.4.1
+       form-data: 4.0.6
+ 
+   '@types/node@14.18.63': {}
+@@ -36858,7 +37088,7 @@ snapshots:
+ 
+   '@types/readable-stream@4.0.24':
+     dependencies:
+-      '@types/node': 22.20.1
++      '@types/node': 26.4.1
+ 
+   '@types/regenerator-runtime@0.13.8': {}
+ 
+@@ -36872,12 +37102,12 @@ snapshots:
+ 
+   '@types/send@1.2.1':
+     dependencies:
+-      '@types/node': 22.20.1
++      '@types/node': 26.4.1
+ 
+   '@types/serve-static@2.2.0':
+     dependencies:
+       '@types/http-errors': 2.0.5
+-      '@types/node': 22.20.1
++      '@types/node': 26.4.1
+ 
+   '@types/spdx-expression-parse@4.0.0': {}
+ 
+@@ -40803,7 +41033,7 @@ snapshots:
+       '@protobufjs/path': 1.1.2
+       '@protobufjs/pool': 1.1.0
+       '@protobufjs/utf8': 1.1.1
+-      '@types/node': 22.20.1
++      '@types/node': 26.4.1
+       long: 5.3.2
+ 
+   protobufjs@8.8.1:
+diff --git a/scripts/experimental-package-policy.ts b/scripts/experimental-package-policy.ts
+index d8a4d628..af5a3606 100644
+--- a/scripts/experimental-package-policy.ts
++++ b/scripts/experimental-package-policy.ts
+@@ -47,6 +47,8 @@ export const EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS: Readonly<Record<string, strin
+   'packages/experimental/client-ui-sidechat': '@deepseek-ai/dsh-client-ui-sidechat',
+   'packages/experimental/client-ui-slot-inspector': '@deepseek-ai/dsh-client-ui-slot-inspector',
+   'packages/experimental/llm-mock': '@deepseek-ai/dsh-llm-mock',
++  'packages/experimental/course': '@deepseek-ai/dsh-course',
++  'packages/experimental/course-bundle': '@deepseek-ai/dsh-course-bundle',
+ } satisfies Record<`packages/experimental/${string}`, `@deepseek-ai/dsh-${string}`>
+ 
+ /** Legacy npm namespace, allowed only in `LEGACY_PREFIXED_EXPERIMENTAL_PACKAGE_DIRECTORIES`. */
+diff --git a/tsconfig.base.json b/tsconfig.base.json
+index 4808ad57..7d877322 100644
+--- a/tsconfig.base.json
++++ b/tsconfig.base.json
+@@ -548,6 +548,8 @@
+       "@deepseek-ai/dsh-webhook/types": ["./packages/experimental/webhook/src/types.ts"],
+       "@deepseek-ai/dsh-cua-animations/client": ["./packages/computer-use/cua-animations/src/client/index.ts"],
+       "@deepseek-ai/dsh-app-cast/client": ["./packages/computer-use/app-cast/src/client/index.ts"],
++      "@deepseek-ai/dsh-course/types": ["./packages/experimental/course/src/types.ts"],
++      "@deepseek-ai/dsh-course/client": ["./packages/experimental/course/src/client/index.ts"],
+       // BEGIN generated package aliases — pnpm run gen-tsconfig-paths
+       "@deepseek-ai/dsh-acp": ["./packages/acp/acp/src"],
+       "@deepseek-ai/dsh-acp-app": ["./packages/bundle/acp-app/src"],
+@@ -583,6 +585,8 @@
+       "@deepseek-ai/dsh-compaction-image-offload": ["./packages/compaction/compaction-image-offload/src"],
+       "@deepseek-ai/dsh-compaction-tool-result-pruner": ["./packages/compaction/compaction-tool-result-pruner/src"],
+       "@deepseek-ai/dsh-config-editor": ["./packages/boot/config-editor/src"],
++      "@deepseek-ai/dsh-course": ["./packages/experimental/course/src"],
++      "@deepseek-ai/dsh-course-bundle": ["./packages/experimental/course-bundle/src"],
+       "@deepseek-ai/dsh-credentials": ["./packages/credentials/credentials/src"],
+       "@deepseek-ai/dsh-credentials-local": ["./packages/credentials/credentials-local/src"],
+       "@deepseek-ai/dsh-cua-animations": ["./packages/computer-use/cua-animations/src"],
+diff --git a/tsconfig.client.json b/tsconfig.client.json
+index 97a7122a..03ae7225 100644
+--- a/tsconfig.client.json
++++ b/tsconfig.client.json
+@@ -37,6 +37,8 @@
+     "packages/*/*/tests/**/*.client.spec.tsx",
+     "packages/*/*/tests/**/*.client.tsx",
+     "packages/*/*/tests/**/*.client.ts",
++    "packages/experimental/course/tests/dom-test-helpers.ts",
++    // Client package outside packages/client with a local CSS module face.
+     "packages/extensions/ui-cordis/src/css-modules.d.ts",
+     "packages/client/tsdown.client.ts",
+     "scripts/client-build-environment.ts",
+@@ -173,6 +175,7 @@
+     { "path": "./packages/client/ui-settings-agent-loop" },
+     { "path": "./packages/computer-use/cua/tsconfig.client.json" },
+     { "path": "./packages/experimental/timeline/tsconfig.client.json" },
++    { "path": "./packages/experimental/course/tsconfig.client.json" },
+     { "path": "./packages/client/ui-settings-session-log" },
+     { "path": "./packages/client/ui-settings-subagent" },
+     { "path": "./packages/client/ui-settings-web-search" },
+diff --git a/tsconfig.host.json b/tsconfig.host.json
+index f34920e2..1fdd944a 100644
+--- a/tsconfig.host.json
++++ b/tsconfig.host.json
+@@ -109,6 +109,8 @@
+     { "path": "./packages/experimental/text-to-speech-deepseek" },
+     { "path": "./packages/experimental/read-aloud" },
+     { "path": "./packages/experimental/read-aloud-bundle" },
++    { "path": "./packages/experimental/course/tsconfig.host.json" },
++    { "path": "./packages/experimental/course-bundle" },
+     { "path": "./packages/experimental/plugin-market-bundle" },
+     { "path": "./packages/client/locale/tsconfig.host.json" },
+     { "path": "./packages/client/ui-theme/tsconfig.host.json" },

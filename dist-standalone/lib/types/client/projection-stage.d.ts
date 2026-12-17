@@ -7,8 +7,8 @@
  * selection between live backend projection and Mock demo mode.
  * @module @deepseek-ai/dsh-course/client/projection-stage
  */
-import type { ActiveCheckpoint, ActiveQaState, BeatEntry, CodeFileState, CoursePane, CoursePhase, CourseState, MathStep, QaAnchor, QaAnswerStatus, ResumeCursor, SimParamValue, SimStageState, StageSceneState } from '../types.ts';
-import type { LatestCodePatchEffect, RaisedStageQuestion, StageLayoutMode } from './beat-player.ts';
+import type { ActiveCheckpoint, ActiveQaState, BeatEntry, CoursePane, CoursePhase, CourseState, QaAnchor, QaAnswerStatus, ResumeCursor, SimParamValue, SimStageState, StageSceneState } from '../types.ts';
+import type { LatestCodePatchEffect, RaisedStageQuestion, StageLayoutMode, StagePaneSnapshotFields } from './beat-player.ts';
 import type { CodeMirrorChangeSpec } from './code-patch.ts';
 /** User-selectable stage data source preference. */
 export type StageSourcePreference = 'auto' | 'live' | 'mock';
@@ -38,18 +38,10 @@ export interface ProjectedQaView {
     readonly resumeCursor: ResumeCursor;
 }
 /** Complete three-in-one stage view model derived purely from a Host `CourseState` projection. */
-export interface ProjectedCourseStageView {
+export interface ProjectedCourseStageView extends StagePaneSnapshotFields {
     readonly phase: CoursePhase;
     readonly title: string;
     readonly subtitle: string;
-    readonly activePane: CoursePane;
-    readonly mathSteps: readonly MathStep[];
-    readonly highlightedMathStepId: string | null;
-    readonly codeFiles: Readonly<Record<string, CodeFileState>>;
-    readonly activeCodeFile: string | null;
-    readonly latestCodePatch: LatestCodePatchEffect | null;
-    readonly sim: SimStageState | null;
-    readonly simParams: Readonly<Record<string, SimParamValue>>;
     readonly stage: StageSceneState | null;
     readonly beats: readonly BeatEntry[];
     readonly latestBeat: BeatEntry | null;

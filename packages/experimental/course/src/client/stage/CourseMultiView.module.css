@@ -4,7 +4,7 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
-  background: var(--dsw-alias-bg-l1, #ffffff);
+  background: var(--dsw-alias-bg-base);
 }
 
 .toolbar {
@@ -14,7 +14,7 @@
   gap: 8px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.08));
-  background: var(--dsw-alias-bg-l2, #f9fafb);
+  background: var(--dsw-alias-bg-layer-1);
   flex-wrap: wrap;
 }
 
@@ -24,7 +24,7 @@
   gap: 7px;
   font-size: 13px;
   font-weight: 500;
-  color: var(--dsw-alias-label-primary, #111827);
+  color: var(--dsw-alias-label-primary);
 }
 
 .toolbarActions {
@@ -69,7 +69,7 @@
   padding: 12px 14px;
   border-radius: 12px;
   border: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.08));
-  background: var(--dsw-alias-bg-l2, #f9fafb);
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 .audioMeta {
@@ -83,12 +83,12 @@
   margin: 0;
   font-size: 14px;
   font-weight: 500;
-  color: var(--dsw-alias-label-primary, #111827);
+  color: var(--dsw-alias-label-primary);
 }
 
 .audioSub {
   font-size: 12px;
-  color: var(--dsw-alias-label-tertiary, #6b7280);
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .beatList {
@@ -106,19 +106,19 @@
   padding: 10px 12px;
   border-radius: 10px;
   border: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.08));
-  background: var(--dsw-alias-bg-l2, #ffffff);
-  color: var(--dsw-alias-label-primary, #111827);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
   cursor: pointer;
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 
 .beatItem:hover {
-  border-color: var(--dsw-alias-brand-primary, #2563eb);
+  border-color: var(--dsw-alias-brand-primary);
 }
 
 .beatItemActive {
-  border-color: var(--dsw-alias-brand-primary, #2563eb);
-  background: color-mix(in srgb, var(--dsw-alias-brand-primary, #2563eb) 7%, var(--dsw-alias-bg-l2, #ffffff));
+  border-color: var(--dsw-alias-brand-primary);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 7%, var(--dsw-alias-bg-layer-1));
 }
 
 .beatIndex {
@@ -131,8 +131,8 @@
   font-size: 11px;
   font-weight: 500;
   flex-shrink: 0;
-  background: var(--dsw-alias-bg-hover, rgba(0, 0, 0, 0.06));
-  color: var(--dsw-alias-label-secondary, #4b5563);
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .beatContent {
@@ -152,7 +152,7 @@
 .beatText {
   font-size: 13px;
   line-height: 1.55;
-  color: var(--dsw-alias-label-primary, #111827);
+  color: var(--dsw-alias-label-primary);
 }
 
 .emptyState {
@@ -162,5 +162,5 @@
   flex: 1 1 auto;
   padding: 32px;
   font-size: 13px;
-  color: var(--dsw-alias-label-tertiary, #6b7280);
+  color: var(--dsw-alias-label-tertiary);
 }

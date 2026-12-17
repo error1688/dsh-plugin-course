@@ -13,17 +13,12 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import {
-  computeFsrsRetrievability,
-  COURSE_BRAIN_DOMAIN_SPEC,
-  CourseBrainStore,
-  CourseService,
-  createFsrsCard,
-  createInitialCourseState,
-  renderCoursePhasePrompt,
-  scheduleFsrsReview,
-  transitionCourseState,
-} from '../src/index.ts'
+import { computeFsrsRetrievability } from '../src/fsrs.ts'
+import { CourseService } from '../src/index.ts'
+import { COURSE_BRAIN_DOMAIN_SPEC, CourseBrainStore } from '../src/brain-store.ts'
+import { createFsrsCard, scheduleFsrsReview } from '../src/fsrs.ts'
+import { createInitialCourseState, transitionCourseState } from '../src/state-machine.ts'
+import { renderCoursePhasePrompt } from '../src/prompts.ts'
 import type { CourseState } from '../src/types.ts'
 
 describe('Phase E Host — FSRS v4.5, Personal Learning Brain, Schedule, and LiveShare Co-Study', () => {

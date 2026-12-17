@@ -31,7 +31,6 @@ import type {
   StageModuleKind,
   StageSceneState,
 } from '../../types.ts'
-import type { WidgetActionEvent } from '../../widget-protocol.ts'
 import type { NS } from '../locales.ts'
 import { WidgetRegistry } from '../widgets/WidgetRegistry.tsx'
 import { AnnotatedCanvas } from './AnnotatedCanvas.tsx'
@@ -39,10 +38,11 @@ import { CodeStage } from './CodeStage.tsx'
 import type { CourseVoiceTranscriber } from './CourseVoiceButton.tsx'
 import { SimStage, type SimHostTheme } from './SimStage.tsx'
 import { SourceStage } from './SourceStage.tsx'
+import { formatSimAskExcerpt, type CourseStageSurfaceCallbacks } from './stage-shared.ts'
 import css from './CourseStage.module.css'
 
 /** Inputs of {@link DynamicStageSurface}. */
-export interface DynamicStageSurfaceProps extends PropsLocale<typeof NS> {
+export interface DynamicStageSurfaceProps extends PropsLocale<typeof NS>, CourseStageSurfaceCallbacks {
   readonly scene: StageSceneState
   readonly containerNarrow: boolean
   readonly layoutOverride?: StageLayout | null | undefined
@@ -50,23 +50,6 @@ export interface DynamicStageSurfaceProps extends PropsLocale<typeof NS> {
   readonly theme?: SimHostTheme | undefined
   readonly onSelectModule: (moduleId: string) => void
   readonly onAskAnchor: (anchor: QaAnchor, label: string) => void
-  readonly onRunLabCode?: ((request: {
-    readonly moduleId: string
-    readonly filePath: string
-    readonly language: string
-    readonly content: string
-  }) => Promise<CodeRunOutput>) | undefined
-  readonly onSubmitLabWork?: ((request: {
-    readonly moduleId: string
-    readonly filePath: string
-    readonly language: string
-    readonly content: string
-    readonly runOutput?: CodeRunOutput | undefined
-  }) => void | Promise<void>) | undefined
-  readonly onOpenDocument?: ((uri: string, page?: number) => void) | undefined
-  readonly onOpenWeb?: ((url: string) => void) | undefined
-  readonly onOpenTerminal?: (() => void) | undefined
-  readonly onWidgetAction?: ((event: WidgetActionEvent) => void | Promise<void>) | undefined
   readonly onTranscribeVoice?: CourseVoiceTranscriber | undefined
   readonly hostSttAvailable?: boolean | undefined
 }
@@ -222,8 +205,7 @@ function StudioModuleView({
 
   const handleAskSim = useCallback(
     (simState: SimStageState, readouts: Readonly<Record<string, number | string>>) => {
-      const summary = Object.entries(readouts).map(([k, v]) => `${k}=${String(v)}`).join(', ')
-      const excerpt = summary.length > 0 ? `${simState.title} (${summary})` : simState.title
+      const excerpt = formatSimAskExcerpt(simState, readouts)
       onAskAnchor(
         {
           pane: 'sim',

@@ -240,12 +240,7 @@ export class TtsQueue {
     this.emit()
   }
 
-  /** Update user playback speed multiplier (WSOLA pitch-preserved); invalidates pending lookahead prefetches. */
-  setPlaybackRate(rate: number): void {
-    if (this.disposed) return
-    const next = clampSpeechRate(rate)
-    if (Math.abs(this.playbackRate - next) < 1e-3) return
-    this.playbackRate = next
+  private invalidateLookaheadPrefetches(): void {
     for (const [index, entry] of [...this.prefetches.entries()]) {
       if (index !== this.currentIndex) {
         entry.controller.abort()
@@ -257,19 +252,20 @@ export class TtsQueue {
     }
   }
 
-  /** Update default voice preference (`dual | stella | tide`); invalidates pending lookahead prefetches. */
+  /** Update user playback speed multiplier (WSOLA pitch-preserved); invalidates pending lookahead prefetches. */
+  setPlaybackRate(rate: number): void {
+    if (this.disposed) return
+    const next = clampSpeechRate(rate)
+    if (Math.abs(this.playbackRate - next) < 1e-3) return
+    this.playbackRate = next
+    this.invalidateLookaheadPrefetches()
+  }
+
+  /** Update default voice preference (`dual` or any TTS voice id); invalidates pending lookahead prefetches. */
   setDefaultVoice(voice: string | undefined): void {
     if (this.disposed || this.defaultVoice === voice) return
     this.defaultVoice = voice
-    for (const [index, entry] of [...this.prefetches.entries()]) {
-      if (index !== this.currentIndex) {
-        entry.controller.abort()
-        this.prefetches.delete(index)
-      }
-    }
-    if (this.status === 'playing' && this.currentIndex >= 0 && this.currentIndex + 1 < this.beats.length) {
-      this.ensurePrefetch(this.currentIndex + 1)
-    }
+    this.invalidateLookaheadPrefetches()
   }
 
   /** Start sequential playback from beat `index` (prefetching `index + 1` immediately). */
@@ -502,11 +498,16 @@ export class TtsQueue {
     let warning: string | null = null
     let degraded = false
 
-    // 1. Try primary backend (e.g. Host ctx.textToSpeech) if available
-    if (this.primaryBackend !== undefined && this.primaryBackend.isAvailable()) {
+    const candidates: readonly { readonly backend: TtsBackend; readonly primary: boolean }[] = [
+      ...(this.primaryBackend !== undefined ? [{ backend: this.primaryBackend, primary: true }] : []),
+      { backend: this.fallbackBackend, primary: false },
+    ]
+
+    for (const { backend, primary } of candidates) {
+      if (!backend.isAvailable()) continue
       try {
-        const audio = await this.primaryBackend.synthesize(request, signal)
-        return { audio, degraded: false, warning: null }
+        const audio = await backend.synthesize(request, signal)
+        return { audio, degraded: primary ? false : degraded, warning: primary ? null : warning }
       } catch (error) {
         if (signal.aborted) {
           return {
@@ -520,25 +521,7 @@ export class TtsQueue {
       }
     }
 
-    // 2. Fallback to browser speechSynthesis backend
-    if (this.fallbackBackend.isAvailable()) {
-      try {
-        const audio = await this.fallbackBackend.synthesize(request, signal)
-        return { audio, degraded, warning }
-      } catch (error) {
-        if (signal.aborted) {
-          return {
-            audio: { kind: 'silent', durationMs: 0, backend: 'silent-timer' },
-            degraded: false,
-            warning: null,
-          }
-        }
-        degraded = true
-        warning = error instanceof Error ? error.message : String(error)
-      }
-    }
-
-    // 3. Final non-blocking degradation: word-count silent timer
+    // Final non-blocking degradation: word-count silent timer
     const silentAudio = await this.silentBackend.synthesize(request, signal)
     return {
       audio: silentAudio,

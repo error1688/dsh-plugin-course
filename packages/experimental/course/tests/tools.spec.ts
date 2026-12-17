@@ -14,7 +14,10 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import CourseService, { COURSE_STATE_RECORD, COURSE_TOOL_NAMES, CourseError } from '../src/index.ts'
+import CourseService from '../src/index.ts'
+import { COURSE_STATE_RECORD } from '../src/projection.ts'
+import { COURSE_TOOL_NAMES } from '../src/tools.ts'
+import { CourseError } from '../src/errors.ts'
 import { MemoryTestSessionDataService } from './helpers.ts'
 
 const testSignal = new AbortController().signal
@@ -121,14 +124,14 @@ describe('@deepseek-ai/dsh-course Cordis plugin & 5 teaching tools', () => {
     expect(noAgent.isError).toBe(true)
     if (noAgent.isError) expect(noAgent.error.info?.code).toBe('TOOL_CONTEXT_UNAVAILABLE')
 
-    // In IDLE -> COURSE_TOOL_FORBIDDEN_IN_STATE
+    // In IDLE -> teaching tools are not disclosed yet (progressive disclosure -> UNKNOWN_TOOL)
     const inIdle = await invokeTool(ctx, 'math_append_step', {
       beat_id: 'b1',
       step_id: 's1',
       latex: 'x^2 + 1',
     }, agent)
     expect(inIdle.isError).toBe(true)
-    if (inIdle.isError) expect(inIdle.error.info?.code).toBe('COURSE_TOOL_FORBIDDEN_IN_STATE')
+    if (inIdle.isError) expect(inIdle.error.info?.code).toBe('UNKNOWN_TOOL')
 
     // In PLANNING -> COURSE_TOOL_FORBIDDEN_IN_STATE
     ctx.course.startPlanning(session, { topic: '二次函数' })

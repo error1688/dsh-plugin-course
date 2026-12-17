@@ -165,9 +165,9 @@ function verifyRepoMetadata(standaloneVersion) {
   }
 
   // 4. DSH integration patch
-  const patchPath = join(repoRoot, 'repo-patches/deepseek-harness-dsh-v0.3.0-alpha.1.patch')
+  const patchPath = join(repoRoot, 'repo-patches/deepseek-harness-dsh-v0.3.0-rc.3.patch')
   if (!existsSync(patchPath)) {
-    fail('Missing repo-patches/deepseek-harness-dsh-v0.3.0-alpha.1.patch')
+    fail('Missing repo-patches/deepseek-harness-dsh-v0.3.0-rc.3.patch')
   } else {
     const patch = readFileSync(patchPath, 'utf8')
     assert(

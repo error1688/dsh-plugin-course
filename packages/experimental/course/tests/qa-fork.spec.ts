@@ -10,15 +10,13 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
-import CourseService, {
-  buildCourseQaForkSeed,
-  CourseError,
-  createInitialCourseState,
-  selectCourseForkBoundary,
-  serializeQaAnchorContext,
-  transitionCourseState,
-} from '../src/index.ts'
-import type { CourseState } from '../src/index.ts'
+import CourseService from '../src/index.ts'
+import { buildCourseQaForkSeed } from '../src/qa-fork.ts'
+import { CourseError } from '../src/errors.ts'
+import { createInitialCourseState, transitionCourseState } from '../src/state-machine.ts'
+import { selectCourseForkBoundary } from '../src/qa-fork.ts'
+import { serializeQaAnchorContext } from '../src/qa-context.ts'
+import type { CourseState } from '../src/types.ts'
 import { makeStubAgent, MemoryTestSessionDataService } from './helpers.ts'
 
 describe('Phase 3 Step 2: Raise-hand -> Session Fork Q&A -> Resume main course', () => {

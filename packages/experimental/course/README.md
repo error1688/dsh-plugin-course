@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This experimental plugin adds an interactive course service (`ctx.course`), a durable `plugin:course/state` Session projection, twelve lifecycle, stage, and learner-memory tools (`course_start_planning`, `course_commit_outline`, `course_complete`, `math_append_step`, `code_apply_patch`, `stage_mount_sim`, `stage_present`, `stage_patch`, `stage_layout`, `speak_beat`, `checkpoint_prompt`, `learner_memory`), a Host `/course [--quick] [topic]` slash command with attachment support, nine bundled pedagogy skills (core `interactive-course` plus eight domain skills and optional `customSkillsDir`), eight switchable pedagogy modes, dual-voice WSOLA speech playback and `ctx.speechToText` voice input, five synchronized course views (`Theater`, `Notes`, `Mindmap`, `Audio`, `Flashcards`) with offline Markdown/Anki CSV/HTML export, a cross-session Personal Learning Brain (`course-brain` via optional `ctx.storageDomain`) with FSRS spaced repetition and a global left-sidebar Learning Hub, optional Host `ctx.schedule` review reminders and `liveshare` co-study sharing, and a browser interactive stage in the right Sidebar supporting Annotated Canvas, Editable Multi-Language Lab, five lazy-loaded declarative Micro-Widgets (`whiteboard`, `mindmap`, `timeline`, `practice_cards`, `roleplay_stage`), Open Creative Studio, Source-Grounded Stage, and legacy STEM panes. Course pauses fork an isolated side Q&A Session so learner questions do not pollute the main course timeline.
+This experimental plugin provides an interactive course service (`ctx.course`), a durable `plugin:course/state` Session projection, progressively disclosed lifecycle, stage, and learner-memory tools, a Host `/course [--quick] [topic]` slash command, nine bundled pedagogy skills, dual-voice WSOLA playback with optional Host speech-to-text, five synchronized course views with offline export, a cross-session Personal Learning Brain with FSRS spaced repetition, and a browser interactive studio in the right Sidebar. Raising a hand forks an isolated side Q&A Session so learner questions never alter the main course timeline.
 
 ## Table of Contents
 
@@ -25,16 +25,22 @@ This experimental plugin adds an interactive course service (`ctx.course`), a du
 <a id="use-this-package"></a>
 ## Use this package
 
-Enable this plugin through [`@deepseek-ai/dsh-course-bundle`](../course-bundle/README.md), which mounts an isolated text-to-speech group alongside `@deepseek-ai/dsh-course`. Standalone deployments may also mount `@deepseek-ai/dsh-course` directly when `sessions`, `sessionProjections`, and `tools` are present; `agents` and `textToSpeech` are optional services resolved dynamically.
+Enable this plugin through [`@deepseek-ai/dsh-course-bundle`](../course-bundle/README.md), which mounts an isolated text-to-speech group alongside `@deepseek-ai/dsh-course`. Standalone deployments may also mount `@deepseek-ai/dsh-course` directly when `sessions`, `sessionProjections`, and `tools` are present; `agents`, `textToSpeech`, `speechToText`, `storageDomain`, `schedule`, and `liveshareShares` are optional services resolved dynamically.
 
 Configurable plugin limits in `cordis.yml`:
 
 | Config | Default | Meaning |
 | --- | --- | --- |
-| `maxLatexBytes` | `16384` | Maximum UTF-8 byte length of one Math Board LaTeX step. |
-| `maxCodeBytes` | `65536` | Maximum UTF-8 byte length of one Code Stage file buffer. |
-| `maxSimBundleBytes` | `131072` | Maximum UTF-8 byte length of one Interactive Sim HTML bundle. |
+| `maxLatexBytes` | `8192` | Maximum UTF-8 byte length of one Math Board LaTeX step. |
+| `maxCodeBytes` | `262144` | Maximum UTF-8 byte length of one Code Stage or Lab file buffer. |
+| `maxSimBundleBytes` | `262144` | Maximum UTF-8 byte length of one Interactive Sim or Studio HTML bundle. |
 | `maxSpokenScriptChars` | `600` | Maximum character count of one `speak_beat` narration. |
+| `sttMaxWavBytes` | `10485760` | Maximum decoded WAV byte length accepted by `course.transcribeVoice`. |
+| `sttMaxDurationSeconds` | `120` | Maximum WAV recording duration in seconds accepted by `course.transcribeVoice`. |
+| `labRunTimeoutMs` | `10000` | Execution timeout in milliseconds for Host `ctx.shell` lab runs. |
+| `labRunMaxOutputBytes` | `32768` | Maximum captured stdout/stderr bytes for Host `ctx.shell` lab runs. |
+| `widgetSnapshotMaxBytes` | `1500000` | Maximum decoded image bytes accepted for widget visual snapshots. |
+| `enableLegacyStemTools` | `true` | Whether to disclose legacy STEM stage tools (`math_append_step`, `code_apply_patch`, `stage_mount_sim`) alongside universal stage tools during teaching. |
 | `customSkillsDir` | *(unset)* | Optional filesystem directory loading custom user Markdown pedagogy skills (`*.md`). |
 
 -----
@@ -45,7 +51,7 @@ Configurable plugin limits in `cordis.yml`:
 <details>
 <summary>Maintainer details — click to expand</summary>
 
-[`src/index.ts`](src/index.ts) registers `CourseService` (`ctx.course`), the `course` Session projection ([`src/projection.ts`](src/projection.ts)), the cross-session Personal Learning Brain (`course-brain`, [`src/brain-store.ts`](src/brain-store.ts)) and FSRS v4.5 scheduler ([`src/fsrs.ts`](src/fsrs.ts)), take-away exporters ([`src/export.ts`](src/export.ts)), the Host `/course [--quick] [topic]` command ([`src/command.ts`](src/command.ts)), the sandboxed multi-language lab runner ([`src/lab-runner.ts`](src/lab-runner.ts)), dual-voice TTS and optional `ctx.speechToText` helpers ([`src/tts-host.ts`](src/tts-host.ts)), the Wave 1 Micro-Widget protocol, Zod schemas, and vision snapshot attachment helper ([`src/widget-protocol.ts`](src/widget-protocol.ts), [`src/widget-schemas.ts`](src/widget-schemas.ts), [`src/widget-vision.ts`](src/widget-vision.ts)), nine bundled skills plus optional `customSkillsDir` ([`src/prompts.ts`](src/prompts.ts)), and the twelve lifecycle, teaching, and learner-memory tools ([`src/tools.ts`](src/tools.ts)). Every transition runs through the pure state machine (`IDLE | PLANNING | TEACHING | PAUSED_QA | CHECKPOINT | COMPLETED`, [`src/state-machine.ts`](src/state-machine.ts)), supports instant fast-launch (`IDLE -> TEACHING`), collaborative outline chapters during `PLANNING`, 8 pedagogy modes, ambient steering cues, 3-level progressive checkpoint hints, and `WIDGET_USER_ACTION` learner updates, and appends one compact `plugin:course/state` record. Raising a hand opens an intent popover ([`CourseRaiseHandPopover`](src/client/stage/CoursePanels.tsx)) and invokes `forkCourseQaSession` ([`src/qa-fork.ts`](src/qa-fork.ts)), which uses `ReadonlySessionData.fork` and `ctx.agents.createFromData` to create a `side` child Session with its inbox cleared and the circled context enqueued as its first question. The browser entry ([`src/client/index.ts`](src/client/index.ts)) mounts the Typert `course` Remote, registers eight-language `course` dictionaries, decorates `/course` for synchronous audio unlock, mounts WSOLA pitch-preserving playback ([`src/client/audio/wsola.ts`](src/client/audio/wsola.ts)), microphone voice capture ([`src/client/audio/voice-recorder.ts`](src/client/audio/voice-recorder.ts)), `plugins.bundle.config` audio preferences ([`CourseBundleSettings`](src/client/stage/CourseBundleSettings.tsx)), the global left-sidebar Learning Hub (`main`, `sidebar.panellist`, `sidebar.panellist.trailing`, [`LearningHubPage`](src/client/hub/LearningHub.tsx)), compact `tool.call.toolview` cards, a `conversation.input.dock` status strip, a `conversation.chat.selection-actions` button, and a `course.openStage` shortcut, and renders [`CourseStageTab`](src/client/stage/CourseStage.tsx) with 5 synchronized views ([`CourseMultiView`](src/client/stage/CourseMultiView.tsx)), [`DynamicStageSurface`](src/client/stage/DynamicStageSurface.tsx) (`AnnotatedCanvas`, editable/diff `CodeStage`, lazy-loaded [`WidgetRegistry`](src/client/widgets/WidgetRegistry.tsx) chunks, Open Creative Studio `SimStage`, and `SourceStage`), live beat scrubbing, searchable transcript drawer, fullscreen/floating toggles, and optional LiveShare co-study sharing.
+[`src/index.ts`](src/index.ts) registers `CourseService` (`ctx.course`), the `course` Session projection ([`src/projection.ts`](src/projection.ts)), the cross-session Personal Learning Brain (`course-brain`, [`src/brain-store.ts`](src/brain-store.ts)) and FSRS v4.5 scheduler ([`src/fsrs.ts`](src/fsrs.ts)), course exporters ([`src/export.ts`](src/export.ts)), the Host `/course [--quick] [topic]` command ([`src/command.ts`](src/command.ts)), the sandboxed multi-language lab runner ([`src/lab-runner.ts`](src/lab-runner.ts)), dual-voice TTS and optional `ctx.speechToText` transcription bridges ([`src/tts-host.ts`](src/tts-host.ts)), Wave 1 declarative widget protocol, Zod validators, and visual snapshot attachment persistence ([`src/widget-protocol.ts`](src/widget-protocol.ts), [`src/widget-schemas.ts`](src/widget-schemas.ts), [`src/widget-vision.ts`](src/widget-vision.ts)), nine bundled skills plus optional `customSkillsDir` ([`src/prompts.ts`](src/prompts.ts)), and progressively disclosed tools on `AgentToolRegistry` ([`src/tools.ts`](src/tools.ts)). Every transition is validated by the pure state machine (`IDLE | PLANNING | TEACHING | PAUSED_QA | CHECKPOINT | COMPLETED`, [`src/state-machine.ts`](src/state-machine.ts)) and committed as a compact `plugin:course/state` record. Raising a hand calls `forkCourseQaSession` ([`src/qa-fork.ts`](src/qa-fork.ts)) via `ReadonlySessionData.fork` + `ctx.agents.createFromData`, clears inherited inbox and session control state (`todos`, `plan`, `goal`), inherits model/reasoning effort and `agentPreset`, attaches the child to the source Workspace, and guards all course tools at `tools/pre-execute`. The browser entry ([`src/client/index.ts`](src/client/index.ts)) mounts the Typert `course` Remote with reconnecting `ctx.remote.$stream` status/brain mirrors, registers eight-language `course` dictionaries, decorates `/course` to unlock audio, wires the WSOLA player, opaque-origin sandboxed JS lab runner, microphone capture, plugin settings card, global Learning Hub, and [`CourseStageTab`](src/client/stage/CourseStage.tsx).
 
 </details>
 
@@ -54,8 +60,7 @@ Configurable plugin limits in `cordis.yml`:
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [Interactive course bundle](../course-bundle/README.md) — optional bundle composition and isolation.
-- [Evolution roadmap](ROADMAP.md) — staged plan toward a universal multi-discipline learning studio.
+- [Interactive course bundle](../course-bundle/README.md) — optional bundle composition and service isolation.
 - [Experimental packages](../README.md) — publication and isolation policy.
 
 -----
@@ -67,22 +72,22 @@ Configurable plugin limits in `cordis.yml`:
 
 #### What the model sees
 
-While `@deepseek-ai/dsh-course` is loaded, three lifecycle tools (`course_start_planning`, `course_commit_outline`, `course_complete`), eight teaching tools (`math_append_step`, `code_apply_patch`, `stage_mount_sim`, `stage_present`, `stage_patch`, `stage_layout`, `speak_beat`, `checkpoint_prompt`), and one cross-session learner-memory tool (`learner_memory`) appear in the tool schema catalog. Calling any teaching tool outside `TEACHING` returns a `COURSE_TOOL_FORBIDDEN_IN_STATE` tool error. In `TEACHING`, each tool returns a short confirmation message, and `checkpoint_prompt` concludes the current turn until the learner responds; `course_complete` transitions to `COMPLETED`, extracts FSRS review cards into `course-brain`, and keeps the stage reviewable with zero additional system-prompt cost. During `PLANNING` and `TEACHING`, compact pedagogy-mode guidance, recent learner steering cues, and `course-brain` profile/analogy summaries are injected on `agent/pre-step` (remaining empty in `IDLE`). Checkpoint answers, lab submissions, outline confirmations, and optional post-Q&A summaries enter the Session as `course`-sourced user messages; `plugin:course/state` records remain outside derived model messages.
+Tools are disclosed progressively per Agent through `AgentToolRegistry`. In `IDLE`, normal Sessions see only the compact `course_start_planning` entry tool, and `side`/`subagent` Sessions see zero course tools. Once a Session enters `PLANNING` or `TEACHING`, the remaining lifecycle, universal stage (`stage_present`, `stage_patch`, `stage_layout`, `speak_beat`, `checkpoint_prompt`), `learner_memory`, and optional legacy STEM tools are disclosed and retained for the rest of the course Session to preserve prompt prefix caching. Tool mutations enforce per-call `exec.callId` idempotency and phase guards (`COURSE_TOOL_FORBIDDEN_IN_STATE`). During `PLANNING` and `TEACHING`, the `course:phase-guidance` prompt section injects active pedagogy guidance, recent steering cues, and `course-brain` profile/analogy context while remaining empty in `IDLE` and `COMPLETED`.
 
 #### Token effect
 
-Adds the twelve tool schemas to each model request when the plugin is enabled, plus brief phase instructions, active pedagogy/steering cues, and learner-memory summaries during `PLANNING`/`TEACHING`/`CHECKPOINT`/`PAUSED_QA`, brief tool results during `TEACHING`, and short `course`-sourced user messages after checkpoints, outline confirmations, lab submissions, or Q&A summaries.
+Idle non-course chats pay only the single compact `course_start_planning` declaration; `side` and `subagent` Sessions pay zero tokens. Active course Sessions add the disclosed stage tool schemas, short phase guidance, and compact tool confirmations or learner follow-ups.
 
 #### KV Cache effect
 
-Tool schemas stay constant for the life of the loaded plugin, preserving prompt-prefix caching across turns; `plugin:course/state` records do not enter derived messages.
+Idle Sessions keep a stable single-tool prefix; once a Session enters a course, the disclosed tool set remains fixed across `PLANNING`, `TEACHING`, `CHECKPOINT`, `PAUSED_QA`, and `COMPLETED` so cross-turn prompt prefix caches are preserved. `plugin:course/state` records do not enter derived model messages.
 
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Wave 2 specialized widgets remain optional future work** — Wave 1 micro-widgets (`whiteboard`, `mindmap`, `timeline`, `practice_cards`, `roleplay_stage`), full-duplex voice, dual-voice WSOLA playback, 8 pedagogy modes, 5 synchronized views, offline export, Personal Learning Brain (`course-brain`), FSRS spaced repetition, and Learning Hub are live; specialized Wave 2 widgets (`music_studio`, `board_game`) can be composed on demand via Open Creative Studio (`studio`) or added later.
-- **Optional Host services degrade gracefully** — `ctx.speechToText`, `ctx.storageDomain`, `ctx.schedule`, and `ctx.liveshareShares` are dynamically resolved; when absent, microphone capture falls back to browser `SpeechRecognition`, `course-brain` runs in memory, scheduling reports `schedule-unavailable`, and the Co-Study button stays hidden.
+- **Optional Wave 2 vertical widgets** — Wave 1 covers `whiteboard`, `mindmap`, `timeline`, `practice_cards`, and `roleplay_stage`; additional domain widgets such as `music_studio` and `board_game` can be rendered via `studio` or added incrementally.
+- **Optional Host service degradation** — `ctx.speechToText`, `ctx.storageDomain`, `ctx.schedule`, and `ctx.liveshareShares` resolve dynamically; when absent, voice capture falls back to browser `SpeechRecognition`, `course-brain` runs in memory, scheduling returns `schedule-unavailable`, and co-study sharing stays hidden.
 
 -----
 
@@ -92,6 +97,6 @@ Tool schemas stay constant for the life of the loaded plugin, preserving prompt-
 <details>
 <summary>Maintainer details — click to expand</summary>
 
-Unit tests under `tests/` cover the state machine, twelve lifecycle, universal stage, and learner-memory tools, Host `/course` command, sandboxed multi-language lab runner, Wave 1 Micro-Widget Zod validation, incremental `stage_patch` merging, vision-channel PNG snapshot attachments, lazy client widget suites, nine bundled pedagogy skills plus custom skill directories, dual-voice routing, WSOLA pitch-preserving time scaling, WAV microphone capture, `CourseBundleSettings`, 5 synchronized views, offline Markdown/Anki CSV/HTML export, FSRS v4.5 scheduling, `CourseBrainStore` persistence, `LearningHubPage`, Host `ctx.schedule` & `liveshareShares` integration, Cordis loader lifecycle, CodeMirror patching and diff/editable modes, sandbox iframe `dsh-course-sim/v1` protocol and Creative Studio controls, Annotated Canvas and Source Stage, `N+1` TTS prefetch queue, live beat scrubbing, workspace slot views, and real `ReadonlySessionData.fork` + `ctx.agents.createFromData` Q&A isolation.
+Unit tests under `tests/` cover the state machine, progressive tool disclosure and `callId` idempotency, Host `/course` command, sandboxed lab execution (Host `ctx.shell` and opaque-origin browser iframe), Wave 1 widget schemas and visual PNG/JPEG/WebP snapshot validation, dual-voice Host-owned sample synthesis and WAV container validation, WSOLA time-scaling, `CourseBundleSettings`, multi-view switching and localized exports, FSRS v4.5 scheduling, `CourseBrainStore` persistence, `LearningHubPage`, reconnecting client streams, and isolated Q&A Session forking with handle disposal.
 
 </details>

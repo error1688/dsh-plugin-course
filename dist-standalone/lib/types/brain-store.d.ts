@@ -9,6 +9,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import { z } from 'zod';
+import { CourseError } from './errors.ts';
 import { type CreateFsrsCardInput, type FsrsCard, type FsrsRating, type FsrsReviewOutcome } from './fsrs.ts';
 import type { CourseBrainSnapshot, CourseLibraryEntry, CourseState, LearnerProfile, MasteryEdge, MasteryNode } from './types.ts';
 /** Default empty learner profile used before the first profile edit. */
@@ -19,10 +20,10 @@ export declare function createDefaultLearnerProfile(nowIso?: string): LearnerPro
  * introducing a runtime dependency on `@deepseek-ai/dsh-storage-domain`.
  */
 export declare const COURSE_BRAIN_DOMAIN_SPEC: {
-    readonly name: 'course-brain';
+    readonly name: "course-brain";
     readonly version: 1;
-    readonly layout: 'per-record';
-    readonly invalidRecords: 'backup-and-skip';
+    readonly layout: "per-record";
+    readonly invalidRecords: "backup-and-skip";
     readonly global: {
         readonly schema: z.ZodType<LearnerProfile, unknown, z.core.$ZodTypeInternals<LearnerProfile, unknown>>;
         readonly initial: LearnerProfile;
@@ -55,6 +56,10 @@ export declare class CourseBrainStore {
     private readonly fsrsCards;
     private readonly listeners;
     private writeChain;
+    private logger;
+    private lastPersistError;
+    /** Most recent durable write failure, or `null` when all writes succeeded. */
+    getLastPersistError(): CourseError | null;
     /**
      * Bind to Host `ctx.storageDomain` when mounted, loading all persisted records.
      * When `ctx.storageDomain` is unavailable, operates smoothly in memory.

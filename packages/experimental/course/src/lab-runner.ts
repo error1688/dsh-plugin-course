@@ -129,6 +129,8 @@ export async function executeCourseLabCode(
     readonly language: string
     readonly content: string
     readonly maxCodeBytes: number
+    readonly timeoutMs?: number | undefined
+    readonly maxOutputBytes?: number | undefined
     readonly session?: Session | undefined
     readonly workdir?: string | undefined
     readonly sandboxPolicy?: ShellExecRequest['sandboxPolicy']
@@ -183,9 +185,9 @@ export async function executeCourseLabCode(
   const spec = shell.resolve({
     command: commandSpec.command,
     stdin: input.content,
-    timeoutMs: LAB_RUN_TIMEOUT_MS,
+    timeoutMs: input.timeoutMs ?? LAB_RUN_TIMEOUT_MS,
     onExpiry: 'kill',
-    stdoutMaxBytes: LAB_RUN_MAX_OUTPUT_BYTES,
+    stdoutMaxBytes: input.maxOutputBytes ?? LAB_RUN_MAX_OUTPUT_BYTES,
     ...(workdir === undefined ? {} : { workdir }),
     ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }),
     ...(input.signal === undefined ? {} : { signal: input.signal }),

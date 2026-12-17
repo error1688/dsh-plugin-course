@@ -3,6 +3,7 @@
  * @module @deepseek-ai/dsh-course/types
  */
 
+import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionProjectionSummaryExcluded } from '@deepseek-ai/dsh-session-projection/types'
 import type { SynthesisFailureCode } from '@deepseek-ai/dsh-text-to-speech/types'
@@ -17,6 +18,16 @@ export type CoursePhase = 'IDLE' | 'PLANNING' | 'TEACHING' | 'PAUSED_QA' | 'CHEC
 /** Sub-panes of the three-in-one course blackboard stage. */
 export type CoursePane = 'math' | 'code' | 'sim'
 
+/** Branded cross-boundary course domain identifiers. */
+export type CourseId = Branded<'CourseId'>
+export type BeatId = Branded<'BeatId'>
+export type ModuleId = Branded<'ModuleId'>
+export type CheckpointId = Branded<'CheckpointId'>
+export type MathStepId = Branded<'MathStepId'>
+export type SimId = Branded<'SimId'>
+export type CardId = Branded<'CardId'>
+export type ConceptId = Branded<'ConceptId'>
+
 /** Configurable runtime bounds for course tools and state payloads. */
 export interface CourseConfig {
   /** Maximum UTF-8 byte size for one LaTeX step. */
@@ -27,8 +38,20 @@ export interface CourseConfig {
   readonly maxSimBundleBytes: number
   /** Maximum character count for one spoken script beat. */
   readonly maxSpokenScriptChars: number
-  /** Optional filesystem directory containing user-authored Markdown pedagogy skills. */
-  readonly customSkillsDir?: string | undefined
+  /** Maximum decoded WAV byte length accepted by `course.transcribeVoice`. */
+  readonly sttMaxWavBytes: number
+  /** Maximum WAV recording duration in seconds accepted by `course.transcribeVoice`. */
+  readonly sttMaxDurationSeconds: number
+  /** Execution timeout in milliseconds for Host `ctx.shell` lab runs. */
+  readonly labRunTimeoutMs: number
+  /** Maximum captured stdout/stderr bytes for Host `ctx.shell` lab runs. */
+  readonly labRunMaxOutputBytes: number
+  /** Maximum decoded image bytes accepted for widget visual snapshots. */
+  readonly widgetSnapshotMaxBytes: number
+  /** Whether to disclose legacy STEM stage tools (`math_append_step`, `code_apply_patch`, `stage_mount_sim`) during teaching. */
+  readonly enableLegacyStemTools: boolean
+  /** Optional filesystem directory containing user-authored Markdown pedagogy skills (empty string disables). */
+  readonly customSkillsDir: string
 }
 
 /** Artifact category verified or prepared before teaching begins. */
@@ -571,12 +594,8 @@ export interface MathAppendStepPayload {
   readonly clearBoard?: boolean
 }
 
-/** Payload for `code_apply_patch` stage mutation. */
-export interface CodeApplyPatchPayload {
-  readonly beatId: string
-  readonly filePath: string
-  readonly language: string
-  readonly mode: 'replace' | 'hunks'
+/** Shared optional code/lab patch metadata carried by both `code_apply_patch` and `stage_patch`. */
+export interface LabFileOverlayFields {
   readonly baseRevision?: number
   readonly fullContent?: string
   readonly hunks?: readonly CodeHunk[]
@@ -587,6 +606,14 @@ export interface CodeApplyPatchPayload {
   readonly starterContent?: string
   readonly runnable?: boolean
   readonly localPath?: string
+}
+
+/** Payload for `code_apply_patch` stage mutation. */
+export interface CodeApplyPatchPayload extends LabFileOverlayFields {
+  readonly beatId: string
+  readonly filePath: string
+  readonly language: string
+  readonly mode: 'replace' | 'hunks'
 }
 
 /** Payload for `stage_mount_sim` stage mutation. */
@@ -649,7 +676,7 @@ export interface StagePresentPayload {
 }
 
 /** Payload for `stage_patch` surgical incremental updates on an existing module. */
-export interface StagePatchPayload {
+export interface StagePatchPayload extends LabFileOverlayFields {
   readonly beatId: string
   readonly moduleId: string
   readonly title?: string
@@ -663,16 +690,6 @@ export interface StagePatchPayload {
   readonly filePath?: string
   readonly language?: string
   readonly patchMode?: 'replace' | 'hunks'
-  readonly baseRevision?: number
-  readonly fullContent?: string
-  readonly hunks?: readonly CodeHunk[]
-  readonly highlightLines?: readonly number[]
-  readonly runOutput?: CodeRunOutput
-  readonly labMode?: LabMode
-  readonly previousContent?: string
-  readonly starterContent?: string
-  readonly runnable?: boolean
-  readonly localPath?: string
   /** Studio hot-update patch fields (preserves running iframe state). */
   readonly params?: Readonly<Record<string, SimParamValue>>
   readonly referenceImages?: readonly SimReferenceImage[]
@@ -875,13 +892,26 @@ export interface CompactStageSceneState {
 }
 
 /** Compact persisted course state snapshot deduplicating unchanged heavy payloads across transitions. */
-export type CompactCourseState = Omit<CourseState, 'code' | 'sim' | 'stage'> & {
+export type CompactCourseState = Omit<CourseState, 'math' | 'code' | 'sim' | 'stage' | 'beats' | 'beatFrames'> & {
+  readonly math: {
+    readonly steps: readonly MathStep[] | null
+    readonly highlightedStepId: string | null
+  }
   readonly code: {
     readonly activeFilePath: string | null
     readonly files: Readonly<Record<string, CompactCodeFileState>>
   }
   readonly sim: CompactSimStageState | null
   readonly stage?: CompactStageSceneState | undefined
+  readonly beats: readonly BeatEntry[] | null
+  readonly beatFrames?: readonly CourseBeatFrame[] | null | undefined
+}
+
+/** Internal projection recovery state separating bounded idempotency tracking from the client wire view. */
+export interface CourseProjectionUnitState {
+  readonly state: CourseState | null
+  /** Bounded list of recently committed tool callIds for idempotent retry handling. */
+  readonly handledCallIds: readonly string[]
 }
 
 /** Durable experimental plugin record committed to the Session log (v1 full snapshot or v2 payload-deduplicated). */
@@ -895,6 +925,7 @@ export type CourseRecordPayload =
     readonly version: 2
     readonly eventType: CourseEvent['type']
     readonly state: CompactCourseState
+    readonly callId?: string | undefined
   }
 
 declare module '@deepseek-ai/dsh-session/types' {
@@ -980,9 +1011,16 @@ export interface CourseTranscribeVoiceValue {
 }
 
 /** Wire request for `course.synthesizeSample` previewing one TTS voice in plugin settings. */
+/** Wire request for `course.synthesizeSample` previewing a TTS voice using a Host-owned sentence. */
 export interface CourseSynthesizeSampleRequest {
   readonly voice: string
-  readonly text?: string
+  /** Optional language tag (`zh`, `en`, `ja`, etc.) selecting the Host-owned sample sentence. */
+  readonly language?: string
+}
+
+/** Wire request for `course.configureVoice` persisting the preferred Host TTS voice. */
+export interface CourseConfigureVoiceRequest {
+  readonly voice: string
 }
 
 /** Persistent learner profile & personal analogy library stored in `course-brain`. */

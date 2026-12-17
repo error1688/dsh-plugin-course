@@ -460,23 +460,86 @@ export function exportCourseAnkiCsv(state: CourseState): string {
   return `${rows.join('\n')}\n`
 }
 
+interface OfflineHtmlCopy {
+  readonly lang: string
+  readonly notesTab: string
+  readonly transcriptTab: string
+  readonly flashcardsTab: string
+  readonly emptyTranscript: string
+  readonly emptyFlashcards: string
+  readonly prev: string
+  readonly flip: string
+  readonly next: string
+  readonly answerBadge: string
+  readonly promptBadge: string
+}
+
+const OFFLINE_HTML_COPY_ZH: OfflineHtmlCopy = {
+  lang: 'zh',
+  notesTab: '课程笔记',
+  transcriptTab: '逐字稿',
+  flashcardsTab: '互动闪卡',
+  emptyTranscript: '本课程暂无逐字稿记录。',
+  emptyFlashcards: '本课程未提取到复习闪卡。',
+  prev: '上一张',
+  flip: '翻转',
+  next: '下一张',
+  answerBadge: ' · 答案',
+  promptBadge: ' · 题目',
+}
+
+const OFFLINE_HTML_COPY_EN: OfflineHtmlCopy = {
+  lang: 'en',
+  notesTab: 'Notes',
+  transcriptTab: 'Transcript',
+  flashcardsTab: 'Flashcards',
+  emptyTranscript: 'No transcript beats recorded.',
+  emptyFlashcards: 'No flashcards extracted for this lesson.',
+  prev: 'Previous',
+  flip: 'Flip',
+  next: 'Next',
+  answerBadge: ' · Answer',
+  promptBadge: ' · Prompt',
+}
+
+function resolveOfflineHtmlCopy(state: CourseState, language?: string): OfflineHtmlCopy {
+  const normalized = language?.trim().toLowerCase().split(/[-_]/)[0]
+  if (normalized === 'zh') return OFFLINE_HTML_COPY_ZH
+  if (normalized !== undefined && normalized.length > 0) {
+    return normalized === 'en' ? OFFLINE_HTML_COPY_EN : { ...OFFLINE_HTML_COPY_EN, lang: normalized }
+  }
+  const sample = [
+    state.outline?.title ?? '',
+    state.planningTopic ?? '',
+    state.beats[0]?.spokenScript ?? '',
+  ].join(' ')
+  return /[\u4e00-\u9fff]/.test(sample) ? OFFLINE_HTML_COPY_ZH : OFFLINE_HTML_COPY_EN
+}
+
 /**
  * Render a 100% self-contained single-file offline interactive HTML courseware bundle
  * (zero network dependencies, tabbed Notes / Timeline & Outline / Interactive Flip Flashcards).
  * @param state - projected course state.
+ * @param language - optional BCP-47 language code; auto-detects Chinese vs English from content when omitted.
  * @returns complete HTML5 document string.
  */
-export function exportCourseOfflineHtml(state: CourseState): string {
+export function exportCourseOfflineHtml(state: CourseState, language?: string): string {
+  const copy = resolveOfflineHtmlCopy(state, language)
   const title = state.outline?.title ?? state.planningTopic ?? 'Interactive Course'
   const cards = extractCourseFlashcards(state)
   const markdownNotes = exportCourseMarkdown(state)
   const safeCardsJson = JSON.stringify(cards).replace(/</g, '\\u003c')
+  const safeCopyJson = JSON.stringify({
+    emptyFlashcards: copy.emptyFlashcards,
+    answerBadge: copy.answerBadge,
+    promptBadge: copy.promptBadge,
+  }).replace(/</g, '\\u003c')
   const safeBeatsHtml = state.beats.map(beat =>
     `<div class="beat"><span class="badge">#${beat.beatSeq}${beat.speaker ? ` · ${escapeHtml(beat.speaker)}` : ''}</span><p>${escapeHtml(beat.spokenScript)}</p></div>`,
   ).join('')
 
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${escapeHtml(copy.lang)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -501,26 +564,27 @@ pre{white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,monospace;font-
 <header>
   <h1>${escapeHtml(title)}</h1>
   <nav class="tabs" role="tablist">
-    <button class="tab active" data-tab="notes">Notes</button>
-    <button class="tab" data-tab="transcript">Transcript (${state.beats.length})</button>
-    <button class="tab" data-tab="flashcards">Flashcards (${cards.length})</button>
+    <button class="tab active" data-tab="notes">${escapeHtml(copy.notesTab)}</button>
+    <button class="tab" data-tab="transcript">${escapeHtml(copy.transcriptTab)} (${state.beats.length})</button>
+    <button class="tab" data-tab="flashcards">${escapeHtml(copy.flashcardsTab)} (${cards.length})</button>
   </nav>
 </header>
 <main>
   <section id="panel-notes" class="panel active"><div class="card"><pre>${escapeHtml(markdownNotes)}</pre></div></section>
-  <section id="panel-transcript" class="panel">${safeBeatsHtml || '<div class="card">No transcript beats recorded.</div>'}</section>
+  <section id="panel-transcript" class="panel">${safeBeatsHtml || `<div class="card">${escapeHtml(copy.emptyTranscript)}</div>`}</section>
   <section id="panel-flashcards" class="panel">
     <div id="fc-card" class="card flashcard"></div>
     <div class="fc-controls">
-      <button class="tab" id="fc-prev">Previous</button>
-      <button class="tab active" id="fc-flip">Flip</button>
-      <button class="tab" id="fc-next">Next</button>
+      <button class="tab" id="fc-prev">${escapeHtml(copy.prev)}</button>
+      <button class="tab active" id="fc-flip">${escapeHtml(copy.flip)}</button>
+      <button class="tab" id="fc-next">${escapeHtml(copy.next)}</button>
     </div>
   </section>
 </main>
 <script>
 (function(){
   var cards=${safeCardsJson};
+  var copy=${safeCopyJson};
   var idx=0,flipped=false;
   document.querySelectorAll('.tab[data-tab]').forEach(function(btn){
     btn.addEventListener('click',function(){
@@ -532,11 +596,11 @@ pre{white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,monospace;font-
   function renderCard(){
     var el=document.getElementById('fc-card');
     el.textContent='';
-    if(!cards.length){el.textContent='No flashcards extracted for this lesson.';return;}
+    if(!cards.length){el.textContent=copy.emptyFlashcards;return;}
     var c=cards[idx];
     var badge=document.createElement('div');
     badge.className='badge';
-    badge.textContent=(idx+1)+' / '+cards.length+(flipped?' · Answer':' · Prompt');
+    badge.textContent=(idx+1)+' / '+cards.length+(flipped?copy.answerBadge:copy.promptBadge);
     var body=document.createElement('div');
     body.textContent=flipped?c.back:c.front;
     el.appendChild(badge);
@@ -564,11 +628,13 @@ pre{white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,monospace;font-
  * Build a complete take-away export artifact in the requested format (`markdown`, `anki_csv`, or `offline_html`).
  * @param state - projected course state.
  * @param format - target export format.
+ * @param language - optional BCP-47 language code for localized offline HTML chrome.
  * @returns filename, MIME type, and serialized file contents.
  */
 export function buildCourseExportArtifact(
   state: CourseState,
   format: CourseExportFormat,
+  language?: string,
 ): CourseExportValue {
   const slug = slugifyFilename(state.outline?.title ?? state.planningTopic ?? 'interactive-course')
   switch (format) {
@@ -588,7 +654,7 @@ export function buildCourseExportArtifact(
       return {
         filename: `${slug}-courseware.html`,
         mimeType: 'text/html;charset=utf-8',
-        content: exportCourseOfflineHtml(state),
+        content: exportCourseOfflineHtml(state, language),
       }
   }
 }

@@ -12,23 +12,14 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import {
-  buildCourseExportArtifact,
-  buildCourseFlashcardsWidgetSpec,
-  CourseRemoteController,
-  CourseService,
-  createInitialCourseState,
-  exportCourseAnkiCsv,
-  exportCourseMarkdown,
-  exportCourseOfflineHtml,
-  extractCourseFlashcards,
-  followHostSttStatus,
-  renderCoursePhasePrompt,
-  resolveVoiceForBeatSpeaker,
-  synthesizeCourseMindmapSpec,
-  transcribeHostVoice,
-  transitionCourseState,
-} from '../src/index.ts'
+import { buildCourseExportArtifact } from '../src/export.ts'
+import { CourseService } from '../src/index.ts'
+import { followHostSttStatus } from '../src/tts-host.ts'
+import { buildCourseFlashcardsWidgetSpec, exportCourseAnkiCsv, exportCourseMarkdown, exportCourseOfflineHtml, extractCourseFlashcards, synthesizeCourseMindmapSpec } from '../src/export.ts'
+import { CourseRemoteController } from '../src/remote.ts'
+import { createInitialCourseState, transitionCourseState } from '../src/state-machine.ts'
+import { renderCoursePhasePrompt } from '../src/prompts.ts'
+import { resolveVoiceForBeatSpeaker, transcribeHostVoice } from '../src/tts-host.ts'
 import type { CourseState } from '../src/types.ts'
 
 describe('Phase D Host — dual-voice routing, pedagogy modes, steering, hints, STT, exports', () => {
@@ -130,13 +121,35 @@ describe('Phase D Host — dual-voice routing, pedagogy modes, steering, hints, 
   it('observes Host ctx.speechToText status and transcribes WAV audio safely', async () => {
     const emptyCtx = new Context()
     const statuses: unknown[] = []
-    for await (const s of followHostSttStatus(emptyCtx, new AbortController().signal)) {
+    const emptyAc = new AbortController()
+    for await (const s of followHostSttStatus(emptyCtx, emptyAc.signal)) {
       statuses.push(s)
+      emptyAc.abort()
     }
     expect(statuses).toEqual([{ available: false, languages: [] }])
 
+    // Construct a minimal valid 44-byte + 320-byte (10ms @ 16kHz mono PCM16) RIFF/WAVE buffer
+    const buildValidWav = (dataBytes = 320): Uint8Array => {
+      const buf = Buffer.alloc(44 + dataBytes)
+      buf.write('RIFF', 0, 'ascii')
+      buf.writeUInt32LE(36 + dataBytes, 4)
+      buf.write('WAVE', 8, 'ascii')
+      buf.write('fmt ', 12, 'ascii')
+      buf.writeUInt32LE(16, 16)
+      buf.writeUInt16LE(1, 20) // PCM
+      buf.writeUInt16LE(1, 22) // mono
+      buf.writeUInt32LE(16_000, 24) // sample rate
+      buf.writeUInt32LE(32_000, 28) // byte rate
+      buf.writeUInt16LE(2, 32) // block align
+      buf.writeUInt16LE(16, 34) // bits per sample
+      buf.write('data', 36, 'ascii')
+      buf.writeUInt32LE(dataBytes, 40)
+      return new Uint8Array(buf)
+    }
+    const validWavBase64 = Buffer.from(buildValidWav()).toString('base64')
+
     await expect(
-      transcribeHostVoice(emptyCtx, { audioBase64: 'UklGRg==' }, new AbortController().signal),
+      transcribeHostVoice(emptyCtx, { audioBase64: validWavBase64 }, new AbortController().signal),
     ).rejects.toThrow(/not mounted/)
 
     // Mount mock speechToText service
@@ -167,8 +180,10 @@ describe('Phase D Host — dual-voice routing, pedagogy modes, steering, hints, 
     ctxWithStt.provide('speechToText', mockStt as never)
 
     const observed: unknown[] = []
-    for await (const st of followHostSttStatus(ctxWithStt, new AbortController().signal)) {
+    const sttAc = new AbortController()
+    for await (const st of followHostSttStatus(ctxWithStt, sttAc.signal)) {
       observed.push(st)
+      sttAc.abort()
     }
     expect(observed).toEqual([{
       available: true,
@@ -176,10 +191,9 @@ describe('Phase D Host — dual-voice routing, pedagogy modes, steering, hints, 
       providerName: 'Whisper Local',
     }])
 
-    const wavBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x24, 0, 0, 0])
     const result = await transcribeHostVoice(
       ctxWithStt,
-      { audioBase64: Buffer.from(wavBytes).toString('base64'), language: 'zh' },
+      { audioBase64: validWavBase64, language: 'zh' },
       new AbortController().signal,
     )
     expect(result.text).toBe('请再举一个生活中的类比')

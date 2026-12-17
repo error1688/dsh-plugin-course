@@ -8,28 +8,38 @@
  * - Optional Co-Study LiveShare button & isolation banner on `CourseStageView`
  */
 
+import type { ComponentProps } from 'react'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-locale/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import {
-  CourseStageView,
-  createFsrsCard,
-  LearningHubDueBadge,
-  LearningHubPage,
-  zh,
-} from '../src/client/index.ts'
+import { CourseStageView } from '../src/client/stage/CourseStage.tsx'
+import { createFsrsCard } from '../src/fsrs.ts'
+import { LearningHubDueBadge, LearningHubPage } from '../src/client/hub/LearningHub.tsx'
+import { zh } from '../src/client/locales.ts'
 import type { CourseLocaleKey } from '../src/client/locales.ts'
 import { createInitialCourseState } from '../src/state-machine.ts'
 import type { CourseBrainSnapshot, CourseState } from '../src/types.ts'
 
-function translate(key: CourseLocaleKey, params?: Record<string, unknown>): string {
-  let text = zh[key] ?? key
+function translateImpl(key: CourseLocaleKey, params?: Record<string, unknown>): string {
+  let text: string = zh[key] ?? key
   if (params !== undefined) {
     for (const [k, v] of Object.entries(params)) {
       text = text.replaceAll(`{${k}}`, String(v))
     }
   }
   return text
+}
+const translate = translateImpl as unknown as TranslateNS<'course'>
+
+/** Host slot props beyond the badge's own are unused by the badge, so tests pass only its own. */
+function badgeProps(props: {
+  wide: boolean
+  active: boolean
+  useBrain: <S>(sel: (s: CourseBrainSnapshot) => S) => S
+  t: TranslateNS<'course'>
+}): ComponentProps<typeof LearningHubDueBadge> {
+  return props as unknown as ComponentProps<typeof LearningHubDueBadge>
 }
 
 afterEach(() => {
@@ -56,20 +66,14 @@ describe('Phase E Client — Learning Hub, FSRS Reviews, Star Map, Profile, and 
 
     const { rerender } = render(
       <LearningHubDueBadge
-        wide
-        active={false}
-        useBrain={sel => sel(brainStore.getSnapshot())}
-        t={translate}
+        {...badgeProps({ wide: true, active: false, useBrain: sel => sel(brainStore.getSnapshot()), t: translate })}
       />,
     )
     expect(screen.getByTestId('course-hub-due-badge').textContent).toBe('4')
 
     rerender(
       <LearningHubDueBadge
-        wide={false}
-        active={false}
-        useBrain={sel => sel(brainStore.getSnapshot())}
-        t={translate}
+        {...badgeProps({ wide: false, active: false, useBrain: sel => sel(brainStore.getSnapshot()), t: translate })}
       />,
     )
     expect(screen.getByTestId('course-hub-due-dot')).toBeTruthy()

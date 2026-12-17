@@ -11,6 +11,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { Domain, DomainSpec } from '@deepseek-ai/dsh-storage-domain'
 import { z } from 'zod'
+import { CourseError } from './errors.ts'
 import { extractCourseFlashcards } from './export.ts'
 import {
   createFsrsCard,
@@ -153,6 +154,13 @@ export class CourseBrainStore {
   private readonly fsrsCards = new Map<string, FsrsCard>()
   private readonly listeners = new Set<() => void>()
   private writeChain: Promise<void> = Promise.resolve()
+  private logger: Context['logger'] | null = null
+  private lastPersistError: CourseError | null = null
+
+  /** Most recent durable write failure, or `null` when all writes succeeded. */
+  getLastPersistError(): CourseError | null {
+    return this.lastPersistError
+  }
 
   /**
    * Bind to Host `ctx.storageDomain` when mounted, loading all persisted records.
@@ -160,6 +168,7 @@ export class CourseBrainStore {
    * @param ctx - Host Cordis context.
    */
   async open(ctx: Context): Promise<void> {
+    this.logger = ctx.logger
     const facility = ctx.get('storageDomain')
     if (facility === undefined) return
     try {
@@ -346,7 +355,7 @@ export class CourseBrainStore {
   async reviewCard(cardId: string, rating: FsrsRating, nowMs: number = Date.now()): Promise<FsrsReviewOutcome> {
     const existing = this.fsrsCards.get(cardId)
     if (existing === undefined) {
-      throw new Error(`FSRS card "${cardId}" not found`)
+      throw new CourseError(`FSRS card "${cardId}" not found`, 'COURSE_INVALID_INPUT')
     }
     const outcome = scheduleFsrsReview(existing, rating, nowMs)
     this.fsrsCards.set(cardId, outcome.card)
@@ -520,8 +529,27 @@ export class CourseBrainStore {
   }
 
   private persist(op: () => Promise<void>): Promise<void> {
-    const run = this.writeChain.then(op, op)
-    this.writeChain = run.catch(() => {})
+    const run = this.writeChain.then(
+      async () => {
+        await op()
+        this.lastPersistError = null
+      },
+      async () => {
+        await op()
+        this.lastPersistError = null
+      },
+    )
+    this.writeChain = run.catch((error: unknown) => {
+      const wrapped = error instanceof CourseError
+        ? error
+        : new CourseError(
+          `course-brain durable write failed: ${error instanceof Error ? error.message : String(error)}`,
+          'COURSE_BRAIN_IO_ERROR',
+          { cause: error },
+        )
+      this.lastPersistError = wrapped
+      this.logger?.warn(wrapped.message)
+    })
     return run
   }
 

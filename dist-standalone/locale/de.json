@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Interaktiver Kurs",
-    "description": "Synchronisierte Formeltafel, Code-Bühne, isolierte Simulation und Sprachausgabe mit getrennten Fragesitzungen.",
+    "description": "Universelles Lernstudio mit annotierter Leinwand, Code-Laboren, deklarativen Widgets, isolierten Simulationen, zweistimmiger Sprachausgabe und getrennten Fragesitzungen.",
     "detail": "docs/DETAIL.md"
   }
 }

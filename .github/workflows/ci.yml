@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  DSH_REF: dsh-v0.3.0-alpha.1
+  DSH_REF: dsh-v0.3.0-rc.3
 
 jobs:
   standalone-verify:

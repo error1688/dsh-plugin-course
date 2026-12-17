@@ -41,7 +41,7 @@ import {
   validateIncomingSimMessage,
   validateSimHtmlBundleProtocol,
 } from '../src/sim-protocol.ts'
-import type { CourseRecordPayload, CourseState, SimControl } from '../src/types.ts'
+import type { CourseConfig, CourseRecordPayload, CourseState, SimControl } from '../src/types.ts'
 import { makeStubAgent, MemoryTestSessionDataService } from './helpers.ts'
 
 const VALID_SIM_HTML = [
@@ -791,7 +791,7 @@ describe('Host tts-host, index, remote, and tools coverage', () => {
       maxCodeBytes: 8192,
       maxSimBundleBytes: 16_384,
       maxSpokenScriptChars: 400,
-    })
+    } as CourseConfig)
     ctx.agents.setFactory(makeTestFactory(ctx, true))
 
     const sessionId = SessionId('host-cov-main')

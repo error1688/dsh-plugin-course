@@ -5,6 +5,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Agent, Inbox, Model } from '@deepseek-ai/dsh-agent'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
+import type { CourseConfig } from '../src/types.ts'
 import { buildSessionHeader, checkSessionLog, SessionId } from '@deepseek-ai/dsh-session'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
@@ -202,7 +203,7 @@ describe('@deepseek-ai/dsh-course Cordis Loader verification', () => {
     await ctx.plugin(NativeToolRegistry)
 
     await expect(
-      ctx.plugin(CourseService, { maxLatexBytes: 10 }),
+      ctx.plugin(CourseService, { maxLatexBytes: 10 } as CourseConfig),
     ).rejects.toThrow()
 
     expect(ctx.get('course')).toBeUndefined()

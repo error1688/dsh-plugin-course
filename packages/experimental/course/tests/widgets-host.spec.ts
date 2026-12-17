@@ -9,6 +9,7 @@ import AttachmentStore, { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type {
   ImageAttachmentLimits, ImageAttachmentRef, SaveImageAttachment, StoredImageAttachment } from '@deepseek-ai/dsh-attachment'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
+import type { CourseConfig } from '../src/types.ts'
 import { buildSessionHeader, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -91,7 +92,7 @@ async function createPhaseCHarness(options: {
 
   await ctx.plugin(
     CourseService,
-    options.customSkillsDir === undefined ? {} : { customSkillsDir: options.customSkillsDir },
+    (options.customSkillsDir === undefined ? {} : { customSkillsDir: options.customSkillsDir }) as CourseConfig,
   )
 
   const id = SessionId(`phaseC-session-${Date.now()}-${++callSeq}`)

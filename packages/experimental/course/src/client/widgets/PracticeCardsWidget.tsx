@@ -152,10 +152,12 @@ function DragSortView({
 
   const move = (idx: number, delta: -1 | 1) => {
     const nextIdx = idx + delta
+    /* v8 ignore next -- move buttons are disabled at index bounds */
     if (nextIdx < 0 || nextIdx >= order.length) return
     const copy = [...order]
     const a = copy[idx]
     const b = copy[nextIdx]
+    /* v8 ignore next -- indices are bounds-checked above */
     if (a === undefined || b === undefined) return
     copy[idx] = b
     copy[nextIdx] = a
@@ -177,13 +179,15 @@ function DragSortView({
         {order.map((id, idx) => {
           const ok = checked && card.correctOrder[idx] === id
           const bad = checked && card.correctOrder[idx] !== id
+          /* v8 ignore next -- order only permutes card.items ids */
+          const itemLabel = labelById.get(id) ?? id
           return (
             <div
               key={id}
               data-drag-item={id}
               className={clsx(css.sortRow, ok && css.stateCorrect, bad && css.stateWrong)}
             >
-              <span>{`${idx + 1}. ${labelById.get(id) ?? id}`}</span>
+              <span>{`${idx + 1}. ${itemLabel}`}</span>
               <span className={css.navGroup}>
                 <button
                   type="button"
@@ -322,6 +326,7 @@ function CategorizeView({
   const correctCount = card.items.filter(item => assignments[item.id] === item.bucketId).length
 
   const assignToBucket = (bucketId: string) => {
+    /* v8 ignore next -- place button only renders when selectedItemId !== null */
     if (selectedItemId === null) return
     setAssignments(prev => ({ ...prev, [selectedItemId]: bucketId }))
     setSelectedItemId(null)
@@ -467,9 +472,8 @@ function ClozeMatrixView({
       {card.template !== undefined && (
         <div className={css.clozeSentence}>
           {templateSegments.map((segment, idx) => {
-            const match = /^\{\{([^{}]+)\}\}$/.exec(segment)
-            if (match === null) return <span key={idx}>{segment}</span>
-            const blankId = (match[1] ?? '').trim()
+            if (!segment.startsWith('{{') || !segment.endsWith('}}')) return <span key={idx}>{segment}</span>
+            const blankId = segment.slice(2, -2).trim()
             const blankSpec = blankById.get(blankId)
             const ok = checked && isBlankCorrect(blankId)
             const bad = checked && !isBlankCorrect(blankId)
@@ -596,12 +600,14 @@ export default function PracticeCardsWidget({
 
   const handleActiveOutcome = useCallback(
     (outcome: CardOutcome) => {
+      /* v8 ignore next -- card views only render when activeCard !== null */
       if (activeCard !== null) handleCardOutcome(activeCard.id, outcome)
     },
     [activeCard, handleCardOutcome],
   )
 
   const handleSubmitDeck = useCallback(() => {
+    /* v8 ignore next -- submit button is disabled when onWidgetAction is undefined */
     if (onWidgetAction === undefined) return
     const masteredIds = spec.cards.filter(c => outcomes[c.id] === 'mastered').map(c => c.id)
     const reviewIds = spec.cards.filter(c => outcomes[c.id] === 'review').map(c => c.id)
@@ -645,6 +651,7 @@ export default function PracticeCardsWidget({
 
   const goToIndex = (index: number) => {
     const target = spec.cards[index]
+    /* v8 ignore next -- navigation buttons stay within [0, spec.cards.length - 1] */
     if (target === undefined) return
     setSelectedCardId(target.id)
     setShowHint(false)

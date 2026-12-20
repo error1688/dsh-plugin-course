@@ -71,9 +71,9 @@ export function applyCodeMirrorChangesToString(
 function computeLineStarts(lines: readonly string[]): number[] {
   const starts: number[] = []
   let offset = 0
-  for (let i = 0; i < lines.length; i += 1) {
+  for (const line of lines) {
     starts.push(offset)
-    offset += (lines[i]?.length ?? 0) + 1
+    offset += line.length + 1
   }
   return starts
 }
@@ -105,6 +105,7 @@ function hunkToChangeSpec(
     }
   }
 
+  /* v8 ignore next -- startIdx < lines.length is guaranteed by the EOF check above */
   const from = lineStarts[startIdx] ?? sourceLength
 
   // Pure insertion before an existing line
@@ -118,6 +119,7 @@ function hunkToChangeSpec(
 
   const endIdx = startIdx + deleteCount // exclusive line index
   const lastDeletedIdx = endIdx - 1
+  /* v8 ignore next -- lastDeletedIdx is within [0, lines.length - 1] */
   const lastDeletedEnd = (lineStarts[lastDeletedIdx] ?? sourceLength) + (lines[lastDeletedIdx]?.length ?? 0)
 
   // Deleting lines and replacing with >= 1 lines: keep existing surrounding newlines intact

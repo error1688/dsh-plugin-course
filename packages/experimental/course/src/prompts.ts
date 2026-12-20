@@ -92,12 +92,12 @@ export function resolveCourseSkillPath(): string {
  */
 export function parseCourseSkillMarkdown(raw: string): ParsedCourseSkill {
   const normalized = raw.replace(/\r\n/g, '\n')
-  const match = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(normalized)
-  if (match === null) {
+  const closeIndex = normalized.startsWith('---\n') ? normalized.indexOf('\n---\n', 4) : -1
+  if (closeIndex < 0) {
     throw new CourseError('course skill markdown is missing YAML frontmatter', 'COURSE_INVALID_INPUT')
   }
-  const frontmatterText = match[1] ?? ''
-  const body = (match[2] ?? '').trim()
+  const frontmatterText = normalized.slice(4, closeIndex)
+  const body = normalized.slice(closeIndex + 5).trim()
   const fields: Record<string, string> = {}
   for (const line of frontmatterText.split('\n')) {
     const trimmed = line.trim()

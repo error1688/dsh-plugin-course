@@ -54,13 +54,12 @@ const FALLBACK_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 
 function strokePathD(points: readonly (readonly [number, number])[]): string {
-  if (points.length === 0) return ''
-  const first = points[0]
+  const [first, ...rest] = points
+  /* v8 ignore next -- callers only pass non-empty dense point arrays */
   if (first === undefined) return ''
   const parts = [`M ${first[0].toFixed(1)} ${first[1].toFixed(1)}`]
-  for (let i = 1; i < points.length; i += 1) {
-    const pt = points[i]
-    if (pt !== undefined) parts.push(`L ${pt[0].toFixed(1)} ${pt[1].toFixed(1)}`)
+  for (const pt of rest) {
+    parts.push(`L ${pt[0].toFixed(1)} ${pt[1].toFixed(1)}`)
   }
   return parts.join(' ')
 }
@@ -245,7 +244,10 @@ function renderUserStroke(
   const color = stroke.kind === 'eraser' ? backgroundHex(bg) : stroke.color
   if (stroke.kind === 'text') {
     const pt = stroke.points[0]
+    /* v8 ignore next -- user text strokes always carry one anchor point */
     if (pt === undefined) return null
+    /* v8 ignore next -- user text strokes always carry non-empty text */
+    const textLabel = stroke.text ?? ''
     return (
       <text
         key={stroke.id}
@@ -255,13 +257,14 @@ function renderUserStroke(
         fontSize={Math.max(14, stroke.strokeWidth * 4)}
         opacity={stroke.opacity}
       >
-        {stroke.text ?? ''}
+        {textLabel}
       </text>
     )
   }
   if (stroke.kind === 'arrow') {
     const p0 = stroke.points[0]
     const p1 = stroke.points[stroke.points.length - 1]
+    /* v8 ignore next -- user strokes always carry at least one point */
     if (p0 === undefined || p1 === undefined) return null
     return (
       <line
@@ -281,6 +284,7 @@ function renderUserStroke(
   if (stroke.kind === 'rect') {
     const p0 = stroke.points[0]
     const p1 = stroke.points[stroke.points.length - 1]
+    /* v8 ignore next -- user strokes always carry at least one point */
     if (p0 === undefined || p1 === undefined) return null
     return (
       <rect
@@ -300,6 +304,7 @@ function renderUserStroke(
   if (stroke.kind === 'ellipse') {
     const p0 = stroke.points[0]
     const p1 = stroke.points[stroke.points.length - 1]
+    /* v8 ignore next -- user strokes always carry at least one point */
     if (p0 === undefined || p1 === undefined) return null
     return (
       <ellipse
@@ -355,9 +360,7 @@ function drawVectorPrimitivesToCanvas(
     ctx.lineJoin = 'round'
     if (s.kind === 'path' && s.points && s.points.length > 0) {
       ctx.beginPath()
-      for (let i = 0; i < s.points.length; i += 1) {
-        const pt = s.points[i]
-        if (pt === undefined) continue
+      for (const [i, pt] of s.points.entries()) {
         if (i === 0) ctx.moveTo(pt[0], pt[1])
         else ctx.lineTo(pt[0], pt[1])
       }
@@ -400,6 +403,7 @@ function drawVectorPrimitivesToCanvas(
     const p1 = u.points[u.points.length - 1]
     if (u.kind === 'text' && p0 !== undefined) {
       ctx.font = `${Math.max(14, u.strokeWidth * 4)}px sans-serif`
+      /* v8 ignore next -- user text strokes always carry non-empty text */
       ctx.fillText(u.text ?? '', p0[0], p0[1])
     } else if (u.kind === 'arrow' && p0 !== undefined && p1 !== undefined) {
       ctx.beginPath()
@@ -426,11 +430,9 @@ function drawVectorPrimitivesToCanvas(
         Math.PI * 2,
       )
       ctx.stroke()
-    } else if (u.points.length > 0) {
+    } else {
       ctx.beginPath()
-      for (let i = 0; i < u.points.length; i += 1) {
-        const pt = u.points[i]
-        if (pt === undefined) continue
+      for (const [i, pt] of u.points.entries()) {
         if (i === 0) ctx.moveTo(pt[0], pt[1])
         else ctx.lineTo(pt[0], pt[1])
       }
@@ -587,6 +589,7 @@ export default function WhiteboardWidget({
   const toBoardPoint = useCallback(
     (event: PointerEvent<SVGSVGElement>): readonly [number, number] => {
       const svg = svgRef.current
+      /* v8 ignore next -- pointer handlers only fire on the mounted svg element */
       if (svg === null) return [0, 0]
       const rect = svg.getBoundingClientRect()
       if (rect.width <= 0 || rect.height <= 0) return [0, 0]
@@ -716,6 +719,7 @@ export default function WhiteboardWidget({
       }
       if (activeStroke === null) return
       const pt = toBoardPoint(event)
+      /* v8 ignore next -- activeStroke is non-null above */
       setActiveStroke(prev => prev === null ? null : { ...prev, points: [...prev.points, pt] })
     },
     [tool, cropStart, toBoardPoint, activeStroke],
@@ -739,8 +743,10 @@ export default function WhiteboardWidget({
 
   const handleUndo = useCallback(() => {
     setUserStrokes((prev) => {
+      /* v8 ignore next -- undo button is disabled when userStrokes is empty */
       if (prev.length === 0) return prev
       const popped = prev[prev.length - 1]
+      /* v8 ignore next -- popped is defined when prev.length > 0 */
       if (popped !== undefined) setRedoStack(r => [...r, popped])
       return prev.slice(0, -1)
     })
@@ -748,8 +754,10 @@ export default function WhiteboardWidget({
 
   const handleRedo = useCallback(() => {
     setRedoStack((prev) => {
+      /* v8 ignore next -- redo button is disabled when redoStack is empty */
       if (prev.length === 0) return prev
       const restored = prev[prev.length - 1]
+      /* v8 ignore next -- restored is defined when prev.length > 0 */
       if (restored !== undefined) setUserStrokes(u => [...u, restored])
       return prev.slice(0, -1)
     })

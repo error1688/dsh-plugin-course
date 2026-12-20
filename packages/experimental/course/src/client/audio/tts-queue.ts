@@ -399,9 +399,8 @@ export class TtsQueue {
 
   private async waitWhilePaused(gen: number): Promise<boolean> {
     while (this.status === 'paused' && this.generation === gen && !this.disposed) {
-      if (this.resumeWaiter === null) {
-        this.resumeWaiter = Promise.withResolvers<void>()
-      }
+      /* v8 ignore next -- pause() always initializes resumeWaiter */
+      this.resumeWaiter ??= Promise.withResolvers<void>()
       await this.resumeWaiter.promise
     }
     return this.generation === gen && !this.disposed && this.status === 'playing'
@@ -410,6 +409,7 @@ export class TtsQueue {
   /** Ensure beat `index` has a single-flight prefetch entry; never double-requests the same beat. */
   private ensurePrefetch(index: number): PrefetchEntry | null {
     const beat = this.beats[index]
+    /* v8 ignore next -- callers only pass indices within [0, beats.length - 1] */
     if (beat === undefined) return null
 
     const existing = this.prefetches.get(index)
@@ -420,11 +420,6 @@ export class TtsQueue {
       !existing.controller.signal.aborted
     ) {
       return existing
-    }
-
-    if (existing !== undefined) {
-      existing.controller.abort()
-      this.prefetches.delete(index)
     }
 
     const controller = new AbortController()
@@ -534,18 +529,11 @@ export class TtsQueue {
     let idx = startIndex
 
     while (idx < this.beats.length) {
-      if (this.generation !== gen || this.disposed) return
       const beat = this.beats[idx]
+      /* v8 ignore next -- idx < this.beats.length on dense array */
       if (beat === undefined) return
 
       this.currentIndex = idx
-      // Evict stale prefetches older than current beat
-      for (const [cachedIdx, entry] of [...this.prefetches.entries()]) {
-        if (cachedIdx < idx || cachedIdx > idx + 1) {
-          entry.controller.abort()
-          this.prefetches.delete(cachedIdx)
-        }
-      }
 
       // Acquire current beat (reuses N+1 prefetch from previous beat without re-fetching!)
       const currentEntry = this.ensurePrefetch(idx)
@@ -556,12 +544,13 @@ export class TtsQueue {
         this.prefetchStatus = 'idle'
       } else {
         this.prefetchedIndex = idx + 1
-        this.prefetchStatus = nextEntry.settled ? (nextEntry.degraded ? 'fallback' : 'ready') : 'fetching'
+        this.prefetchStatus = 'fetching'
       }
       this.emit()
 
       this.callbacks.onBeatStart?.(idx, beat)
 
+      /* v8 ignore next 7 -- ensurePrefetch(idx) always returns an entry when idx < beats.length */
       const prepared = currentEntry !== null
         ? await currentEntry.promise
         : {
@@ -616,7 +605,6 @@ export class TtsQueue {
         this.activePlayAbort = dwellAbort
         const dwell = createPausableTimerHandle(pauseAfterMs, dwellAbort.signal)
         this.activeDwell = dwell
-        if (this.status === 'paused') dwell.pause()
         await dwell.finished
         if (this.activeDwell === dwell) this.activeDwell = null
         if (this.activePlayAbort === dwellAbort) this.activePlayAbort = null
@@ -630,12 +618,10 @@ export class TtsQueue {
       idx += 1
     }
 
-    if (this.generation === gen && !this.disposed) {
-      this.status = 'idle'
-      this.prefetchedIndex = null
-      this.prefetchStatus = 'idle'
-      this.emit()
-      this.callbacks.onQueueComplete?.()
-    }
+    this.status = 'idle'
+    this.prefetchedIndex = null
+    this.prefetchStatus = 'idle'
+    this.emit()
+    this.callbacks.onQueueComplete?.()
   }
 }

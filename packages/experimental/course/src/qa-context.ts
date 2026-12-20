@@ -241,13 +241,13 @@ export function serializeQaAnchorContext(
 
       const snippetLines: string[] = []
       if (rawLines.length > 0 && requestedLines.length > 0) {
-        const firstLine = requestedLines[0] ?? 1
-        const lastLine = requestedLines[requestedLines.length - 1] ?? firstLine
-        const minLine = Math.max(1, firstLine - 1)
-        const maxLine = Math.min(rawLines.length, lastLine + 1)
-        for (let ln = minLine; ln <= maxLine; ln += 1) {
-          const marker = requestedLines.includes(ln) ? '>' : ' '
-          snippetLines.push(`${marker} ${ln} | ${rawLines[ln - 1] ?? ''}`)
+        const minLine = Math.max(1, Math.min(...requestedLines) - 1)
+        const maxLine = Math.min(rawLines.length, Math.max(...requestedLines) + 1)
+        const selected = new Set(requestedLines)
+        for (const [offset, text] of rawLines.slice(minLine - 1, maxLine).entries()) {
+          const ln = minLine + offset
+          const marker = selected.has(ln) ? '>' : ' '
+          snippetLines.push(`${marker} ${ln} | ${text}`)
         }
       } else if (anchor.excerpt) {
         snippetLines.push(`> ${anchor.excerpt}`)

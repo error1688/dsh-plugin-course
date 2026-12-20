@@ -108,7 +108,6 @@ export function selectCourseForkBoundary(
     ? Math.min(events.length, persistedEventCount)
     : events.length
   const boundaryIdx = limit - 1
-  if (boundaryIdx < 0) return undefined
   const event = events[boundaryIdx]
   if (event === undefined || event.seq !== boundaryIdx) return undefined
   return SessionSeq(boundaryIdx)

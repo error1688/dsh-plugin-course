@@ -193,9 +193,7 @@ export function applyCodeHunks(currentContent: string, hunks: readonly CodeHunk[
   const sorted = [...hunks].sort((left, right) => left.start_line - right.start_line)
 
   let previousEndExclusive = 1
-  for (let index = 0; index < sorted.length; index++) {
-    const hunk = sorted[index]
-    if (hunk === undefined) continue
+  for (const [index, hunk] of sorted.entries()) {
     if (!Number.isInteger(hunk.start_line) || hunk.start_line < 1) {
       throw new CourseError(`hunks[${index}].start_line must be an integer >= 1`, 'COURSE_PATCH_CONFLICT')
     }
@@ -236,11 +234,8 @@ export function applyCodeHunks(currentContent: string, hunks: readonly CodeHunk[
   let sourceCursor = 1 // 1-based index into sourceLines
 
   for (const hunk of sorted) {
-    while (sourceCursor < hunk.start_line) {
-      const preserved = sourceLines[sourceCursor - 1]
-      if (preserved !== undefined) nextLines.push(preserved)
-      sourceCursor += 1
-    }
+    nextLines.push(...sourceLines.slice(sourceCursor - 1, hunk.start_line - 1))
+    sourceCursor = hunk.start_line
     const targetStartLine = nextLines.length + 1
     for (const inserted of hunk.insert_lines) {
       nextLines.push(inserted)
@@ -255,11 +250,7 @@ export function applyCodeHunks(currentContent: string, hunks: readonly CodeHunk[
     sourceCursor += hunk.delete_count
   }
 
-  while (sourceCursor <= sourceLines.length) {
-    const trailing = sourceLines[sourceCursor - 1]
-    if (trailing !== undefined) nextLines.push(trailing)
-    sourceCursor += 1
-  }
+  nextLines.push(...sourceLines.slice(sourceCursor - 1))
 
   return {
     content: nextLines.join('\n'),
@@ -442,9 +433,7 @@ export function validateSimControls(controls: readonly SimControl[]): ValidatedS
   const controlNames: string[] = []
   const initialParams: Record<string, SimParamValue> = {}
 
-  for (let index = 0; index < controls.length; index++) {
-    const control = controls[index]
-    if (control === undefined) continue
+  for (const [index, control] of controls.entries()) {
     const name = requireNonEmptyString(control.name, `controls[${index}].name`)
     requireNonEmptyString(control.label, `controls[${index}].label`)
     if (seen.has(name)) {
@@ -503,9 +492,7 @@ export function validateSimControls(controls: readonly SimControl[]): ValidatedS
           throw new CourseError(`preset control "${name}" must provide at least one preset`, 'COURSE_INVALID_INPUT')
         }
         const presetIds = new Set<string>()
-        for (let pIndex = 0; pIndex < control.presets.length; pIndex++) {
-          const preset = control.presets[pIndex]
-          if (preset === undefined) continue
+        for (const [pIndex, preset] of control.presets.entries()) {
           const pid = requireNonEmptyString(preset.id, `controls[${index}].presets[${pIndex}].id`)
           requireNonEmptyString(preset.label, `controls[${index}].presets[${pIndex}].label`)
           if (presetIds.has(pid)) {

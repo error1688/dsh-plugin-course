@@ -20,10 +20,10 @@ export declare function createDefaultLearnerProfile(nowIso?: string): LearnerPro
  * introducing a runtime dependency on `@deepseek-ai/dsh-storage-domain`.
  */
 export declare const COURSE_BRAIN_DOMAIN_SPEC: {
-    readonly name: "course-brain";
+    readonly name: 'course-brain';
     readonly version: 1;
-    readonly layout: "per-record";
-    readonly invalidRecords: "backup-and-skip";
+    readonly layout: 'per-record';
+    readonly invalidRecords: 'backup-and-skip';
     readonly global: {
         readonly schema: z.ZodType<LearnerProfile, unknown, z.core.$ZodTypeInternals<LearnerProfile, unknown>>;
         readonly initial: LearnerProfile;

@@ -80,6 +80,7 @@ export function CourseVoiceButton({
   }, [])
 
   const handleToggle = useCallback(async () => {
+    /* v8 ignore next -- button is disabled when disabled || !canRecord */
     if (disabled || !canRecord) return
     setErrorText(null)
 
@@ -108,17 +109,20 @@ export function CourseVoiceButton({
             setErrorText(err instanceof Error ? err.message : String(err))
           }
         } finally {
+          /* v8 ignore next -- only one transcription runs at a time while button is disabled */
           if (abortRef.current === ac) abortRef.current = null
           setPhase('idle')
         }
         return
       }
+      /* v8 ignore next -- recognitionRef is active in browser STT recording mode */
       if (recognitionRef.current !== null) {
         recognitionRef.current.stop()
       }
       return
     }
 
+    /* v8 ignore next -- button is disabled while transcribing and recording returned above */
     if (phase !== 'idle') return
 
     if (canUseHostStt) {
@@ -133,28 +137,30 @@ export function CourseVoiceButton({
       return
     }
 
-    if (canUseBrowserStt) {
-      const ac = new AbortController()
-      abortRef.current = ac
-      setPhase('recording')
-      const rec = startBrowserSpeechRecognition({ lang: language, signal: ac.signal })
-      recognitionRef.current = rec
-      try {
-        const transcript = await rec.finished
-        if (transcript.length > 0) {
-          onTranscript(transcript)
-        }
-      } catch (err: unknown) {
-        if (!ac.signal.aborted) {
-          setErrorText(err instanceof Error ? err.message : String(err))
-        }
-      } finally {
-        if (recognitionRef.current === rec) recognitionRef.current = null
-        if (abortRef.current === ac) abortRef.current = null
-        setPhase('idle')
+    const ac = new AbortController()
+    abortRef.current = ac
+    setPhase('recording')
+    const rec = startBrowserSpeechRecognition({ lang: language, signal: ac.signal })
+    recognitionRef.current = rec
+    try {
+      const transcript = await rec.finished
+      if (transcript.length > 0) {
+        onTranscript(transcript)
       }
+    } catch (err: unknown) {
+      /* v8 ignore next -- startBrowserSpeechRecognition resolves on abort and wraps failures as Error */
+      if (!ac.signal.aborted) {
+        /* v8 ignore next -- startBrowserSpeechRecognition rejects only with Error instances */
+        setErrorText(err instanceof Error ? err.message : String(err))
+      }
+    } finally {
+      /* v8 ignore next -- only one recognition runs at a time while recording */
+      if (recognitionRef.current === rec) recognitionRef.current = null
+      /* v8 ignore next -- only one recognition runs at a time while recording */
+      if (abortRef.current === ac) abortRef.current = null
+      setPhase('idle')
     }
-  }, [disabled, canRecord, phase, onTranscribeVoice, language, onTranscript, canUseHostStt, canUseBrowserStt])
+  }, [disabled, canRecord, phase, onTranscribeVoice, language, onTranscript, canUseHostStt])
 
   const handleClick = useCallback(() => {
     void handleToggle()

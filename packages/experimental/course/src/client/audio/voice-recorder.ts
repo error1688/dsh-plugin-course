@@ -62,8 +62,8 @@ export function downsampleFloat32(
     const start = Math.floor(i * ratio)
     const end = Math.min(input.length, Math.max(start + 1, Math.floor((i + 1) * ratio)))
     let sum = 0
-    for (let j = start; j < end; j += 1) {
-      sum += input[j] ?? 0
+    for (const sample of input.subarray(start, end)) {
+      sum += sample
     }
     output[i] = sum / Math.max(1, end - start)
   }
@@ -104,8 +104,8 @@ export function encodeWavPcm16(
   writeAscii(36, 'data')
   view.setUint32(40, dataByteLength, true)
 
-  for (let i = 0; i < samples.length; i += 1) {
-    const clamped = Math.max(-1, Math.min(1, samples[i] ?? 0))
+  for (const [i, sample] of samples.entries()) {
+    const clamped = Math.max(-1, Math.min(1, sample))
     const int16 = clamped < 0 ? Math.round(clamped * 0x8000) : Math.round(clamped * 0x7fff)
     view.setInt16(44 + i * 2, int16, true)
   }

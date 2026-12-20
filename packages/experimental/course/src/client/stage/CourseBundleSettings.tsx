@@ -151,6 +151,7 @@ export function CourseBundleSettings({
 
   const handleRateChange = useCallback((raw: string) => {
     const num = Number(raw) as CoursePlaybackRate
+    /* v8 ignore next -- SegmentedControl only emits COURSE_PLAYBACK_RATES values */
     if ((COURSE_PLAYBACK_RATES as readonly number[]).includes(num)) {
       updatePreferences?.({ playbackRate: num })
     }
@@ -165,6 +166,7 @@ export function CourseBundleSettings({
       stopSample()
       return
     }
+    /* v8 ignore next -- sample button only renders when synthesizeSample and audioOutput are provided */
     if (synthesizeSample === undefined || audioOutput === undefined) return
     setSampleError(null)
     void audioOutput.unlock()
@@ -176,6 +178,7 @@ export function CourseBundleSettings({
       async function* decodeFrames() {
         try {
           for await (const frame of stream) {
+            /* v8 ignore next -- playPcmStream closes the iterator on abort */
             if (ac.signal.aborted) break
             const pcmBytes = decodeBase64Pcm(frame.pcm)
             if (pcmBytes.byteLength >= 2) {
@@ -189,6 +192,7 @@ export function CourseBundleSettings({
       const handle = audioOutput.playPcmStream(decodeFrames(), 3200, ac.signal, prefs.playbackRate)
       await handle.finished
     } catch (err: unknown) {
+      /* v8 ignore next -- playPcmStream resolves instead of rejecting on abort */
       if (!ac.signal.aborted) {
         setSampleError(err instanceof Error ? err.message : String(err))
       }
@@ -203,9 +207,11 @@ export function CourseBundleSettings({
   }, [handleToggleSample])
 
   const ttsReady = ttsStatus.state === 'ready'
+  /* v8 ignore next -- voiceOptions always includes the "dual" option */
+  const fallbackVoice = voiceOptions[0]?.value ?? 'dual'
   const effectiveVoice = voiceOptions.some(opt => opt.value === prefs.voiceMode)
     ? prefs.voiceMode
-    : (voiceOptions[0]?.value ?? 'dual')
+    : fallbackVoice
 
   return (
     <section className={css.root} data-testid="course-bundle-settings">

@@ -394,20 +394,23 @@ export class CourseBrainStore {
    */
   syncCourseState(sessionId: SessionId | string, state: CourseState, eventType: string): void {
     if (state.phase === 'IDLE') return
-    const title = state.outline?.title ?? state.planningTopic
+    const outline = state.outline
+    const planningTopic = state.planningTopic
+    const title = outline !== null ? outline.title : planningTopic
     if (title === null || title.trim().length === 0) return
+    const topic = outline !== null ? outline.topic : title
 
     const existing = this.courseLibrary.get(sessionId)
     const nowIso = new Date().toISOString()
     const entry: CourseLibraryEntry = {
       sessionId,
-      courseId: state.outline?.courseId ?? existing?.courseId ?? `course-${sessionId.slice(0, 8)}`,
+      courseId: outline?.courseId ?? existing?.courseId ?? `course-${sessionId.slice(0, 8)}`,
       title: title.trim(),
-      topic: (state.outline?.topic ?? state.planningTopic ?? title).trim(),
+      topic: topic.trim(),
       phase: state.phase,
       ...(state.pedagogyMode === undefined ? {} : { pedagogyMode: state.pedagogyMode }),
       beatsCompleted: state.beats.length,
-      totalBeats: state.outline?.beatsCount ?? state.planningBeatsCount ?? state.beats.length,
+      totalBeats: outline?.beatsCount ?? state.planningBeatsCount ?? state.beats.length,
       ...(state.lastSummary !== null && state.lastSummary.trim().length > 0
         ? { summary: state.lastSummary.trim() }
         : (existing?.summary === undefined ? {} : { summary: existing.summary })),
@@ -529,16 +532,10 @@ export class CourseBrainStore {
   }
 
   private persist(op: () => Promise<void>): Promise<void> {
-    const run = this.writeChain.then(
-      async () => {
-        await op()
-        this.lastPersistError = null
-      },
-      async () => {
-        await op()
-        this.lastPersistError = null
-      },
-    )
+    const run = this.writeChain.then(async () => {
+      await op()
+      this.lastPersistError = null
+    })
     this.writeChain = run.catch((error: unknown) => {
       const wrapped = error instanceof CourseError
         ? error

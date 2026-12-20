@@ -201,6 +201,7 @@ export function CodeStage({
   }, [activeFile?.filePath, activeFile?.revision, effectiveRunOutput])
 
   const handleDraftChange = useCallback((nextContent: string) => {
+    /* v8 ignore next -- editor only mounts when activeFile !== undefined */
     if (activeFile === undefined) return
     setDraftsByFile(prev => ({
       ...prev,
@@ -209,6 +210,7 @@ export function CodeStage({
   }, [activeFile])
 
   const handleResetDraft = useCallback(() => {
+    /* v8 ignore next -- reset button only mounts when activeFile !== undefined */
     if (activeFile === undefined) return
     const baseline = activeFile.starterContent ?? activeFile.content
     setDraftsByFile(prev => ({
@@ -218,6 +220,7 @@ export function CodeStage({
   }, [activeFile])
 
   const handleRunCode = useCallback(async () => {
+    /* v8 ignore next -- run button only mounts when activeFile !== undefined and is disabled while running */
     if (activeFile === undefined || running) return
     setRunning(true)
     try {
@@ -240,6 +243,7 @@ export function CodeStage({
   }, [handleRunCode])
 
   const handleSubmitWork = useCallback(async () => {
+    /* v8 ignore next -- submit button only mounts when activeFile/onSubmitCode are defined and is disabled while submitting */
     if (activeFile === undefined || onSubmitCode === undefined || submitting) return
     setSubmitting(true)
     try {
@@ -263,6 +267,7 @@ export function CodeStage({
   }, [effectiveMode])
 
   const handleOpenLocalFile = useCallback(() => {
+    /* v8 ignore next -- open-local button only mounts when localPath and onOpenLocalFile are defined */
     if (activeFile?.localPath === undefined || onOpenLocalFile === undefined) return
     onOpenLocalFile(activeFile.localPath)
   }, [activeFile?.localPath, onOpenLocalFile])

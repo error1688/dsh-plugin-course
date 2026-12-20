@@ -278,21 +278,21 @@ export class CourseService extends Service {
    * @param ctx - owning Cordis context.
    * @param config - validated plugin limits; defaults to {@link DEFAULT_COURSE_CONFIG}.
    */
-  constructor(ctx: Context, config: Partial<CourseConfig> = DEFAULT_COURSE_CONFIG) {
+  constructor(ctx: Context, config: CourseConfig = DEFAULT_COURSE_CONFIG) {
     super(ctx, 'course')
     this.ownerCtx = ctx
     this.config = {
-      maxLatexBytes: config.maxLatexBytes ?? DEFAULT_COURSE_CONFIG.maxLatexBytes,
-      maxCodeBytes: config.maxCodeBytes ?? DEFAULT_COURSE_CONFIG.maxCodeBytes,
-      maxSimBundleBytes: config.maxSimBundleBytes ?? DEFAULT_COURSE_CONFIG.maxSimBundleBytes,
-      maxSpokenScriptChars: config.maxSpokenScriptChars ?? DEFAULT_COURSE_CONFIG.maxSpokenScriptChars,
-      sttMaxWavBytes: config.sttMaxWavBytes ?? DEFAULT_COURSE_CONFIG.sttMaxWavBytes,
-      sttMaxDurationSeconds: config.sttMaxDurationSeconds ?? DEFAULT_COURSE_CONFIG.sttMaxDurationSeconds,
-      labRunTimeoutMs: config.labRunTimeoutMs ?? DEFAULT_COURSE_CONFIG.labRunTimeoutMs,
-      labRunMaxOutputBytes: config.labRunMaxOutputBytes ?? DEFAULT_COURSE_CONFIG.labRunMaxOutputBytes,
-      widgetSnapshotMaxBytes: config.widgetSnapshotMaxBytes ?? DEFAULT_COURSE_CONFIG.widgetSnapshotMaxBytes,
-      enableLegacyStemTools: config.enableLegacyStemTools ?? DEFAULT_COURSE_CONFIG.enableLegacyStemTools,
-      customSkillsDir: (config.customSkillsDir ?? DEFAULT_COURSE_CONFIG.customSkillsDir).trim(),
+      maxLatexBytes: config.maxLatexBytes,
+      maxCodeBytes: config.maxCodeBytes,
+      maxSimBundleBytes: config.maxSimBundleBytes,
+      maxSpokenScriptChars: config.maxSpokenScriptChars,
+      sttMaxWavBytes: config.sttMaxWavBytes,
+      sttMaxDurationSeconds: config.sttMaxDurationSeconds,
+      labRunTimeoutMs: config.labRunTimeoutMs,
+      labRunMaxOutputBytes: config.labRunMaxOutputBytes,
+      widgetSnapshotMaxBytes: config.widgetSnapshotMaxBytes,
+      enableLegacyStemTools: config.enableLegacyStemTools,
+      customSkillsDir: config.customSkillsDir.trim(),
     }
     this.ttsBackend = createHostTextToSpeechBackend(ctx, this.config.maxSpokenScriptChars)
     this.brain = new CourseBrainStore()
@@ -498,11 +498,11 @@ export class CourseService extends Service {
       if (confirm) {
         const agent = this.ctx.get('agents')?.get(session.id)
         if (agent !== undefined) {
-          const kept = (result.state.planningChapters ?? []).filter(ch => ch.included)
-          const skipped = (result.state.planningChapters ?? []).filter(ch => !ch.included)
-          const keptSummary = kept.map(ch => `- ${ch.title}`).join('\n')
+          const kept = chapters.filter(ch => ch.included).map(ch => ch.title.trim())
+          const skipped = chapters.filter(ch => !ch.included).map(ch => ch.title.trim())
+          const keptSummary = kept.map(title => `- ${title}`).join('\n')
           const skippedSummary = skipped.length > 0
-            ? `\nSkipped chapters: ${skipped.map(ch => ch.title).join(', ')}`
+            ? `\nSkipped chapters: ${skipped.join(', ')}`
             : ''
           agent.followup(createUserMessage({
             content: [{

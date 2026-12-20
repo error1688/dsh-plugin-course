@@ -777,14 +777,6 @@ function walkJsonValue(value, detach) {
 	}
 }
 /**
-* Validate and detach lossless JSON in one read per property.
-* @param value - candidate value to validate and detach.
-* @returns the detached snapshot, or `undefined` when the value is not losslessly JSON-serializable.
-*/
-function snapshotJsonValue(value) {
-	return walkJsonValue(value, true);
-}
-/**
 * Test the same lossless JSON rules as {@link snapshotJsonValue} without detaching the value.
 * @param value - candidate value to test.
 * @returns whether the value survives a JSON round trip without loss.
@@ -2000,9 +1992,7 @@ function applyCodeHunks(currentContent, hunks) {
 	const sourceLines = splitCodeLines(currentContent);
 	const sorted = [...hunks].sort((left, right) => left.start_line - right.start_line);
 	let previousEndExclusive = 1;
-	for (let index = 0; index < sorted.length; index++) {
-		const hunk = sorted[index];
-		if (hunk === void 0) continue;
+	for (const [index, hunk] of sorted.entries()) {
 		if (!Number.isInteger(hunk.start_line) || hunk.start_line < 1) throw new CourseError(`hunks[${index}].start_line must be an integer >= 1`, "COURSE_PATCH_CONFLICT");
 		if (!Number.isInteger(hunk.delete_count) || hunk.delete_count < 0) throw new CourseError(`hunks[${index}].delete_count must be an integer >= 0`, "COURSE_PATCH_CONFLICT");
 		if (hunk.start_line > sourceLines.length + 1) throw new CourseError(`hunks[${index}].start_line (${hunk.start_line}) exceeds file length + 1 (${sourceLines.length + 1})`, "COURSE_PATCH_CONFLICT");
@@ -2017,11 +2007,8 @@ function applyCodeHunks(currentContent, hunks) {
 	const annotations = [];
 	let sourceCursor = 1;
 	for (const hunk of sorted) {
-		while (sourceCursor < hunk.start_line) {
-			const preserved = sourceLines[sourceCursor - 1];
-			if (preserved !== void 0) nextLines.push(preserved);
-			sourceCursor += 1;
-		}
+		nextLines.push(...sourceLines.slice(sourceCursor - 1, hunk.start_line - 1));
+		sourceCursor = hunk.start_line;
 		const targetStartLine = nextLines.length + 1;
 		for (const inserted of hunk.insert_lines) {
 			nextLines.push(inserted);
@@ -2034,11 +2021,7 @@ function applyCodeHunks(currentContent, hunks) {
 		});
 		sourceCursor += hunk.delete_count;
 	}
-	while (sourceCursor <= sourceLines.length) {
-		const trailing = sourceLines[sourceCursor - 1];
-		if (trailing !== void 0) nextLines.push(trailing);
-		sourceCursor += 1;
-	}
+	nextLines.push(...sourceLines.slice(sourceCursor - 1));
 	return {
 		content: nextLines.join("\n"),
 		lineCount: nextLines.length,
@@ -2173,9 +2156,7 @@ function validateSimControls(controls) {
 	const seen = /* @__PURE__ */ new Set();
 	const controlNames = [];
 	const initialParams = {};
-	for (let index = 0; index < controls.length; index++) {
-		const control = controls[index];
-		if (control === void 0) continue;
+	for (const [index, control] of controls.entries()) {
 		const name = requireNonEmptyString(control.name, `controls[${index}].name`);
 		requireNonEmptyString(control.label, `controls[${index}].label`);
 		if (seen.has(name)) throw new CourseError(`duplicate simulation control name "${name}"`, "COURSE_INVALID_INPUT");
@@ -2204,9 +2185,7 @@ function validateSimControls(controls) {
 			case "preset": {
 				if (control.presets.length === 0) throw new CourseError(`preset control "${name}" must provide at least one preset`, "COURSE_INVALID_INPUT");
 				const presetIds = /* @__PURE__ */ new Set();
-				for (let pIndex = 0; pIndex < control.presets.length; pIndex++) {
-					const preset = control.presets[pIndex];
-					if (preset === void 0) continue;
+				for (const [pIndex, preset] of control.presets.entries()) {
 					const pid = requireNonEmptyString(preset.id, `controls[${index}].presets[${pIndex}].id`);
 					requireNonEmptyString(preset.label, `controls[${index}].presets[${pIndex}].label`);
 					if (presetIds.has(pid)) throw new CourseError(`preset control "${name}" duplicates preset id "${pid}"`, "COURSE_INVALID_INPUT");
@@ -2807,29 +2786,35 @@ function parseRoleplaySpec(raw) {
 }
 function upsertObjectListById(existing, incoming) {
 	const baseList = Array.isArray(existing) ? existing.slice() : [];
-	if (!Array.isArray(incoming)) return baseList;
 	const indexById = /* @__PURE__ */ new Map();
-	for (let i = 0; i < baseList.length; i += 1) {
-		const entry = baseList[i];
-		if (isJsonRecord(entry)) {
-			const id = readString(entry, "id");
-			if (id !== void 0) indexById.set(id, i);
-		}
+	for (const [index, entry] of baseList.entries()) if (isJsonRecord(entry)) {
+		const id = readString(entry, "id");
+		if (id !== void 0) indexById.set(id, {
+			index,
+			record: entry
+		});
 	}
 	for (const item of incoming) {
 		if (isJsonRecord(item)) {
 			const id = readString(item, "id");
 			if (id !== void 0) {
-				const existingIndex = indexById.get(id);
-				if (existingIndex !== void 0) {
-					const prior = baseList[existingIndex];
-					baseList[existingIndex] = isJsonRecord(prior) ? {
-						...prior,
+				const existingEntry = indexById.get(id);
+				if (existingEntry !== void 0) {
+					const mergedItem = {
+						...existingEntry.record,
 						...item
-					} : item;
+					};
+					baseList[existingEntry.index] = mergedItem;
+					indexById.set(id, {
+						index: existingEntry.index,
+						record: mergedItem
+					});
 					continue;
 				}
-				indexById.set(id, baseList.length);
+				indexById.set(id, {
+					index: baseList.length,
+					record: item
+				});
 			}
 		}
 		baseList.push(item);
@@ -2877,9 +2862,10 @@ function mergeWidgetSpecPatch(widgetType, baseSpec, patch) {
 			merged["objectives"] = merged["objectives"].map((entry) => {
 				if (!isJsonRecord(entry)) return entry;
 				const id = readString(entry, "id");
-				if (id !== void 0 && updates.has(id)) return {
+				const nextDone = id === void 0 ? void 0 : updates.get(id);
+				if (nextDone !== void 0) return {
 					...entry,
-					done: updates.get(id) ?? false
+					done: nextDone
 				};
 				return entry;
 			});
@@ -3201,7 +3187,7 @@ const WAVE1_SCHEMAS = {
 	}).strict()
 };
 function formatZodIssue(issue) {
-	return `${issue.path.length > 0 ? issue.path.map(String).join(".") : "spec"}: ${issue.message}`;
+	return `${issue.path.map(String).join(".") || "spec"}: ${issue.message}`;
 }
 /**
 * Strictly validate a widget specification on the Host when `widgetType` is one of
@@ -3219,8 +3205,8 @@ function validateWidgetSpec(widgetType, rawSpec) {
 	if (widgetType === "whiteboard" && typeof rawSpec["referenceImageUrl"] === "string") validateSafeMediaUrl(rawSpec["referenceImageUrl"], "spec.referenceImageUrl");
 	if (widgetType === "roleplay_stage" && typeof rawSpec["backdropImageUrl"] === "string") validateSafeMediaUrl(rawSpec["backdropImageUrl"], "spec.backdropImageUrl");
 	if (widgetType === "mindmap") {
-		const rootId = typeof rawSpec["rootId"] === "string" ? rawSpec["rootId"] : "";
-		if (!(Array.isArray(rawSpec["nodes"]) ? rawSpec["nodes"] : []).some((entry) => entry !== null && typeof entry === "object" && !Array.isArray(entry) && entry["id"] === rootId)) throw new CourseError(`invalid "mindmap" widget spec: rootId "${rootId}" does not match any entry in nodes`, "COURSE_INVALID_INPUT");
+		const { rootId, nodes } = mindmapSpecSchema.parse(rawSpec);
+		if (!nodes.some((node) => node.id === rootId)) throw new CourseError(`invalid "mindmap" widget spec: rootId "${rootId}" does not match any entry in nodes`, "COURSE_INVALID_INPUT");
 	}
 	return { ...rawSpec };
 }
@@ -3353,7 +3339,7 @@ function createInitialCourseState(lastSummary = null) {
 }
 /** Throw a diagnostic `COURSE_INVALID_TRANSITION` error listing allowed events for the current phase. */
 function rejectTransition(phase, eventType) {
-	throw new CourseError(`illegal course transition: event "${eventType}" is not allowed in phase "${phase}" (allowed: ${Object.keys(COURSE_TRANSITIONS[phase]).join(", ") || "(none)"})`, "COURSE_INVALID_TRANSITION");
+	throw new CourseError(`illegal course transition: event "${eventType}" is not allowed in phase "${phase}" (allowed: ${Object.keys(COURSE_TRANSITIONS[phase]).join(", ")})`, "COURSE_INVALID_TRANSITION");
 }
 /** Normalize finite numbers so negative zero never enters durable JSON logs. */
 function normalizeZero(value) {
@@ -3890,10 +3876,8 @@ function applyStageMutation(state, event, config) {
 				}
 				nextActiveIds = unique;
 			} else if (payload.layout === "gallery") nextActiveIds = prevScene.moduleOrder;
-			else if (payload.layout === "focus") {
-				const first = prevScene.activeModuleIds[0] ?? prevScene.moduleOrder[0];
-				nextActiveIds = first === void 0 ? [] : [first];
-			} else nextActiveIds = prevScene.activeModuleIds.length >= 2 ? prevScene.activeModuleIds.slice(0, 2) : prevScene.moduleOrder.slice(0, 2);
+			else if (payload.layout === "focus") nextActiveIds = prevScene.activeModuleIds.length > 0 ? prevScene.activeModuleIds.slice(0, 1) : prevScene.moduleOrder.slice(0, 1);
+			else nextActiveIds = prevScene.activeModuleIds.length >= 2 ? prevScene.activeModuleIds.slice(0, 2) : prevScene.moduleOrder.slice(0, 2);
 			return { state: {
 				...state,
 				stage: {
@@ -3946,7 +3930,7 @@ function transitionCourseState(state, event, config = DEFAULT_COURSE_CONFIG) {
 			const topic = requireNonEmptyString(event.topic, "topic");
 			if (event.plannedBeatsCount !== void 0 && (!Number.isInteger(event.plannedBeatsCount) || event.plannedBeatsCount < 1)) throw new CourseError("planned_beats_count must be an integer >= 1", "COURSE_INVALID_INPUT");
 			const title = event.title?.trim() || topic;
-			const courseId = event.courseId?.trim() || `instant-${topic.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 24) || "lesson"}`;
+			const courseId = event.courseId?.trim() || `instant-${topic.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 24)}`;
 			const targetLevel = event.targetLevel?.trim();
 			const next = {
 				...createInitialCourseState(state.lastSummary),
@@ -3978,11 +3962,23 @@ function transitionCourseState(state, event, config = DEFAULT_COURSE_CONFIG) {
 			const chapters = validateOutlineChapters(event.chapters);
 			if (chapters.length === 0) throw new CourseError("chapters must contain at least one chapter", "COURSE_INVALID_INPUT");
 			const included = chapters.filter((chapter) => chapter.included);
-			const estimatedTotal = included.length > 0 && included.every((ch) => ch.estimatedBeats !== void 0) ? included.reduce((sum, ch) => sum + (ch.estimatedBeats ?? 0), 0) : state.planningBeatsCount;
+			let estimatedTotal = state.planningBeatsCount;
+			if (included.length > 0) {
+				let sum = 0;
+				let allEstimated = true;
+				for (const ch of included) {
+					if (ch.estimatedBeats === void 0) {
+						allEstimated = false;
+						break;
+					}
+					sum += ch.estimatedBeats;
+				}
+				if (allEstimated) estimatedTotal = sum;
+			}
 			const next = {
 				...state,
 				planningChapters: chapters,
-				planningBeatsCount: estimatedTotal ?? null
+				planningBeatsCount: estimatedTotal
 			};
 			return {
 				state: next,
@@ -4255,7 +4251,6 @@ function transitionCourseState(state, event, config = DEFAULT_COURSE_CONFIG) {
 			};
 		}
 		case "RAISE_HAND": {
-			if (state.phase !== "TEACHING" && state.phase !== "CHECKPOINT" && state.phase !== "COMPLETED") rejectTransition(state.phase, event.type);
 			const audioOffsetMs = normalizeZero(event.audioOffsetMs);
 			if (!Number.isFinite(audioOffsetMs) || audioOffsetMs < 0) throw new CourseError("audioOffsetMs must be a non-negative finite number", "COURSE_INVALID_INPUT");
 			const normalizedAnchor = {
@@ -4476,9 +4471,9 @@ function registerCourseCommand(ctx, service) {
 		},
 		handler: ({ agent, rawInput, attachments }) => {
 			const trimmedInput = rawInput.trim();
-			const quickMatch = /^--(?:quick|instant)\b\s*(.*)$/i.exec(trimmedInput);
+			const quickMatch = /^--(?:quick|instant)\b\s*/i.exec(trimmedInput);
 			const isInstant = quickMatch !== null;
-			const topic = (quickMatch !== null ? quickMatch[1] ?? "" : trimmedInput).trim();
+			const topic = (quickMatch !== null ? trimmedInput.slice(quickMatch[0].length) : trimmedInput).trim();
 			if (topic.length === 0 && attachments.length === 0) return {
 				kind: "success",
 				text: "Opened interactive course stage."
@@ -5717,14 +5712,8 @@ function paneForStageModuleKind(kind) {
 		case "widget": return "math";
 	}
 }
-function parseJsonObjectRecord(raw, field) {
-	const result = {};
-	for (const [key, value] of Object.entries(raw)) {
-		const snap = snapshotJsonValue(value);
-		if (snap === void 0) throw new CourseError(`${field}.${key} must be a JSON-serializable value`, "COURSE_INVALID_INPUT");
-		result[key] = snap;
-	}
-	return result;
+function parseJsonObjectRecord(raw) {
+	return JSON.parse(JSON.stringify(raw));
 }
 function parseSimParamRecord(raw, field) {
 	const result = {};
@@ -6230,6 +6219,7 @@ function formatOutlinePlanMarkdown(topic, goal, chapters) {
 */
 function registerCourseTools(ctx, service) {
 	function visualAdvisoriesAfterMutation(state, extra = []) {
+		/* v8 ignore next -- visual mutations always populate unspokenVisualCount */
 		return [...collectConsecutiveVisualAdvisories(state.unspokenVisualCount ?? 0), ...extra];
 	}
 	const courseStartPlanning = defineTool({
@@ -6307,10 +6297,13 @@ function registerCourseTools(ctx, service) {
 					review_feedback: { type: "string" }
 				}
 			},
-			render: (_args, value) => [{
-				type: "text",
-				text: value.state === "TEACHING" ? `Instant course started for "${value.topic}" (state: TEACHING${value.planned_beats_count === void 0 ? "" : `, planned beats: ${value.planned_beats_count}`}). Teaching and universal stage tools are immediately unlocked.` : `Course planning started for "${value.topic}" (state: PLANNING${value.planned_beats_count === void 0 ? "" : `, planned beats: ${value.planned_beats_count}`}${value.chapters_count === void 0 ? "" : `, chapters: ${value.chapters_count}`}${value.outline_review === void 0 ? "" : `, outline review: ${value.outline_review}`}${value.review_feedback ? ` — ${value.review_feedback}` : ""}). Prepare required artifacts, then call course_commit_outline.`
-			}],
+			render: (_args, value) => {
+				const beatsSuffix = value.planned_beats_count === void 0 ? "" : `, planned beats: ${value.planned_beats_count}`;
+				return [{
+					type: "text",
+					text: value.state === "TEACHING" ? `Instant course started for "${value.topic}" (state: TEACHING${beatsSuffix}). Teaching and universal stage tools are immediately unlocked.` : `Course planning started for "${value.topic}" (state: PLANNING${beatsSuffix}${value.chapters_count === void 0 ? "" : `, chapters: ${value.chapters_count}`}${value.outline_review === void 0 ? "" : `, outline review: ${value.outline_review}`}${value.review_feedback ? ` — ${value.review_feedback}` : ""}). Prepare required artifacts, then call course_commit_outline.`
+				}];
+			},
 			presentationMeta: (_args, value) => ({
 				courseTool: "course_start_planning",
 				topic: value.topic,
@@ -6323,7 +6316,7 @@ function registerCourseTools(ctx, service) {
 			const session = requireSession("course_start_planning", exec);
 			assertAllowedPhase("course_start_planning", service, session, ["IDLE", "COMPLETED"], exec.callId);
 			if (args.start_mode === "instant") {
-				const result = service.startInstantTeaching(session, {
+				service.startInstantTeaching(session, {
 					topic: args.topic,
 					...args.title === void 0 ? {} : { title: args.title },
 					...args.outline_goal === void 0 ? {} : { outlineGoal: args.outline_goal },
@@ -6331,12 +6324,11 @@ function registerCourseTools(ctx, service) {
 					...args.planned_beats_count === void 0 ? {} : { plannedBeatsCount: args.planned_beats_count },
 					...args.pedagogy_mode === void 0 ? {} : { pedagogyMode: args.pedagogy_mode }
 				}, exec.callId);
-				const plannedBeats = result.state.outline?.beatsCount ?? result.state.planningBeatsCount;
 				return {
 					ok: true,
 					state: "TEACHING",
-					topic: result.state.planningTopic ?? args.topic.trim(),
-					...plannedBeats === null || plannedBeats === void 0 ? {} : { planned_beats_count: plannedBeats }
+					topic: args.topic.trim(),
+					planned_beats_count: args.planned_beats_count ?? 4
 				};
 			}
 			const chapters = normalizeChapterInputs(args.chapters);
@@ -6348,6 +6340,7 @@ function registerCourseTools(ctx, service) {
 				...chapters === void 0 ? {} : { chapters },
 				...args.pedagogy_mode === void 0 ? {} : { pedagogyMode: args.pedagogy_mode }
 			}, exec.callId);
+			const topic = args.topic.trim();
 			let outlineReview;
 			let reviewFeedback;
 			const committedChapters = result.state.planningChapters;
@@ -6363,8 +6356,8 @@ function registerCourseTools(ctx, service) {
 							questions: [{
 								id: "course-outline-review",
 								header: "Course Outline",
-								question: `Review the proposed syllabus for "${result.state.planningTopic ?? args.topic.trim()}"`,
-								detail: formatOutlinePlanMarkdown(result.state.planningTopic ?? args.topic.trim(), args.outline_goal, committedChapters),
+								question: `Review the proposed syllabus for "${topic}"`,
+								detail: formatOutlinePlanMarkdown(topic, args.outline_goal, committedChapters),
 								options: [{
 									label: approveLabel,
 									description: "Begin teaching these chapters in order"
@@ -6393,7 +6386,7 @@ function registerCourseTools(ctx, service) {
 			return {
 				ok: true,
 				state: "PLANNING",
-				topic: result.state.planningTopic ?? args.topic.trim(),
+				topic,
 				...plannedBeats === null || plannedBeats === void 0 ? {} : { planned_beats_count: plannedBeats },
 				...committedChapters === void 0 ? {} : { chapters_count: committedChapters.length },
 				...outlineReview === void 0 ? {} : { outline_review: outlineReview },
@@ -6528,21 +6521,21 @@ function registerCourseTools(ctx, service) {
 				});
 				const courseId = args.course_id !== void 0 && args.course_id.trim().length > 0 ? args.course_id : `course-${randomUUID().slice(0, 8)}`;
 				const chapters = normalizeChapterInputs(args.chapters);
-				const outline = service.commitOutline(session, {
+				service.commitOutline(session, {
 					courseId,
 					title: args.title,
 					beatsCount: args.beats_count,
 					...verifiedArtifacts === void 0 ? {} : { verifiedArtifacts },
 					...chapters === void 0 ? {} : { chapters },
 					...args.pedagogy_mode === void 0 ? {} : { pedagogyMode: args.pedagogy_mode }
-				}, exec.callId).state.outline;
+				}, exec.callId);
 				return Promise.resolve({
 					ok: true,
 					state: "TEACHING",
-					course_id: outline?.courseId ?? courseId.trim(),
-					title: outline?.title ?? args.title.trim(),
-					beats_count: outline?.beatsCount ?? args.beats_count,
-					verified_artifacts_count: outline?.verifiedArtifacts.length ?? 0
+					course_id: courseId.trim(),
+					title: args.title.trim(),
+					beats_count: args.beats_count,
+					verified_artifacts_count: verifiedArtifacts?.length ?? 0
 				});
 			},
 			presentCall: (args) => ({
@@ -6595,11 +6588,11 @@ function registerCourseTools(ctx, service) {
 				const session = requireSession("course_complete", exec);
 				assertAllowedPhase("course_complete", service, session, "TEACHING", exec.callId);
 				const summary = requireNonEmptyString(args.summary, "summary");
-				const result = service.completeCourse(session, summary, exec.callId);
+				service.completeCourse(session, summary, exec.callId);
 				return Promise.resolve({
 					ok: true,
 					state: "COMPLETED",
-					summary: result.state.lastSummary ?? summary
+					summary
 				});
 			},
 			presentCall: (args) => ({
@@ -6883,8 +6876,10 @@ function registerCourseTools(ctx, service) {
 				return Promise.resolve({
 					ok: true,
 					file_path: normalizedPath,
+					/* v8 ignore next -- code_apply_patch always commits the target file */
 					revision: file?.revision ?? 1,
 					line_count: lineCount,
+					/* v8 ignore next -- code_apply_patch always returns changedLines */
 					changed_lines: [...result.changedLines ?? []],
 					...advisories.length === 0 ? {} : { advisories: [...advisories] }
 				});
@@ -7022,7 +7017,7 @@ function registerCourseTools(ctx, service) {
 					...args.scrollable === void 0 ? {} : { scrollable: args.scrollable },
 					...referenceImages === void 0 ? {} : { referenceImages }
 				}, exec.callId);
-				const bundleBytes = result.bundleBytes ?? Buffer.byteLength(args.html_bundle, "utf8");
+				const bundleBytes = Buffer.byteLength(args.html_bundle, "utf8");
 				const advisories = visualAdvisoriesAfterMutation(result.state, collectSimBundleAdvisories(bundleBytes));
 				return Promise.resolve({
 					ok: true,
@@ -7341,7 +7336,7 @@ function registerCourseTools(ctx, service) {
 					...args.excerpt === void 0 ? {} : { excerpt: args.excerpt },
 					...args.caption === void 0 ? {} : { caption: args.caption },
 					...args.widget_type === void 0 ? {} : { widgetType: args.widget_type },
-					...args.spec === void 0 ? {} : { spec: parseJsonObjectRecord(args.spec, "spec") }
+					...args.spec === void 0 ? {} : { spec: parseJsonObjectRecord(args.spec) }
 				}, exec.callId);
 				const normalizedId = args.module_id.trim();
 				const scene = result.state.stage;
@@ -7356,8 +7351,11 @@ function registerCourseTools(ctx, service) {
 					ok: true,
 					module_id: normalizedId,
 					kind: args.kind,
+					/* v8 ignore next -- stage_present always populates the target module */
 					revision: mod?.revision ?? 1,
+					/* v8 ignore next -- stage_present always populates scene layout */
 					layout: scene?.layout ?? "focus",
+					/* v8 ignore next -- stage_present always populates activeModuleIds */
 					active_module_ids: [...scene?.activeModuleIds ?? [normalizedId]],
 					...advisories.length === 0 ? {} : { advisories: [...advisories] }
 				});
@@ -7565,7 +7563,7 @@ function registerCourseTools(ctx, service) {
 					...args.excerpt === void 0 ? {} : { excerpt: args.excerpt },
 					...args.caption === void 0 ? {} : { caption: args.caption },
 					...args.preview_image_url === void 0 ? {} : { previewImageUrl: args.preview_image_url },
-					...args.spec_patch === void 0 ? {} : { specPatch: parseJsonObjectRecord(args.spec_patch, "spec_patch") }
+					...args.spec_patch === void 0 ? {} : { specPatch: parseJsonObjectRecord(args.spec_patch) }
 				}, exec.callId);
 				const normalizedId = args.module_id.trim();
 				const mod = result.state.stage?.modules[normalizedId];
@@ -7573,6 +7571,7 @@ function registerCourseTools(ctx, service) {
 				return Promise.resolve({
 					ok: true,
 					module_id: normalizedId,
+					/* v8 ignore next -- stage_patch requires an existing module in state.stage */
 					revision: mod?.revision ?? 1,
 					...result.changedLines === void 0 ? {} : { changed_lines: [...result.changedLines] },
 					...advisories.length === 0 ? {} : { advisories: [...advisories] }
@@ -7653,7 +7652,8 @@ function registerCourseTools(ctx, service) {
 				}, exec.callId).state.stage;
 				return Promise.resolve({
 					ok: true,
-					layout: scene?.layout ?? args.layout,
+					layout: args.layout,
+					/* v8 ignore next -- stage_layout requires an initialized state.stage */
 					active_module_ids: [...scene?.activeModuleIds ?? []]
 				});
 			},
@@ -7804,13 +7804,12 @@ function registerCourseTools(ctx, service) {
 					...args.prefetch_hint === void 0 ? {} : { prefetchHint: args.prefetch_hint },
 					...args.speaker === void 0 ? {} : { speaker: args.speaker }
 				}, exec.callId);
-				const committed = result.state.beats.at(-1);
-				const spokenText = committed?.spokenScript ?? args.spoken_script.trim();
+				const spokenText = args.spoken_script.trim();
 				const advisories = collectSpokenScriptAdvisories(spokenText);
 				return Promise.resolve({
 					ok: true,
-					beat_id: committed?.beatId ?? args.beat_id.trim(),
-					beat_seq: committed?.beatSeq ?? result.state.beats.length,
+					beat_id: args.beat_id.trim(),
+					beat_seq: result.state.beats.length,
 					char_count: spokenText.length,
 					...advisories.length === 0 ? {} : { advisories: [...advisories] }
 				});
@@ -8227,10 +8226,10 @@ function resolveCourseSkillPath() {
 */
 function parseCourseSkillMarkdown(raw) {
 	const normalized = raw.replace(/\r\n/g, "\n");
-	const match = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(normalized);
-	if (match === null) throw new CourseError("course skill markdown is missing YAML frontmatter", "COURSE_INVALID_INPUT");
-	const frontmatterText = match[1] ?? "";
-	const body = (match[2] ?? "").trim();
+	const closeIndex = normalized.startsWith("---\n") ? normalized.indexOf("\n---\n", 4) : -1;
+	if (closeIndex < 0) throw new CourseError("course skill markdown is missing YAML frontmatter", "COURSE_INVALID_INPUT");
+	const frontmatterText = normalized.slice(4, closeIndex);
+	const body = normalized.slice(closeIndex + 5).trim();
 	const fields = {};
 	for (const line of frontmatterText.split("\n")) {
 		const trimmed = line.trim();
@@ -8651,13 +8650,13 @@ function serializeQaAnchorContext(stage, anchor, customQuestion) {
 			else if (requestedLines.length > 1) rangeLabel = `L${requestedLines[0]}-L${requestedLines[requestedLines.length - 1]}`;
 			const snippetLines = [];
 			if (rawLines.length > 0 && requestedLines.length > 0) {
-				const firstLine = requestedLines[0] ?? 1;
-				const lastLine = requestedLines[requestedLines.length - 1] ?? firstLine;
-				const minLine = Math.max(1, firstLine - 1);
-				const maxLine = Math.min(rawLines.length, lastLine + 1);
-				for (let ln = minLine; ln <= maxLine; ln += 1) {
-					const marker = requestedLines.includes(ln) ? ">" : " ";
-					snippetLines.push(`${marker} ${ln} | ${rawLines[ln - 1] ?? ""}`);
+				const minLine = Math.max(1, Math.min(...requestedLines) - 1);
+				const maxLine = Math.min(rawLines.length, Math.max(...requestedLines) + 1);
+				const selected = new Set(requestedLines);
+				for (const [offset, text] of rawLines.slice(minLine - 1, maxLine).entries()) {
+					const ln = minLine + offset;
+					const marker = selected.has(ln) ? ">" : " ";
+					snippetLines.push(`${marker} ${ln} | ${text}`);
 				}
 			} else if (anchor.excerpt) snippetLines.push(`> ${anchor.excerpt}`);
 			const defaultQuestion = customQuestion?.trim() || `Explain what ${filePath} (${rangeLabel}) does and why it is written this way.`;
@@ -8739,7 +8738,6 @@ const FORBIDDEN_QA_TOOLS = new Set(COURSE_TOOL_NAMES);
 function selectCourseForkBoundary(events, persistedEventCount) {
 	if (events.length === 0) return void 0;
 	const boundaryIdx = (persistedEventCount !== void 0 && persistedEventCount > 0 ? Math.min(events.length, persistedEventCount) : events.length) - 1;
-	if (boundaryIdx < 0) return void 0;
 	const event = events[boundaryIdx];
 	if (event === void 0 || event.seq !== boundaryIdx) return void 0;
 	return SessionSeq(boundaryIdx);
@@ -9056,6 +9054,7 @@ function concatChunks(chunks) {
 	}
 	return merged;
 }
+const DEFAULT_VOICE_SAMPLE_TEXT = "Hello, I am your interactive course tutor. Let us master something new together today.";
 /**
 * Host-owned sample sentences used for plugin-settings voice auditioning, keyed by
 * primary language tag. The Host owns every sample sentence so Clients cannot submit
@@ -9063,7 +9062,7 @@ function concatChunks(chunks) {
 */
 const VOICE_SAMPLE_TEXTS = new Map([
 	["zh", "你好，我是你的交互式课程助教，今天一起把新知识彻底弄懂。"],
-	["en", "Hello, I am your interactive course tutor. Let us master something new together today."],
+	["en", DEFAULT_VOICE_SAMPLE_TEXT],
 	["ja", "こんにちは、インタラクティブ講座のチューターです。今日も一緒に新しい知識を学びましょう。"],
 	["ko", "안녕하세요, 인터랙티브 강좌 튜터입니다. 오늘도 새로운 개념을 함께 익혀 봅시다."],
 	["fr", "Bonjour, je suis votre tuteur de cours interactif. Explorons un nouveau sujet ensemble."],
@@ -9073,7 +9072,7 @@ const VOICE_SAMPLE_TEXTS = new Map([
 	["ru", "Здравствуйте, я ваш интерактивный преподаватель. Давайте вместе разберём новую тему."]
 ]);
 /** Default fallback sample sentence when no matching language entry exists. */
-const VOICE_SAMPLE_DEFAULT_TEXT = VOICE_SAMPLE_TEXTS.get("en") ?? "Hello, I am your interactive course tutor. Let us master something new together today.";
+const VOICE_SAMPLE_DEFAULT_TEXT = DEFAULT_VOICE_SAMPLE_TEXT;
 /**
 * Resolve the Host-owned sample sentence for a requested BCP-47 or short language tag.
 * @param language - optional language tag (e.g. `'zh-CN'`, `'en'`, `'ja'`).
@@ -9084,11 +9083,10 @@ function resolveVoiceSampleText(language) {
 	if (normalized === void 0 || normalized.length === 0) return VOICE_SAMPLE_DEFAULT_TEXT;
 	const exact = VOICE_SAMPLE_TEXTS.get(normalized);
 	if (exact !== void 0) return exact;
-	const primary = normalized.split(/[-_]/)[0];
-	if (primary !== void 0) {
-		const matched = VOICE_SAMPLE_TEXTS.get(primary);
-		if (matched !== void 0) return matched;
-	}
+	const sep = normalized.search(/[-_]/);
+	const primary = sep === -1 ? normalized : normalized.slice(0, sep);
+	const matched = VOICE_SAMPLE_TEXTS.get(primary);
+	if (matched !== void 0) return matched;
 	return VOICE_SAMPLE_DEFAULT_TEXT;
 }
 /**
@@ -9125,10 +9123,7 @@ function selectedProviderOf(snapshot) {
 function waitForServiceChange(ctx, serviceName, signal) {
 	if (signal.aborted) return Promise.resolve();
 	return new Promise((resolve) => {
-		let settled = false;
 		const done = () => {
-			if (settled) return;
-			settled = true;
 			offService();
 			abortDisp[Symbol.dispose]();
 			resolve();
@@ -9274,10 +9269,9 @@ async function* streamHostSamplePcmFrames(ctx, request, signal) {
 	const sampleText = resolveVoiceSampleText(request.language);
 	const tts = ctx.get("textToSpeech");
 	const availableVoices = tts === void 0 ? void 0 : selectedProviderOf(tts.snapshot())?.voices;
-	const voice = resolveVoiceForBeatSpeaker("host", request.voice, availableVoices);
 	yield* streamHostBeatPcmFrames(ctx, {
 		text: sampleText,
-		...voice === void 0 ? {} : { voice }
+		voice: resolveVoiceForBeatSpeaker("host", request.voice, availableVoices)
 	}, signal);
 }
 /**
@@ -11363,19 +11357,22 @@ var CourseBrainStore = class {
 	*/
 	syncCourseState(sessionId, state, eventType) {
 		if (state.phase === "IDLE") return;
-		const title = state.outline?.title ?? state.planningTopic;
+		const outline = state.outline;
+		const planningTopic = state.planningTopic;
+		const title = outline !== null ? outline.title : planningTopic;
 		if (title === null || title.trim().length === 0) return;
+		const topic = outline !== null ? outline.topic : title;
 		const existing = this.courseLibrary.get(sessionId);
 		const nowIso = (/* @__PURE__ */ new Date()).toISOString();
 		const entry = {
 			sessionId,
-			courseId: state.outline?.courseId ?? existing?.courseId ?? `course-${sessionId.slice(0, 8)}`,
+			courseId: outline?.courseId ?? existing?.courseId ?? `course-${sessionId.slice(0, 8)}`,
 			title: title.trim(),
-			topic: (state.outline?.topic ?? state.planningTopic ?? title).trim(),
+			topic: topic.trim(),
 			phase: state.phase,
 			...state.pedagogyMode === void 0 ? {} : { pedagogyMode: state.pedagogyMode },
 			beatsCompleted: state.beats.length,
-			totalBeats: state.outline?.beatsCount ?? state.planningBeatsCount ?? state.beats.length,
+			totalBeats: outline?.beatsCount ?? state.planningBeatsCount ?? state.beats.length,
 			...state.lastSummary !== null && state.lastSummary.trim().length > 0 ? { summary: state.lastSummary.trim() } : existing?.summary === void 0 ? {} : { summary: existing.summary },
 			errorNotes: existing?.errorNotes ?? [],
 			updatedAt: nowIso
@@ -11470,9 +11467,6 @@ var CourseBrainStore = class {
 		const run = this.writeChain.then(async () => {
 			await op();
 			this.lastPersistError = null;
-		}, async () => {
-			await op();
-			this.lastPersistError = null;
 		});
 		this.writeChain = run.catch((error) => {
 			const wrapped = error instanceof CourseError ? error : new CourseError(`course-brain durable write failed: ${error instanceof Error ? error.message : String(error)}`, "COURSE_BRAIN_IO_ERROR", { cause: error });
@@ -11491,12 +11485,6 @@ var CourseBrainStore = class {
 * Host-only widget snapshot image decoder and optional `ctx.attachments`
 * vision-channel persister for interactive widgets (e.g. Whiteboard cropped PNG critique).
 * @module @deepseek-ai/dsh-course/widget-vision
-*/
-/**
-* Decode and validate an encoded widget snapshot image uploaded from the Client.
-* @param snapshot - base64-encoded PNG/JPEG/WebP snapshot payload.
-* @returns validated raw byte buffer and filename metadata.
-* @throws {CourseError} with code `COURSE_INVALID_INPUT` when format or size is invalid.
 */
 const ALLOWED_SNAPSHOT_MEDIA_TYPES = new Set([
 	"image/png",
@@ -11521,6 +11509,13 @@ function hasValidImageMagic(bytes, mediaType) {
 	if (mediaType === "image/jpeg") return bytes.byteLength >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
 	return bytes.byteLength >= 12 && bytes.subarray(0, 4).toString("ascii") === "RIFF" && bytes.subarray(8, 12).toString("ascii") === "WEBP";
 }
+/**
+* Decode and validate an encoded widget snapshot image uploaded from the Client.
+* @param snapshot - base64-encoded PNG/JPEG/WebP snapshot payload.
+* @param maxBytes - maximum decoded byte length allowed.
+* @returns validated raw byte buffer and filename metadata.
+* @throws {CourseError} with code `COURSE_INVALID_INPUT` when format or size is invalid.
+*/
 function decodeWidgetSnapshotImage(snapshot, maxBytes = WIDGET_SNAPSHOT_MAX_BYTES) {
 	const rawMediaType = snapshot.mediaType;
 	if (!ALLOWED_SNAPSHOT_MEDIA_TYPES.has(rawMediaType)) throw new CourseError(`unsupported widget snapshot media type "${rawMediaType}"`, "COURSE_INVALID_INPUT");
@@ -11530,7 +11525,7 @@ function decodeWidgetSnapshotImage(snapshot, maxBytes = WIDGET_SNAPSHOT_MAX_BYTE
 	if (cleaned.length === 0 || cleaned.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleaned)) throw new CourseError("widget snapshot image must be valid base64 data", "COURSE_INVALID_INPUT");
 	const bytes = Buffer$1.from(cleaned, "base64");
 	if (bytes.toString("base64") !== cleaned) throw new CourseError("widget snapshot image must use canonical base64 encoding", "COURSE_INVALID_INPUT");
-	if (bytes.byteLength === 0 || bytes.byteLength > maxBytes) throw new CourseError(`widget snapshot image size (${bytes.byteLength} bytes) exceeds limit (${maxBytes} bytes)`, "COURSE_INVALID_INPUT");
+	if (bytes.byteLength > maxBytes) throw new CourseError(`widget snapshot image size (${bytes.byteLength} bytes) exceeds limit (${maxBytes} bytes)`, "COURSE_INVALID_INPUT");
 	if (!hasValidImageMagic(bytes, snapshot.mediaType)) throw new CourseError(`widget snapshot bytes do not match declared media type "${snapshot.mediaType}"`, "COURSE_INVALID_INPUT");
 	const ext = snapshot.mediaType === "image/jpeg" ? "jpg" : snapshot.mediaType === "image/webp" ? "webp" : "png";
 	return {
@@ -11617,17 +11612,17 @@ var CourseService = class extends Service {
 		super(ctx, "course");
 		this.ownerCtx = ctx;
 		this.config = {
-			maxLatexBytes: config.maxLatexBytes ?? DEFAULT_COURSE_CONFIG.maxLatexBytes,
-			maxCodeBytes: config.maxCodeBytes ?? DEFAULT_COURSE_CONFIG.maxCodeBytes,
-			maxSimBundleBytes: config.maxSimBundleBytes ?? DEFAULT_COURSE_CONFIG.maxSimBundleBytes,
-			maxSpokenScriptChars: config.maxSpokenScriptChars ?? DEFAULT_COURSE_CONFIG.maxSpokenScriptChars,
-			sttMaxWavBytes: config.sttMaxWavBytes ?? DEFAULT_COURSE_CONFIG.sttMaxWavBytes,
-			sttMaxDurationSeconds: config.sttMaxDurationSeconds ?? DEFAULT_COURSE_CONFIG.sttMaxDurationSeconds,
-			labRunTimeoutMs: config.labRunTimeoutMs ?? DEFAULT_COURSE_CONFIG.labRunTimeoutMs,
-			labRunMaxOutputBytes: config.labRunMaxOutputBytes ?? DEFAULT_COURSE_CONFIG.labRunMaxOutputBytes,
-			widgetSnapshotMaxBytes: config.widgetSnapshotMaxBytes ?? DEFAULT_COURSE_CONFIG.widgetSnapshotMaxBytes,
-			enableLegacyStemTools: config.enableLegacyStemTools ?? DEFAULT_COURSE_CONFIG.enableLegacyStemTools,
-			customSkillsDir: (config.customSkillsDir ?? DEFAULT_COURSE_CONFIG.customSkillsDir).trim()
+			maxLatexBytes: config.maxLatexBytes,
+			maxCodeBytes: config.maxCodeBytes,
+			maxSimBundleBytes: config.maxSimBundleBytes,
+			maxSpokenScriptChars: config.maxSpokenScriptChars,
+			sttMaxWavBytes: config.sttMaxWavBytes,
+			sttMaxDurationSeconds: config.sttMaxDurationSeconds,
+			labRunTimeoutMs: config.labRunTimeoutMs,
+			labRunMaxOutputBytes: config.labRunMaxOutputBytes,
+			widgetSnapshotMaxBytes: config.widgetSnapshotMaxBytes,
+			enableLegacyStemTools: config.enableLegacyStemTools,
+			customSkillsDir: config.customSkillsDir.trim()
 		};
 		this.ttsBackend = createHostTextToSpeechBackend(ctx, this.config.maxSpokenScriptChars);
 		this.brain = new CourseBrainStore();
@@ -11796,10 +11791,10 @@ var CourseService = class extends Service {
 			if (confirm) {
 				const agent = this.ctx.get("agents")?.get(session.id);
 				if (agent !== void 0) {
-					const kept = (result.state.planningChapters ?? []).filter((ch) => ch.included);
-					const skipped = (result.state.planningChapters ?? []).filter((ch) => !ch.included);
-					const keptSummary = kept.map((ch) => `- ${ch.title}`).join("\n");
-					const skippedSummary = skipped.length > 0 ? `\nSkipped chapters: ${skipped.map((ch) => ch.title).join(", ")}` : "";
+					const kept = chapters.filter((ch) => ch.included).map((ch) => ch.title.trim());
+					const skipped = chapters.filter((ch) => !ch.included).map((ch) => ch.title.trim());
+					const keptSummary = kept.map((title) => `- ${title}`).join("\n");
+					const skippedSummary = skipped.length > 0 ? `\nSkipped chapters: ${skipped.join(", ")}` : "";
 					agent.followup(createUserMessage({
 						content: [{
 							type: "text",

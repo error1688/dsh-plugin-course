@@ -274,6 +274,7 @@ export function seekBeat(state: BeatPlayerState, targetIndex: number): BeatPlaye
   // Fast incremental path when advancing by exactly one beat
   if (clamped === state.currentBeatIndex + 1) {
     const nextBeat = state.script.beats[clamped]
+    /* v8 ignore next -- clamped is strictly within [0, beats.length - 1] */
     if (nextBeat === undefined) return state
     return applyOneBeat(state, nextBeat, clamped)
   }
@@ -293,11 +294,8 @@ export function seekBeat(state: BeatPlayerState, targetIndex: number): BeatPlaye
     currentBeat: null,
     lastError: null,
   }
-  for (let i = 0; i <= clamped; i += 1) {
-    const beat = state.script.beats[i]
-    if (beat !== undefined) {
-      acc = applyOneBeat(acc, beat, i)
-    }
+  for (const [i, beat] of state.script.beats.slice(0, clamped + 1).entries()) {
+    acc = applyOneBeat(acc, beat, i)
   }
   return acc
 }

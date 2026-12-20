@@ -22,12 +22,6 @@ export interface DecodedWidgetSnapshot {
   readonly name: string
 }
 
-/**
- * Decode and validate an encoded widget snapshot image uploaded from the Client.
- * @param snapshot - base64-encoded PNG/JPEG/WebP snapshot payload.
- * @returns validated raw byte buffer and filename metadata.
- * @throws {CourseError} with code `COURSE_INVALID_INPUT` when format or size is invalid.
- */
 const ALLOWED_SNAPSHOT_MEDIA_TYPES = new Set<string>(['image/png', 'image/jpeg', 'image/webp'])
 
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const
@@ -46,6 +40,13 @@ function hasValidImageMagic(bytes: Buffer, mediaType: WidgetSnapshotMediaType): 
     && bytes.subarray(8, 12).toString('ascii') === 'WEBP'
 }
 
+/**
+ * Decode and validate an encoded widget snapshot image uploaded from the Client.
+ * @param snapshot - base64-encoded PNG/JPEG/WebP snapshot payload.
+ * @param maxBytes - maximum decoded byte length allowed.
+ * @returns validated raw byte buffer and filename metadata.
+ * @throws {CourseError} with code `COURSE_INVALID_INPUT` when format or size is invalid.
+ */
 export function decodeWidgetSnapshotImage(
   snapshot: WidgetSnapshotImage,
   maxBytes: number = WIDGET_SNAPSHOT_MAX_BYTES,
@@ -74,7 +75,7 @@ export function decodeWidgetSnapshotImage(
   if (bytes.toString('base64') !== cleaned) {
     throw new CourseError('widget snapshot image must use canonical base64 encoding', 'COURSE_INVALID_INPUT')
   }
-  if (bytes.byteLength === 0 || bytes.byteLength > maxBytes) {
+  if (bytes.byteLength > maxBytes) {
     throw new CourseError(
       `widget snapshot image size (${bytes.byteLength} bytes) exceeds limit (${maxBytes} bytes)`,
       'COURSE_INVALID_INPUT',

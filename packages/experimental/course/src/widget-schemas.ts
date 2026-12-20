@@ -265,7 +265,7 @@ const WAVE1_SCHEMAS: Readonly<Record<CourseWidgetType, z.ZodType>> = {
 }
 
 function formatZodIssue(issue: { readonly path: readonly PropertyKey[]; readonly message: string }): string {
-  const path = issue.path.length > 0 ? issue.path.map(String).join('.') : 'spec'
+  const path = issue.path.map(String).join('.') || 'spec'
   return `${path}: ${issue.message}`
 }
 
@@ -303,14 +303,10 @@ export function validateWidgetSpec(
     validateSafeMediaUrl(rawSpec['backdropImageUrl'], 'spec.backdropImageUrl')
   }
 
-  // Cross-field referential sanity for mindmap rootId and drag_sort/categorize ids.
+  // Cross-field referential sanity for mindmap rootId.
   if (widgetType === 'mindmap') {
-    const rootId = typeof rawSpec['rootId'] === 'string' ? rawSpec['rootId'] : ''
-    const nodes = Array.isArray(rawSpec['nodes']) ? rawSpec['nodes'] : []
-    const hasRoot = nodes.some(
-      entry => entry !== null && typeof entry === 'object' && !Array.isArray(entry) && entry['id'] === rootId,
-    )
-    if (!hasRoot) {
+    const { rootId, nodes } = mindmapSpecSchema.parse(rawSpec)
+    if (!nodes.some(node => node.id === rootId)) {
       throw new CourseError(
         `invalid "mindmap" widget spec: rootId "${rootId}" does not match any entry in nodes`,
         'COURSE_INVALID_INPUT',

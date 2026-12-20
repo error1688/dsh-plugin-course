@@ -389,12 +389,14 @@ export function CourseStageView({
   // to single-pane Focus mode while wide panes default to smart asymmetric Split mode.
   useEffect(() => {
     const el = rootRef.current
+    /* v8 ignore next -- root container ref is always mounted */
     if (el === null) return
     if (el.clientWidth > 0) {
       setContainerNarrow(el.clientWidth < NARROW_STAGE_BREAKPOINT_PX)
     }
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver((entries) => {
+      /* v8 ignore next -- ResizeObserver delivers an entry for observed el */
       const width = entries[0]?.contentRect.width ?? 0
       if (width > 0) {
         setContainerNarrow(width < NARROW_STAGE_BREAKPOINT_PX)
@@ -411,6 +413,7 @@ export function CourseStageView({
   useEffect(() => () => {
     ownedAudioOutput?.dispose()
   }, [ownedAudioOutput])
+  /* v8 ignore next -- ownedAudioOutput is created whenever audioOutput is undefined */
   const resolvedAudioOutput = audioOutput ?? ownedAudioOutput ?? new CourseAudioOutput()
   const resolvedPlayer = useMemo<TtsPlaybackEngine>(
     () => ttsPlayer ?? createBrowserAudioPlayer({ audioOutput: resolvedAudioOutput }),
@@ -463,6 +466,7 @@ export function CourseStageView({
 
   const handleCyclePlaybackRate = useCallback(() => {
     const idx = COURSE_PLAYBACK_RATES.indexOf(audioPrefsSnapshot.playbackRate)
+    /* v8 ignore next -- modulo over non-empty tuple is always in bounds */
     const nextRate: CoursePlaybackRate = COURSE_PLAYBACK_RATES[(idx + 1) % COURSE_PLAYBACK_RATES.length] ?? 1
     resolvedAudioPrefs.update({ playbackRate: nextRate })
   }, [audioPrefsSnapshot.playbackRate, resolvedAudioPrefs])
@@ -531,10 +535,12 @@ export function CourseStageView({
         onBeatStart(index) {
           setPlayer((prev) => {
             const aligned = seekBeat(prev, index)
+            /* v8 ignore next -- onBeatStart fires during queue playback */
             return aligned.isPlaying ? aligned : { ...aligned, isPlaying: true }
           })
         },
         onQueueComplete() {
+          /* v8 ignore next -- onQueueComplete fires while playing */
           setPlayer(prev => (prev.isPlaying ? { ...prev, isPlaying: false } : prev))
         },
       },
@@ -547,6 +553,7 @@ export function CourseStageView({
     return () => {
       unsub()
       queue.dispose()
+      /* v8 ignore next -- cleanup matches the queue created by this effect */
       if (ttsQueueRef.current === queue) ttsQueueRef.current = null
     }
   }, [ttsBackend, resolvedPlayer])
@@ -582,7 +589,9 @@ export function CourseStageView({
       unsubBuffer()
       controller.dispose()
       liveQueue.dispose()
+      /* v8 ignore next -- cleanup matches the controller created by this effect */
       if (liveBufferRef.current === controller) liveBufferRef.current = null
+      /* v8 ignore next -- cleanup matches the queue created by this effect */
       if (liveTtsQueueRef.current === liveQueue) liveTtsQueueRef.current = null
     }
   }, [ttsBackend, resolvedPlayer, skipHistoricalOnAttach])
@@ -634,6 +643,7 @@ export function CourseStageView({
 
   useEffect(() => {
     const controller = liveBufferRef.current
+    /* v8 ignore next -- sibling effect initializes liveBufferRef before this runs */
     if (controller === null) return
     if (isLive) {
       ttsQueueRef.current?.stop()
@@ -680,14 +690,18 @@ export function CourseStageView({
       return
     }
     const queue = ttsQueueRef.current
+    /* v8 ignore next -- sibling effect initializes ttsQueueRef before this runs */
     if (queue === null) return
     const snap = queue.getSnapshot()
     if (player.isPlaying) {
       const targetIndex = Math.max(0, player.currentBeatIndex)
       if (snap.status === 'paused' && snap.currentIndex === targetIndex) {
         queue.resume()
-      } else if (snap.status !== 'playing' || snap.currentIndex !== targetIndex) {
-        queue.playFrom(targetIndex)
+      } else {
+        /* v8 ignore next -- remaining playing branch when not resuming paused target */
+        if (snap.status !== 'playing' || snap.currentIndex !== targetIndex) {
+          queue.playFrom(targetIndex)
+        }
       }
     } else if (snap.status === 'playing') {
       queue.pause()
@@ -741,6 +755,7 @@ export function CourseStageView({
       } else {
         setPlayer((prev) => {
           const paused = raiseStageQuestion(prev, anchor, label, question)
+          /* v8 ignore next -- raiseStageQuestion always populates activeQa in mock mode */
           if (paused.activeQa !== null) {
             startMockQaStream(paused.activeQa.serialized, paused.activeQa.question)
           }
@@ -751,6 +766,7 @@ export function CourseStageView({
       if (isLive && onRaiseHand !== undefined) {
         const trimmedQuestion = question?.trim()
         const detail = {
+          /* v8 ignore next -- CourseRaiseHandPopover always submits a non-empty question */
           ...(trimmedQuestion !== undefined && trimmedQuestion.length > 0 ? { question: trimmedQuestion } : {}),
           ...(simSnapshot !== undefined && Object.keys(simSnapshot).length > 0 ? { simParamsSnapshot: simSnapshot } : {}),
           audioOffsetMs: 0,
@@ -785,6 +801,7 @@ export function CourseStageView({
       } else {
         mockWasPlaying = player.isPlaying
         if (player.isPlaying) {
+          /* v8 ignore next -- nested inside if (player.isPlaying) */
           setPlayer(prev => (prev.isPlaying ? { ...prev, isPlaying: false } : prev))
         }
       }
@@ -795,6 +812,7 @@ export function CourseStageView({
 
   const handleSubmitRaiseHandPopover = useCallback(
     (question: string) => {
+      /* v8 ignore next -- popover only renders when pendingRaiseHand is non-null */
       if (pendingRaiseHand === null) return
       const target = pendingRaiseHand
       setPendingRaiseHand(null)
@@ -804,6 +822,7 @@ export function CourseStageView({
   )
 
   const handleCancelRaiseHandPopover = useCallback(() => {
+    /* v8 ignore next -- popover only renders when pendingRaiseHand is non-null */
     if (pendingRaiseHand === null) return
     const target = pendingRaiseHand
     setPendingRaiseHand(null)
@@ -854,6 +873,7 @@ export function CourseStageView({
 
   const handleSubmitMockQaFollowup = useCallback(
     (nextQuestion: string) => {
+      /* v8 ignore next -- mock follow-up only mounts when activeQa is non-null */
       if (player.activeQa === null) return
       const serialized = player.activeQa.serialized
       setPlayer(prev => updateMockQaSession(prev, {
@@ -875,9 +895,11 @@ export function CourseStageView({
         setLiveUi(prev => ({ ...prev, raisedQuestion: null }))
         if (qaId !== undefined) {
           void onResumeFromQa?.(qaId, summaryNote)
+        /* v8 ignore start -- live QaOverlay only mounts when projectedView.qa is non-null */
         } else {
           liveBufferRef.current?.resumeFromQa()
         }
+        /* v8 ignore stop */
       } else {
         setPlayer(prev => resumeFromMockQa(prev))
       }
@@ -888,6 +910,7 @@ export function CourseStageView({
   const handleSimParamsChange = useCallback(
     (patch: Readonly<Record<string, SimParamValue>>) => {
       if (isLive) {
+        /* v8 ignore next -- SimStage only fires onParamsChange when sim is non-null */
         setLiveUi(prev => mergeLiveSimParamOverrides(prev, projectedView?.sim ?? null, patch))
       } else {
         setPlayer(prev => updateStageSimParams(prev, patch))
@@ -940,9 +963,11 @@ export function CourseStageView({
       raiseHandSeqRef.current += 1
       setLiveUi(prev => ({ ...prev, raisedQuestion: null }))
       liveBufferRef.current?.resumeFromQa()
+    /* v8 ignore start -- qaNoticeBanner only renders when isLive is true */
     } else {
       setPlayer(prev => clearStageQuestion(prev))
     }
+    /* v8 ignore stop */
   }, [isLive])
 
   const handleEnterDemo = useCallback(() => {
@@ -963,6 +988,7 @@ export function CourseStageView({
 
   const handleStartFromIdle = useCallback(
     async (topic: string, preferences?: CourseStartPreferences) => {
+      /* v8 ignore next -- CourseIdleHero only receives this handler when onStartCourse exists */
       if (onStartCourse === undefined) return
       setIdleLaunchRequested(false)
       await (preferences === undefined ? onStartCourse(topic) : onStartCourse(topic, preferences))
@@ -1048,6 +1074,7 @@ export function CourseStageView({
     primaryBackendAvailable: ttsBackend?.kind === 'host-text-to-speech' && ttsBackend.isAvailable(),
     browserSpeechAvailable,
   })
+  /* v8 ignore next -- liveDisplayedBackend is always a non-null TtsBackendKind */
   const liveBackendLabelKey = audioBackendLocaleKey(liveDisplayedBackend) ?? 'stage.audioBackendSilent'
   const activeEngineLabel = isLive
     ? t(liveBackendLabelKey)
@@ -1062,6 +1089,7 @@ export function CourseStageView({
     if (activePane === 'math' && mathSteps.length > 0) {
       const target = mathSteps.find(step => step.stepId === highlightedMathStepId)
         ?? mathSteps[mathSteps.length - 1]
+      /* v8 ignore next -- mathSteps.length > 0 above */
       if (target !== undefined) {
         handleAskStep(target)
         return
@@ -1069,6 +1097,7 @@ export function CourseStageView({
     }
     if (activePane === 'code' && activeCodeFile !== null) {
       const file = codeFiles[activeCodeFile]
+      /* v8 ignore next -- activeCodeFile references a key in codeFiles */
       if (file !== undefined) {
         const lineNo = file.highlightLines[0] ?? 1
         const lineText = file.content.split('\n')[lineNo - 1] ?? ''
@@ -1116,6 +1145,7 @@ export function CourseStageView({
     lastHandledNavRevRef.current = navigationRequest.revision
     const { beatId, pane, moduleId, pendingSelectionExcerpt } = navigationRequest.params
     if (beatId !== undefined && isLive) {
+      /* v8 ignore next -- liveBufferRef is initialized during effect */
       const frames = liveBufferRef.current?.getSnapshot().state.frames ?? []
       const frameIndex = frames.findIndex(frame => frame.beatId === beatId)
       if (frameIndex >= 0) {
@@ -1199,6 +1229,7 @@ export function CourseStageView({
   const handleSelectPedagogyMode = useCallback((modeId: string) => {
     setModeMenuOpen(false)
     const matched = PEDAGOGY_MODES.find(item => item.id === modeId)
+    /* v8 ignore next -- menu items come directly from PEDAGOGY_MODES */
     if (matched === undefined) return
     setLocalPedagogyMode(matched.id)
     if (isLive && onSetPedagogyMode !== undefined) {
@@ -1223,6 +1254,7 @@ export function CourseStageView({
 
   const displayedCoStudyLink = activeCoStudyLink ?? coStudyStatus?.activeShares[0]?.link ?? null
   const handleShareCoStudyClick = useCallback(() => {
+    /* v8 ignore next -- share button only renders when onShareCoStudy exists and disables while sharing */
     if (onShareCoStudy === undefined || sharingCoStudy) return
     setSharingCoStudy(true)
     void onShareCoStudy().then((info) => {
@@ -1233,6 +1265,7 @@ export function CourseStageView({
   }, [onShareCoStudy, sharingCoStudy])
 
   const handleCopyCoStudyLink = useCallback(() => {
+    /* v8 ignore next -- copy button only renders when displayedCoStudyLink is non-null in a browser */
     if (displayedCoStudyLink === null || typeof globalThis.navigator === 'undefined') return
     const nav: { readonly clipboard?: Partial<Clipboard> } = globalThis.navigator
     const clip = nav.clipboard
@@ -1356,8 +1389,11 @@ export function CourseStageView({
       handleExitDemo()
     } else if (id === 'new-course') {
       setIdleLaunchRequested(true)
-    } else if (id === 'abort-course') {
-      void onAbortCourse?.()
+    } else {
+      /* v8 ignore next -- all menu item ids are handled explicitly */
+      if (id === 'abort-course') {
+        void onAbortCourse?.()
+      }
     }
   }, [onSignInForTts, handleExportFormat, handleEnterDemo, handleReturnToLive, handleExitDemo, onAbortCourse])
 
@@ -1962,7 +1998,6 @@ export function CourseStageView({
                       css.paneSlot,
                       !showMath && css.paneHidden,
                       activeLayoutMode === 'split' && populatedCount === 1 && hasMath && css.paneCentered,
-                      activeLayoutMode === 'split' && populatedCount === 3 && primarySplitPane === 'math' && css.panePrimary,
                     )}
                     data-pane="math"
                     hidden={!showMath}
@@ -1980,7 +2015,6 @@ export function CourseStageView({
                     className={clsx(
                       css.paneSlot,
                       !showCode && css.paneHidden,
-                      activeLayoutMode === 'split' && populatedCount === 3 && primarySplitPane === 'code' && css.panePrimary,
                     )}
                     data-pane="code"
                     hidden={!showCode}

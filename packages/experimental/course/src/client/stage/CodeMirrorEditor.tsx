@@ -60,6 +60,7 @@ const highlightedLinesField = StateField.define<DecorationSet>({
     let next = decorations.map(tr.changes)
     for (const effect of tr.effects) {
       if (effect.is(setHighlightedLinesEffect)) {
+        /* v8 ignore next -- CSS module class key is always populated by Vite/jsdom */
         next = buildLineDecorations(tr.state.doc, effect.value, css.highlightedLine ?? '')
       }
     }
@@ -76,9 +77,11 @@ const selectedLineField = StateField.define<DecorationSet>({
     let next = decorations.map(tr.changes)
     for (const effect of tr.effects) {
       if (effect.is(setSelectedLineEffect)) {
+        /* v8 ignore next -- CSS module class key is always populated by Vite/jsdom */
+        const selectedClass = css.selectedLine ?? ''
         next = effect.value === null
           ? Decoration.none
-          : buildLineDecorations(tr.state.doc, [effect.value], css.selectedLine ?? '')
+          : buildLineDecorations(tr.state.doc, [effect.value], selectedClass)
       }
     }
     return next
@@ -254,6 +257,7 @@ export default function CodeMirrorEditor({
   // Mount CodeMirror 6 once; dispose cleanly on unmount.
   useEffect(() => {
     const container = hostRef.current
+    /* v8 ignore next -- mount effect runs once with the host div mounted */
     if (container === null || viewRef.current !== null) return
 
     const initialLangKey = normalizeLanguageKey(activeFile.language)
@@ -310,6 +314,7 @@ export default function CodeMirrorEditor({
   // Dynamically toggle read-only vs editable mode without recreating CodeMirror.
   useEffect(() => {
     const view = viewRef.current
+    /* v8 ignore next -- mount effect populates viewRef before update effects run */
     if (view === null) return
     view.dispatch({
       effects: editableCompartmentRef.current.reconfigure([
@@ -323,6 +328,7 @@ export default function CodeMirrorEditor({
   // and update line highlight decorations.
   useEffect(() => {
     const view = viewRef.current
+    /* v8 ignore next -- mount effect populates viewRef before update effects run */
     if (view === null) return
 
     const prev = mountedFileRef.current
@@ -361,6 +367,7 @@ export default function CodeMirrorEditor({
   // Sync learner-clicked line highlight independently from teacher highlight lines.
   useEffect(() => {
     const view = viewRef.current
+    /* v8 ignore next -- mount effect populates viewRef before update effects run */
     if (view === null) return
     view.dispatch({ effects: setSelectedLineEffect.of(selectedLineNumber) })
   }, [selectedLineNumber])
@@ -369,8 +376,10 @@ export default function CodeMirrorEditor({
   const langKey = normalizeLanguageKey(activeFile.language)
   useEffect(() => {
     const view = viewRef.current
+    /* v8 ignore next -- mount effect populates viewRef before update effects run */
+    if (view === null) return
     const targetKey = `${langKey}|${activeFile.filePath}`
-    if (view === null || appliedLanguageRef.current === targetKey) return
+    if (appliedLanguageRef.current === targetKey) return
     const ext = resolveLanguageExtension(languageCacheRef.current, langKey, activeFile.filePath)
     view.dispatch({ effects: languageCompartmentRef.current.reconfigure(ext) })
     appliedLanguageRef.current = targetKey

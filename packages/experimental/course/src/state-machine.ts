@@ -155,7 +155,7 @@ export function createInitialCourseState(lastSummary: string | null = null): Cou
 
 /** Throw a diagnostic `COURSE_INVALID_TRANSITION` error listing allowed events for the current phase. */
 function rejectTransition(phase: CoursePhase, eventType: CourseEvent['type']): never {
-  const allowed = Object.keys(COURSE_TRANSITIONS[phase]).join(', ') || '(none)'
+  const allowed = Object.keys(COURSE_TRANSITIONS[phase]).join(', ')
   throw new CourseError(
     `illegal course transition: event "${eventType}" is not allowed in phase "${phase}" (allowed: ${allowed})`,
     'COURSE_INVALID_TRANSITION',
@@ -906,8 +906,9 @@ function applyStageMutation(
       } else if (payload.layout === 'gallery') {
         nextActiveIds = prevScene.moduleOrder
       } else if (payload.layout === 'focus') {
-        const first = prevScene.activeModuleIds[0] ?? prevScene.moduleOrder[0]
-        nextActiveIds = first === undefined ? [] : [first]
+        nextActiveIds = prevScene.activeModuleIds.length > 0
+          ? prevScene.activeModuleIds.slice(0, 1)
+          : prevScene.moduleOrder.slice(0, 1)
       } else {
         const base = prevScene.activeModuleIds.length >= 2
           ? prevScene.activeModuleIds.slice(0, 2)
@@ -985,7 +986,7 @@ export function transitionCourseState(
         throw new CourseError('planned_beats_count must be an integer >= 1', 'COURSE_INVALID_INPUT')
       }
       const title = event.title?.trim() || topic
-      const courseId = event.courseId?.trim() || `instant-${topic.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24) || 'lesson'}`
+      const courseId = event.courseId?.trim() || `instant-${topic.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24)}`
       const targetLevel = event.targetLevel?.trim()
       const next: CourseState = {
         ...createInitialCourseState(state.lastSummary),
@@ -1015,13 +1016,23 @@ export function transitionCourseState(
         throw new CourseError('chapters must contain at least one chapter', 'COURSE_INVALID_INPUT')
       }
       const included = chapters.filter(chapter => chapter.included)
-      const estimatedTotal = included.length > 0 && included.every(ch => ch.estimatedBeats !== undefined)
-        ? included.reduce((sum, ch) => sum + (ch.estimatedBeats ?? 0), 0)
-        : state.planningBeatsCount
+      let estimatedTotal: number | null | undefined = state.planningBeatsCount
+      if (included.length > 0) {
+        let sum = 0
+        let allEstimated = true
+        for (const ch of included) {
+          if (ch.estimatedBeats === undefined) {
+            allEstimated = false
+            break
+          }
+          sum += ch.estimatedBeats
+        }
+        if (allEstimated) estimatedTotal = sum
+      }
       const next: CourseState = {
         ...state,
         planningChapters: chapters,
-        planningBeatsCount: estimatedTotal ?? null,
+        planningBeatsCount: estimatedTotal,
       }
       return { state: next, previousPhase, nextPhase: next.phase, eventType: event.type }
     }
@@ -1349,9 +1360,6 @@ export function transitionCourseState(
     }
 
     case 'RAISE_HAND': {
-      if (state.phase !== 'TEACHING' && state.phase !== 'CHECKPOINT' && state.phase !== 'COMPLETED') {
-        rejectTransition(state.phase, event.type)
-      }
       const audioOffsetMs = normalizeZero(event.audioOffsetMs)
       if (!Number.isFinite(audioOffsetMs) || audioOffsetMs < 0) {
         throw new CourseError('audioOffsetMs must be a non-negative finite number', 'COURSE_INVALID_INPUT')
@@ -1370,7 +1378,7 @@ export function transitionCourseState(
         ? undefined
         : state.code.files[state.code.activeFilePath]
       const resumeCursor: ResumeCursor = {
-        returnState: state.phase,
+        returnState: state.phase as ResumeCursor['returnState'],
         beatId: state.beats.at(-1)?.beatId ?? null,
         activePane: state.activePane,
         mathStepId: state.math.highlightedStepId,

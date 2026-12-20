@@ -134,8 +134,7 @@ export function createHostStreamTtsBackend(
           wake()
         }
       })()
-      // Suppress unhandled rejection when consumer aborts before draining.
-      void pump.catch(() => {})
+      void pump
 
       // Wait for frame 0 (low TTFA) or early stream error so TtsQueue falls back cleanly.
       while (queue.length === 0 && !state.done && !signal.aborted) {
@@ -321,17 +320,15 @@ export function createPausableTimerHandle(
 ): TtsPlaybackHandle {
   let remainingMs = Math.max(0, durationMs)
   let startedAt = Date.now()
-  let timerId: ReturnType<typeof setTimeout> | null = null
+  let timerId: ReturnType<typeof setTimeout> | undefined
   let paused = false
   let settled = false
 
   const deferred = Promise.withResolvers<void>()
 
   const cleanup = () => {
-    if (timerId !== null) {
-      clearTimeout(timerId)
-      timerId = null
-    }
+    clearTimeout(timerId)
+    timerId = undefined
     signal.removeEventListener('abort', onAbort)
   }
 
@@ -347,7 +344,6 @@ export function createPausableTimerHandle(
   }
 
   const arm = () => {
-    if (settled || paused) return
     if (remainingMs <= 0) {
       finish()
       return
@@ -369,10 +365,8 @@ export function createPausableTimerHandle(
     pause() {
       if (settled || paused) return
       paused = true
-      if (timerId !== null) {
-        clearTimeout(timerId)
-        timerId = null
-      }
+      clearTimeout(timerId)
+      timerId = undefined
       remainingMs = Math.max(0, remainingMs - (Date.now() - startedAt))
     },
     resume() {
@@ -429,7 +423,6 @@ function playBrowserUtterance(
 
   const armWatchdog = () => {
     clearWatchdog()
-    if (settled || paused) return
     watchdogStartedAt = Date.now()
     watchdogId = setTimeout(() => {
       try {

@@ -17,7 +17,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import type { CourseStageTabParams } from '../course-tab-definition.ts';
 import type { NS } from '../locales.ts';
 /** Wire names of all course tools rendered with {@link CourseToolCard}. */
-export declare const COURSE_CLIENT_TOOL_NAMES: readonly ["course_start_planning", "course_commit_outline", "course_complete", "math_append_step", "code_apply_patch", "stage_mount_sim", "stage_present", "stage_patch", "stage_layout", "speak_beat", "checkpoint_prompt", "learner_memory"];
+export declare const COURSE_CLIENT_TOOL_NAMES: readonly ['course_start_planning', 'course_commit_outline', 'course_complete', 'math_append_step', 'code_apply_patch', 'stage_mount_sim', 'stage_present', 'stage_patch', 'stage_layout', 'speak_beat', 'checkpoint_prompt', 'learner_memory'];
 /** Injected navigation handler supplied to {@link CourseToolCard}. */
 export interface CourseToolCardInjected {
     readonly openStage: (params?: CourseStageTabParams) => void;

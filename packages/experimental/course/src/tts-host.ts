@@ -55,6 +55,8 @@ export const STT_MAX_WAV_BYTES = 10 * 1024 * 1024
 /** Default maximum accepted PCM recording duration for `course.transcribeVoice` (120 seconds). */
 export const STT_MAX_DURATION_SECONDS = 120
 
+const DEFAULT_VOICE_SAMPLE_TEXT = 'Hello, I am your interactive course tutor. Let us master something new together today.'
+
 /**
  * Host-owned sample sentences used for plugin-settings voice auditioning, keyed by
  * primary language tag. The Host owns every sample sentence so Clients cannot submit
@@ -62,7 +64,7 @@ export const STT_MAX_DURATION_SECONDS = 120
  */
 export const VOICE_SAMPLE_TEXTS: ReadonlyMap<string, string> = new Map([
   ['zh', '你好，我是你的交互式课程助教，今天一起把新知识彻底弄懂。'],
-  ['en', 'Hello, I am your interactive course tutor. Let us master something new together today.'],
+  ['en', DEFAULT_VOICE_SAMPLE_TEXT],
   ['ja', 'こんにちは、インタラクティブ講座のチューターです。今日も一緒に新しい知識を学びましょう。'],
   ['ko', '안녕하세요, 인터랙티브 강좌 튜터입니다. 오늘도 새로운 개념을 함께 익혀 봅시다.'],
   ['fr', 'Bonjour, je suis votre tuteur de cours interactif. Explorons un nouveau sujet ensemble.'],
@@ -73,7 +75,7 @@ export const VOICE_SAMPLE_TEXTS: ReadonlyMap<string, string> = new Map([
 ])
 
 /** Default fallback sample sentence when no matching language entry exists. */
-export const VOICE_SAMPLE_DEFAULT_TEXT = VOICE_SAMPLE_TEXTS.get('en') ?? 'Hello, I am your interactive course tutor. Let us master something new together today.'
+export const VOICE_SAMPLE_DEFAULT_TEXT = DEFAULT_VOICE_SAMPLE_TEXT
 
 /**
  * Resolve the Host-owned sample sentence for a requested BCP-47 or short language tag.
@@ -87,11 +89,10 @@ export function resolveVoiceSampleText(language?: string): string {
   }
   const exact = VOICE_SAMPLE_TEXTS.get(normalized)
   if (exact !== undefined) return exact
-  const primary = normalized.split(/[-_]/)[0]
-  if (primary !== undefined) {
-    const matched = VOICE_SAMPLE_TEXTS.get(primary)
-    if (matched !== undefined) return matched
-  }
+  const sep = normalized.search(/[-_]/)
+  const primary = sep === -1 ? normalized : normalized.slice(0, sep)
+  const matched = VOICE_SAMPLE_TEXTS.get(primary)
+  if (matched !== undefined) return matched
   return VOICE_SAMPLE_DEFAULT_TEXT
 }
 
@@ -143,10 +144,7 @@ function waitForServiceChange(
 ): Promise<void> {
   if (signal.aborted) return Promise.resolve()
   return new Promise<void>((resolve) => {
-    let settled = false
     const done = (): void => {
-      if (settled) return
-      settled = true
       offService()
       abortDisp[Symbol.dispose]()
       resolve()
@@ -368,10 +366,7 @@ export async function* streamHostSamplePcmFrames(
   const voice = resolveVoiceForBeatSpeaker('host', request.voice, availableVoices)
   yield* streamHostBeatPcmFrames(
     ctx,
-    {
-      text: sampleText,
-      ...(voice === undefined ? {} : { voice }),
-    },
+    { text: sampleText, voice },
     signal,
   )
 }

@@ -79,6 +79,7 @@ function AnnotatedBlockCard({
 
   const selectedTerm = useMemo(() => {
     if (selectedTermKey === null || block.annotations === undefined) return null
+    /* v8 ignore next -- selectedTermKey is only set from an entry in block.annotations */
     return block.annotations.find(item => item.term === selectedTermKey) ?? null
   }, [block.annotations, selectedTermKey])
 
@@ -95,11 +96,13 @@ function AnnotatedBlockCard({
   }, [module, block, onAskBlock])
 
   const handleAskSelectedTerm = useCallback(() => {
+    /* v8 ignore next -- ask-term button renders only when selectedTerm !== null */
     if (selectedTerm === null) return
     onAskBlock(module, block, selectedTerm)
   }, [module, block, selectedTerm, onAskBlock])
 
   const handleOpenMedia = useCallback(() => {
+    /* v8 ignore next -- media button renders only when block.imageUrl !== undefined */
     if (block.imageUrl === undefined) return
     onOpenLightbox(block.imageUrl, block.imageAlt ?? block.title ?? module.title)
   }, [block.imageUrl, block.imageAlt, block.title, module.title, onOpenLightbox])

@@ -332,36 +332,33 @@ export type CourseInputDockProps =
   & PropsLocale<typeof NS>
   & InjectFace<CourseInputDockInjected>
 
-function dockPhaseDotState(phase: CoursePhase): StateDotState {
+function dockPhaseDotState(phase: Exclude<CoursePhase, 'IDLE'>): StateDotState {
   switch (phase) {
     case 'PLANNING': return 'ongoing'
     case 'TEACHING':
     case 'COMPLETED': return 'done'
     case 'CHECKPOINT':
     case 'PAUSED_QA': return 'warning'
-    case 'IDLE': return 'idle'
   }
 }
 
-function dockPhaseLocaleKey(phase: CoursePhase): CourseLocaleKey {
+function dockPhaseLocaleKey(phase: Exclude<CoursePhase, 'IDLE'>): CourseLocaleKey {
   switch (phase) {
     case 'PLANNING': return 'stage.phasePlanning'
     case 'TEACHING': return 'stage.phaseTeaching'
     case 'PAUSED_QA': return 'stage.phasePausedQa'
     case 'CHECKPOINT': return 'stage.phaseCheckpoint'
     case 'COMPLETED': return 'stage.phaseCompleted'
-    case 'IDLE': return 'stage.phaseIdle'
   }
 }
 
-function dockPhaseTagTone(phase: CoursePhase): 'neutral' | 'info' | 'success' | 'warning' {
+function dockPhaseTagTone(phase: Exclude<CoursePhase, 'IDLE'>): 'neutral' | 'info' | 'success' | 'warning' {
   switch (phase) {
     case 'PLANNING': return 'info'
     case 'TEACHING':
     case 'COMPLETED': return 'success'
     case 'CHECKPOINT':
     case 'PAUSED_QA': return 'warning'
-    case 'IDLE': return 'neutral'
   }
 }
 

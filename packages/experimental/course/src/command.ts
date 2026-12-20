@@ -31,9 +31,9 @@ export function registerCourseCommand(ctx: Context, service: CourseService): () 
     input: { hint: '[topic]', attachments: true },
     handler: ({ agent, rawInput, attachments }) => {
       const trimmedInput = rawInput.trim()
-      const quickMatch = /^--(?:quick|instant)\b\s*(.*)$/i.exec(trimmedInput)
+      const quickMatch = /^--(?:quick|instant)\b\s*/i.exec(trimmedInput)
       const isInstant = quickMatch !== null
-      const topic = (quickMatch !== null ? (quickMatch[1] ?? '') : trimmedInput).trim()
+      const topic = (quickMatch !== null ? trimmedInput.slice(quickMatch[0].length) : trimmedInput).trim()
       if (topic.length === 0 && attachments.length === 0) {
         return { kind: 'success', text: 'Opened interactive course stage.' }
       }

@@ -109,10 +109,12 @@ export default function TimelineWidget({
   const handleMoveItem = useCallback(
     (index: number, delta: -1 | 1) => {
       const target = index + delta
+      /* v8 ignore next -- move buttons are disabled at index bounds */
       if (target < 0 || target >= sortOrder.length) return
       const next = [...sortOrder]
       const a = next[index]
       const b = next[target]
+      /* v8 ignore next -- indices are bounds-checked above */
       if (a === undefined || b === undefined) return
       next[index] = b
       next[target] = a
@@ -132,6 +134,7 @@ export default function TimelineWidget({
 
   const handleSubmitOrder = useCallback(() => {
     setSortChecked(true)
+    /* v8 ignore next -- submit button is disabled when onWidgetAction is undefined */
     if (onWidgetAction === undefined) return
     const orderedTitles = sortOrder.map(id => eventById.get(id)?.title ?? id)
     void onWidgetAction({

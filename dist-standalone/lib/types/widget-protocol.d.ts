@@ -7,7 +7,7 @@
  */
 import type { JsonValue } from '@deepseek-ai/dsh-util-values';
 /** Wave 1 built-in declarative micro-widget identifiers. */
-export declare const COURSE_WAVE1_WIDGET_TYPES: readonly ["whiteboard", "mindmap", "timeline", "practice_cards", "roleplay_stage"];
+export declare const COURSE_WAVE1_WIDGET_TYPES: readonly ['whiteboard', 'mindmap', 'timeline', 'practice_cards', 'roleplay_stage'];
 /** Union of built-in Wave 1 micro-widget identifiers. */
 export type CourseWidgetType = (typeof COURSE_WAVE1_WIDGET_TYPES)[number];
 /** Maximum UTF-8 byte length for a base64-encoded widget snapshot image (4 MiB). */

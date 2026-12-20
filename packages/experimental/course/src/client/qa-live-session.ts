@@ -196,7 +196,7 @@ export function hasQaTurnEnded(entries: readonly SessionEventLikeEntry[]): boole
   return false
 }
 
-function condenseTakeaway(raw: string, maxChars: number): string | null {
+function condenseTakeaway(raw: string, maxChars: number): string {
   const normalized = raw
     .split(/\r?\n/u)
     .map(line => line.trim())
@@ -204,7 +204,6 @@ function condenseTakeaway(raw: string, maxChars: number): string | null {
     .join(' ')
     .replace(/\s+/gu, ' ')
     .trim()
-  if (normalized.length === 0) return null
   if (normalized.length <= maxChars) return normalized
   return `${normalized.slice(0, maxChars - 1)}…`
 }

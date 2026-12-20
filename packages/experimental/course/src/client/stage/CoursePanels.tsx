@@ -189,6 +189,7 @@ export function CourseIdleHero({
       }
       if (selectedPace !== null) {
         const option = PACE_OPTIONS.find(item => item.id === selectedPace)
+        /* v8 ignore next -- selectedPace is always a member of PACE_OPTIONS */
         if (option !== undefined) goalParts.push(t('stage.prefGoalPace', { value: t(option.labelKey) }))
       }
       const levelOption = selectedLevel === null
@@ -457,6 +458,7 @@ export function CoursePlanningCard({
 
   const handleToggleChapter = useCallback(
     (chapterId: string, included: boolean) => {
+      /* v8 ignore next -- chapter toggles only mount when draftChapters is defined */
       if (draftChapters === undefined) return
       const next = draftChapters.map(ch => (ch.chapterId === chapterId ? { ...ch, included } : ch))
       setChapterEdit({ base: chapters, list: next })
@@ -466,7 +468,9 @@ export function CoursePlanningCard({
   )
 
   const handleConfirmOutline = useCallback(async () => {
+    /* v8 ignore next -- confirm button only mounts when draftChapters/onUpdateOutlineChapters exist and is disabled while confirming */
     if (draftChapters === undefined || onUpdateOutlineChapters === undefined || confirmingOutline) return
+    /* v8 ignore next -- confirm button is disabled when no chapter is included */
     if (!draftChapters.some(ch => ch.included)) return
     setConfirmingOutline(true)
     try {
@@ -706,6 +710,7 @@ export function CourseCheckpointCard({
   )
 
   const handleSkip = useCallback(async () => {
+    /* v8 ignore next -- skip button only mounts when allowSkip/onSkipCheckpoint hold and is disabled while submitting */
     if (!checkpoint.allowSkip || onSkipCheckpoint === undefined || submitting) return
     setSubmitting(true)
     try {
@@ -720,6 +725,7 @@ export function CourseCheckpointCard({
   }, [handleSkip])
 
   const handleAttachSimSnapshot = useCallback(() => {
+    /* v8 ignore next -- attach button only mounts when simSnapshotSummary is non-empty */
     if (simSnapshotSummary.length === 0) return
     setDraft((prev) => {
       const trimmed = prev.trim()
@@ -958,6 +964,7 @@ export function CourseTranscriptDrawer({
 
   useEffect(() => {
     const container = listRef.current
+    /* v8 ignore next -- transcript list container is always mounted */
     if (container === null) return
     const activeEl = container.querySelector<HTMLButtonElement>('button[data-active="true"]')
     if (activeEl !== null && typeof activeEl.scrollIntoView === 'function') {

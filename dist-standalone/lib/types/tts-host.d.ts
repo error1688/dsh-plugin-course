@@ -23,7 +23,7 @@ export declare const STT_MAX_DURATION_SECONDS = 120;
  */
 export declare const VOICE_SAMPLE_TEXTS: ReadonlyMap<string, string>;
 /** Default fallback sample sentence when no matching language entry exists. */
-export declare const VOICE_SAMPLE_DEFAULT_TEXT: string;
+export declare const VOICE_SAMPLE_DEFAULT_TEXT = "Hello, I am your interactive course tutor. Let us master something new together today.";
 /**
  * Resolve the Host-owned sample sentence for a requested BCP-47 or short language tag.
  * @param language - optional language tag (e.g. `'zh-CN'`, `'en'`, `'ja'`).

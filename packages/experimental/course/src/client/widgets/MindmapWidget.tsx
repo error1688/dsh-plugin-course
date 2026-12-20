@@ -134,6 +134,7 @@ function computeLayout(
         nextSlot += 1
       } else {
         const xs = visible.map(child => placeDown(child, depth + 1))
+        /* v8 ignore next -- visible.length > 0 guarantees non-empty xs */
         centerX = ((xs[0] ?? 110) + (xs[xs.length - 1] ?? 110)) / 2
       }
       const item: PositionedNode = {
@@ -164,6 +165,7 @@ function computeLayout(
         nextRow += 1
       } else {
         const ys = visible.map(child => placeRight(child, depth + 1))
+        /* v8 ignore next -- visible.length > 0 guarantees non-empty ys */
         centerY = ((ys[0] ?? 60) + (ys[ys.length - 1] ?? 60)) / 2
       }
       const item: PositionedNode = {
@@ -423,6 +425,7 @@ export default function MindmapWidget({
               if (item.node.id === spec.rootId) return null
               const parentKey = item.node.parentId ?? spec.rootId
               const parent = graph.byId.get(parentKey)
+              /* v8 ignore next -- every positioned node descends from root via parentId */
               if (parent === undefined) return null
               const isHighlighted = highlightedSet.has(parent.node.id) && highlightedSet.has(item.node.id)
               const pathD = effectiveLayout === 'tree-down'

@@ -367,6 +367,7 @@ export function LearningHubPage({
   const handleNoopAskAnchor = useCallback(() => {}, [])
 
   const handleRateCard = useCallback(async (rating: FsrsRating) => {
+    /* v8 ignore next -- rating buttons only render for activeCard and disable when busy or callback absent */
     if (activeCard === null || onReviewCard === undefined || busy) return
     setBusy(true)
     try {
@@ -382,6 +383,7 @@ export function LearningHubPage({
   }, [handleRateCard])
 
   const handleScheduleDaily = useCallback(async () => {
+    /* v8 ignore next -- schedule button only renders when onScheduleReview is defined and disables while busy */
     if (onScheduleReview === undefined || busy) return
     setBusy(true)
     try {
@@ -422,6 +424,7 @@ export function LearningHubPage({
 
   const handleSaveProfile = useCallback(async (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault()
+    /* v8 ignore next -- save button is disabled when busy or onUpdateProfile is absent */
     if (onUpdateProfile === undefined || busy) return
     setBusy(true)
     setProfileSaved(false)

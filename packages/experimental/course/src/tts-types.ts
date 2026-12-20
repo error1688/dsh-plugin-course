@@ -159,7 +159,7 @@ export function estimateSpokenDurationMs(text: string, speechRate = 1): number {
   let cjkCount = 0
   let otherCount = 0
   for (const ch of trimmed) {
-    const code = ch.codePointAt(0) ?? 0
+    const code = ch.charCodeAt(0)
     if ((code >= 0x4e00 && code <= 0x9fff) || (code >= 0x3400 && code <= 0x4dbf)) {
       cjkCount += 1
     } else if (ch.trim().length > 0) {

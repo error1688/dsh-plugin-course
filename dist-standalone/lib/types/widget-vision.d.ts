@@ -13,6 +13,13 @@ export interface DecodedWidgetSnapshot {
     readonly mediaType: WidgetSnapshotMediaType;
     readonly name: string;
 }
+/**
+ * Decode and validate an encoded widget snapshot image uploaded from the Client.
+ * @param snapshot - base64-encoded PNG/JPEG/WebP snapshot payload.
+ * @param maxBytes - maximum decoded byte length allowed.
+ * @returns validated raw byte buffer and filename metadata.
+ * @throws {CourseError} with code `COURSE_INVALID_INPUT` when format or size is invalid.
+ */
 export declare function decodeWidgetSnapshotImage(snapshot: WidgetSnapshotImage, maxBytes?: number): DecodedWidgetSnapshot;
 /**
  * Persist a validated widget snapshot through Host `ctx.attachments` when available so

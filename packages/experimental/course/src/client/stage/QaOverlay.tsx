@@ -302,6 +302,7 @@ export function QaOverlay({
               <form className={css.questionForm} onSubmit={handleSubmit}>
                 <Input
                   type="text"
+                  /* v8 ignore next -- CSS module key is always populated by Vite/jsdom */
                   className={css.questionInput ?? ''}
                   aria-label={t('qa.questionLabel')}
                   placeholder={t('qa.questionPlaceholder')}

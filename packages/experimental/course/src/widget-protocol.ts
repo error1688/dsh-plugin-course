@@ -966,29 +966,28 @@ export function parseRoleplaySpec(raw: Readonly<Record<string, JsonValue>>): Rol
 
 function upsertObjectListById(
   existing: JsonValue | undefined,
-  incoming: JsonValue | undefined,
+  incoming: readonly JsonValue[],
 ): JsonValue[] {
   const baseList = Array.isArray(existing) ? existing.slice() : []
-  if (!Array.isArray(incoming)) return baseList
-  const indexById = new Map<string, number>()
-  for (let i = 0; i < baseList.length; i += 1) {
-    const entry = baseList[i]
+  const indexById = new Map<string, { index: number; record: Record<string, JsonValue> }>()
+  for (const [index, entry] of baseList.entries()) {
     if (isJsonRecord(entry)) {
       const id = readString(entry, 'id')
-      if (id !== undefined) indexById.set(id, i)
+      if (id !== undefined) indexById.set(id, { index, record: entry })
     }
   }
   for (const item of incoming) {
     if (isJsonRecord(item)) {
       const id = readString(item, 'id')
       if (id !== undefined) {
-        const existingIndex = indexById.get(id)
-        if (existingIndex !== undefined) {
-          const prior = baseList[existingIndex]
-          baseList[existingIndex] = isJsonRecord(prior) ? { ...prior, ...item } : item
+        const existingEntry = indexById.get(id)
+        if (existingEntry !== undefined) {
+          const mergedItem = { ...existingEntry.record, ...item }
+          baseList[existingEntry.index] = mergedItem
+          indexById.set(id, { index: existingEntry.index, record: mergedItem })
           continue
         }
-        indexById.set(id, baseList.length)
+        indexById.set(id, { index: baseList.length, record: item })
       }
     }
     baseList.push(item)
@@ -1079,8 +1078,9 @@ export function mergeWidgetSpecPatch(
       merged['objectives'] = merged['objectives'].map((entry) => {
         if (!isJsonRecord(entry)) return entry
         const id = readString(entry, 'id')
-        if (id !== undefined && updates.has(id)) {
-          return { ...entry, done: updates.get(id) ?? false }
+        const nextDone = id === undefined ? undefined : updates.get(id)
+        if (nextDone !== undefined) {
+          return { ...entry, done: nextDone }
         }
         return entry
       })

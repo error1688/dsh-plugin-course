@@ -13,7 +13,6 @@ import {
   parseRoleplaySpec,
   parseTimelineSpec,
   parseWhiteboardSpec,
-  type FlashcardPracticeCard,
 } from './widget-protocol.ts'
 
 /** One study flashcard extracted from a course session for review or Anki export. */
@@ -192,23 +191,15 @@ export function extractCourseFlashcards(state: CourseState): readonly CourseStud
  */
 export function buildCourseFlashcardsWidgetSpec(state: CourseState): Readonly<Record<string, JsonValue>> {
   const studyCards = extractCourseFlashcards(state)
-  const deckCards: FlashcardPracticeCard[] = studyCards.map(card => ({
-    id: card.id,
-    kind: 'flashcard',
-    front: card.front,
-    back: card.back,
-    ...(card.reading === undefined ? {} : { reading: card.reading }),
-    tags: card.tags,
-  }))
   return {
     deckTitle: state.outline?.title ?? state.planningTopic ?? 'Review Deck',
-    cards: deckCards.map(c => ({
-      id: c.id,
-      kind: c.kind,
-      front: c.front,
-      back: c.back,
-      ...(c.reading === undefined ? {} : { reading: c.reading }),
-      ...(c.tags === undefined ? {} : { tags: [...c.tags] }),
+    cards: studyCards.map(card => ({
+      id: card.id,
+      kind: 'flashcard',
+      front: card.front,
+      back: card.back,
+      ...(card.reading === undefined ? {} : { reading: card.reading }),
+      tags: [...card.tags],
     })),
   }
 }
@@ -289,15 +280,15 @@ export function synthesizeCourseMindmapSpec(state: CourseState): Readonly<Record
       })
     }
   }
-  const codePaths = Object.keys(state.code.files)
-  if (codePaths.length > 0) {
-    nodes.push({ id: 'legacy-code', parentId: 'course-root', label: 'Code lab', badge: `${codePaths.length}` })
-    for (const fp of codePaths.slice(0, 6)) {
+  const codeEntries = Object.entries(state.code.files)
+  if (codeEntries.length > 0) {
+    nodes.push({ id: 'legacy-code', parentId: 'course-root', label: 'Code lab', badge: `${codeEntries.length}` })
+    for (const [fp, file] of codeEntries.slice(0, 6)) {
       nodes.push({
         id: `code-${fp}`,
         parentId: 'legacy-code',
         label: fp,
-        summary: state.code.files[fp]?.language ?? 'code',
+        summary: file.language,
       })
     }
   }

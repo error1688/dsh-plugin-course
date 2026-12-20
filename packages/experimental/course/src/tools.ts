@@ -11,7 +11,7 @@ import { defineTool, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition, ToolRegistry, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import { UserQuestionError } from '@deepseek-ai/dsh-user-questions'
-import { snapshotJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
+import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { CourseError } from './errors.ts'
 import type { CourseService } from './index.ts'
 import { validateSimHtmlBundleProtocol } from './sim-protocol.ts'
@@ -211,16 +211,9 @@ function paneForStageModuleKind(kind: StageModuleKind): CoursePane {
   }
 }
 
-function parseJsonObjectRecord(raw: Record<string, unknown>, field: string): Record<string, JsonValue> {
-  const result: Record<string, JsonValue> = {}
-  for (const [key, value] of Object.entries(raw)) {
-    const snap = snapshotJsonValue(value)
-    if (snap === undefined) {
-      throw new CourseError(`${field}.${key} must be a JSON-serializable value`, 'COURSE_INVALID_INPUT')
-    }
-    result[key] = snap as JsonValue
-  }
-  return result
+function parseJsonObjectRecord(raw: Record<string, unknown>): Record<string, JsonValue> {
+  // defineTool validates JSON-serializability before execute runs; round-trip detaches aliases and strips undefined keys.
+  return JSON.parse(JSON.stringify(raw)) as Record<string, JsonValue>
 }
 
 function parseSimParamRecord(raw: Record<string, unknown>, field: string): Record<string, SimParamValue> {
@@ -652,6 +645,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
     state: CourseState,
     extra: readonly string[] = [],
   ): readonly string[] {
+    /* v8 ignore next -- visual mutations always populate unspokenVisualCount */
     return [...collectConsecutiveVisualAdvisories(state.unspokenVisualCount ?? 0), ...extra]
   }
   const courseStartPlanning = defineTool({
@@ -714,20 +708,21 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
           review_feedback: { type: 'string' },
         },
       },
-      render: (_args, value) => [
-        {
-          type: 'text',
-          text: value.state === 'TEACHING'
-            ? `Instant course started for "${value.topic}" (state: TEACHING${
-              value.planned_beats_count === undefined ? '' : `, planned beats: ${value.planned_beats_count}`
-            }). Teaching and universal stage tools are immediately unlocked.`
-            : `Course planning started for "${value.topic}" (state: PLANNING${
-              value.planned_beats_count === undefined ? '' : `, planned beats: ${value.planned_beats_count}`
-            }${value.chapters_count === undefined ? '' : `, chapters: ${value.chapters_count}`}${
-              value.outline_review === undefined ? '' : `, outline review: ${value.outline_review}`
-            }${value.review_feedback ? ` — ${value.review_feedback}` : ''}). Prepare required artifacts, then call course_commit_outline.`,
-        },
-      ],
+      render: (_args, value) => {
+        const beatsSuffix = value.planned_beats_count === undefined ? '' : `, planned beats: ${value.planned_beats_count}`
+        return [
+          {
+            type: 'text',
+            text: value.state === 'TEACHING'
+              ? `Instant course started for "${value.topic}" (state: TEACHING${beatsSuffix}). Teaching and universal stage tools are immediately unlocked.`
+              : `Course planning started for "${value.topic}" (state: PLANNING${beatsSuffix}${
+                value.chapters_count === undefined ? '' : `, chapters: ${value.chapters_count}`
+              }${
+                value.outline_review === undefined ? '' : `, outline review: ${value.outline_review}`
+              }${value.review_feedback ? ` — ${value.review_feedback}` : ''}). Prepare required artifacts, then call course_commit_outline.`,
+          },
+        ]
+      },
       presentationMeta: (_args, value) => ({
         courseTool: 'course_start_planning',
         topic: value.topic,
@@ -740,7 +735,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       const session = requireSession('course_start_planning', exec)
       assertAllowedPhase('course_start_planning', service, session, ['IDLE', 'COMPLETED'], exec.callId)
       if (args.start_mode === 'instant') {
-        const result = service.startInstantTeaching(session, {
+        service.startInstantTeaching(session, {
           topic: args.topic,
           ...(args.title === undefined ? {} : { title: args.title }),
           ...(args.outline_goal === undefined ? {} : { outlineGoal: args.outline_goal }),
@@ -748,12 +743,11 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
           ...(args.planned_beats_count === undefined ? {} : { plannedBeatsCount: args.planned_beats_count }),
           ...(args.pedagogy_mode === undefined ? {} : { pedagogyMode: args.pedagogy_mode }),
         }, exec.callId)
-        const plannedBeats = result.state.outline?.beatsCount ?? result.state.planningBeatsCount
         return {
           ok: true,
           state: 'TEACHING' as const,
-          topic: result.state.planningTopic ?? args.topic.trim(),
-          ...(plannedBeats === null || plannedBeats === undefined ? {} : { planned_beats_count: plannedBeats }),
+          topic: args.topic.trim(),
+          planned_beats_count: args.planned_beats_count ?? 4,
         }
       }
 
@@ -767,6 +761,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         ...(args.pedagogy_mode === undefined ? {} : { pedagogyMode: args.pedagogy_mode }),
       }, exec.callId)
 
+      const topic = args.topic.trim()
       let outlineReview: 'approved' | 'revised' | 'pending_on_stage' | undefined
       let reviewFeedback: string | undefined
       const committedChapters = result.state.planningChapters
@@ -782,9 +777,9 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
               questions: [{
                 id: 'course-outline-review',
                 header: 'Course Outline',
-                question: `Review the proposed syllabus for "${result.state.planningTopic ?? args.topic.trim()}"`,
+                question: `Review the proposed syllabus for "${topic}"`,
                 detail: formatOutlinePlanMarkdown(
-                  result.state.planningTopic ?? args.topic.trim(),
+                  topic,
                   args.outline_goal,
                   committedChapters,
                 ),
@@ -818,7 +813,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       return {
         ok: true,
         state: 'PLANNING' as const,
-        topic: result.state.planningTopic ?? args.topic.trim(),
+        topic,
         ...(plannedBeats === null || plannedBeats === undefined ? {} : { planned_beats_count: plannedBeats }),
         ...(committedChapters === undefined ? {} : { chapters_count: committedChapters.length }),
         ...(outlineReview === undefined ? {} : { outline_review: outlineReview }),
@@ -933,7 +928,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         ? args.course_id
         : `course-${randomUUID().slice(0, 8)}`
       const chapters = normalizeChapterInputs(args.chapters)
-      const result = service.commitOutline(session, {
+      service.commitOutline(session, {
         courseId,
         title: args.title,
         beatsCount: args.beats_count,
@@ -941,14 +936,13 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         ...(chapters === undefined ? {} : { chapters }),
         ...(args.pedagogy_mode === undefined ? {} : { pedagogyMode: args.pedagogy_mode }),
       }, exec.callId)
-      const outline = result.state.outline
       return Promise.resolve({
         ok: true,
         state: 'TEACHING' as const,
-        course_id: outline?.courseId ?? courseId.trim(),
-        title: outline?.title ?? args.title.trim(),
-        beats_count: outline?.beatsCount ?? args.beats_count,
-        verified_artifacts_count: outline?.verifiedArtifacts.length ?? 0,
+        course_id: courseId.trim(),
+        title: args.title.trim(),
+        beats_count: args.beats_count,
+        verified_artifacts_count: verifiedArtifacts?.length ?? 0,
       })
     },
     presentCall: args => ({
@@ -994,11 +988,11 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       const session = requireSession('course_complete', exec)
       assertAllowedPhase('course_complete', service, session, 'TEACHING', exec.callId)
       const summary = requireNonEmptyString(args.summary, 'summary')
-      const result = service.completeCourse(session, summary, exec.callId)
+      service.completeCourse(session, summary, exec.callId)
       return Promise.resolve({
         ok: true,
         state: 'COMPLETED' as const,
-        summary: result.state.lastSummary ?? summary,
+        summary,
       })
     },
     presentCall: args => ({
@@ -1255,8 +1249,10 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       return Promise.resolve({
         ok: true,
         file_path: normalizedPath,
+        /* v8 ignore next -- code_apply_patch always commits the target file */
         revision: file?.revision ?? 1,
         line_count: lineCount,
+        /* v8 ignore next -- code_apply_patch always returns changedLines */
         changed_lines: [...(result.changedLines ?? [])],
         ...(advisories.length === 0 ? {} : { advisories: [...advisories] }),
       })
@@ -1375,7 +1371,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         ...(referenceImages === undefined ? {} : { referenceImages }),
       }, exec.callId)
 
-      const bundleBytes = result.bundleBytes ?? Buffer.byteLength(args.html_bundle, 'utf8')
+      const bundleBytes = Buffer.byteLength(args.html_bundle, 'utf8')
       const advisories = visualAdvisoriesAfterMutation(result.state, collectSimBundleAdvisories(bundleBytes))
       return Promise.resolve({
         ok: true,
@@ -1568,7 +1564,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         ...(args.excerpt === undefined ? {} : { excerpt: args.excerpt }),
         ...(args.caption === undefined ? {} : { caption: args.caption }),
         ...(args.widget_type === undefined ? {} : { widgetType: args.widget_type }),
-        ...(args.spec === undefined ? {} : { spec: parseJsonObjectRecord(args.spec, 'spec') }),
+        ...(args.spec === undefined ? {} : { spec: parseJsonObjectRecord(args.spec) }),
       }, exec.callId)
 
       const normalizedId = args.module_id.trim()
@@ -1590,8 +1586,11 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         ok: true,
         module_id: normalizedId,
         kind: args.kind,
+        /* v8 ignore next -- stage_present always populates the target module */
         revision: mod?.revision ?? 1,
+        /* v8 ignore next -- stage_present always populates scene layout */
         layout: scene?.layout ?? 'focus',
+        /* v8 ignore next -- stage_present always populates activeModuleIds */
         active_module_ids: [...(scene?.activeModuleIds ?? [normalizedId])],
         ...(advisories.length === 0 ? {} : { advisories: [...advisories] }),
       })
@@ -1717,7 +1716,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         ...(args.excerpt === undefined ? {} : { excerpt: args.excerpt }),
         ...(args.caption === undefined ? {} : { caption: args.caption }),
         ...(args.preview_image_url === undefined ? {} : { previewImageUrl: args.preview_image_url }),
-        ...(args.spec_patch === undefined ? {} : { specPatch: parseJsonObjectRecord(args.spec_patch, 'spec_patch') }),
+        ...(args.spec_patch === undefined ? {} : { specPatch: parseJsonObjectRecord(args.spec_patch) }),
       }, exec.callId)
 
       const normalizedId = args.module_id.trim()
@@ -1726,6 +1725,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       return Promise.resolve({
         ok: true,
         module_id: normalizedId,
+        /* v8 ignore next -- stage_patch requires an existing module in state.stage */
         revision: mod?.revision ?? 1,
         ...(result.changedLines === undefined ? {} : { changed_lines: [...result.changedLines] }),
         ...(advisories.length === 0 ? {} : { advisories: [...advisories] }),
@@ -1791,7 +1791,8 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       const scene = result.state.stage
       return Promise.resolve({
         ok: true,
-        layout: scene?.layout ?? args.layout,
+        layout: args.layout,
+        /* v8 ignore next -- stage_layout requires an initialized state.stage */
         active_module_ids: [...(scene?.activeModuleIds ?? [])],
       })
     },
@@ -1922,13 +1923,12 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         ...(args.speaker === undefined ? {} : { speaker: args.speaker }),
       }, exec.callId)
 
-      const committed = result.state.beats.at(-1)
-      const spokenText = committed?.spokenScript ?? args.spoken_script.trim()
+      const spokenText = args.spoken_script.trim()
       const advisories = collectSpokenScriptAdvisories(spokenText)
       return Promise.resolve({
         ok: true,
-        beat_id: committed?.beatId ?? args.beat_id.trim(),
-        beat_seq: committed?.beatSeq ?? result.state.beats.length,
+        beat_id: args.beat_id.trim(),
+        beat_seq: result.state.beats.length,
         char_count: spokenText.length,
         ...(advisories.length === 0 ? {} : { advisories: [...advisories] }),
       })

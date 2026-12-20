@@ -308,7 +308,6 @@ export class CourseAudioOutput {
     }
 
     const fail = (error: unknown): void => {
-      if (settled) return
       settled = true
       signal.removeEventListener('abort', onAbort)
       releasePauseGate()
@@ -332,16 +331,13 @@ export class CourseAudioOutput {
 
     const waitIfPaused = async (): Promise<boolean> => {
       while (paused && !settled && !signal.aborted) {
-        if (resumeGate === null) {
-          resumeGate = Promise.withResolvers<void>()
-        }
+        resumeGate = Promise.withResolvers<void>()
         await resumeGate.promise
       }
       return !settled && !signal.aborted
     }
 
     const scheduleFloatSamples = (samples: Float32Array, sampleRate: number): void => {
-      if (samples.length <= 0 || sampleRate <= 0) return
       const buffer = ctx.createBuffer(1, samples.length, sampleRate)
       const channel = buffer.getChannelData(0)
       channel.set(samples)
@@ -393,11 +389,6 @@ export class CourseAudioOutput {
     const isStopped = (): boolean => settled || signal.aborted
 
     const run = async (): Promise<void> => {
-      if (isStopped()) {
-        settle()
-        return
-      }
-
       // Autoplay unlock gate: if suspended, attempt one resume; if browser blocks it,
       // surface `'blocked'` and wait for unlock, silent-fallback, or abort (never deadlocks).
       if (ctx.state === 'suspended') {
@@ -442,9 +433,7 @@ export class CourseAudioOutput {
 
       if (wsolaScaler !== null && !isStopped()) {
         const trailing = wsolaScaler.flush()
-        if (trailing.length > 0) {
-          scheduleFloatSamples(trailing, lastSampleRate)
-        }
+        scheduleFloatSamples(trailing, lastSampleRate)
         wsolaScaler.reset()
         wsolaScaler = null
       }

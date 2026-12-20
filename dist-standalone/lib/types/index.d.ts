@@ -159,7 +159,7 @@ export declare class CourseService extends Service {
      * @param ctx - owning Cordis context.
      * @param config - validated plugin limits; defaults to {@link DEFAULT_COURSE_CONFIG}.
      */
-    constructor(ctx: Context, config?: Partial<CourseConfig>);
+    constructor(ctx: Context, config?: CourseConfig);
     /** Read resolved validated plugin configuration. */
     getConfig(): CourseConfig;
     private active;

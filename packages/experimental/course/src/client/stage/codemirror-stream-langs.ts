@@ -275,10 +275,8 @@ export function createStreamLanguageExtension(
   const dot = filePath.lastIndexOf('.')
   if (dot >= 0) {
     const extKey = FILENAME_EXT_TO_LANG[filePath.slice(dot).toLowerCase()]
-    if (extKey !== undefined) {
-      const factory = EXTENSION_BY_LANGUAGE[extKey]
-      if (factory !== undefined) return factory()
-    }
+    const factory = extKey === undefined ? undefined : EXTENSION_BY_LANGUAGE[extKey]
+    if (factory !== undefined) return factory()
   }
   return null
 }

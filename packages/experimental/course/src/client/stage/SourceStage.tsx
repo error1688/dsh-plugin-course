@@ -73,7 +73,7 @@ export function SourceStage({
   const handleOpenPreview = useCallback(() => {
     if (module.sourceKind === 'document') {
       onOpenDocument?.(module.uri, module.page)
-    } else if (module.sourceKind === 'web') {
+    } else {
       onOpenWeb?.(module.uri)
     }
   }, [module.sourceKind, module.uri, module.page, onOpenDocument, onOpenWeb])

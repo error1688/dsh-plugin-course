@@ -226,9 +226,7 @@ export function projectCourseStateToStage(
   ui: LiveStageUiState,
   prevProjection?: CourseState | null,
 ): ProjectedCourseStageView {
-  const latestBeat = projection.beats.length > 0
-    ? projection.beats[projection.beats.length - 1] ?? null
-    : null
+  const latestBeat = projection.beats.at(-1) ?? null
 
   const title =
     projection.outline?.title ??

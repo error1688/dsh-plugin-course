@@ -203,7 +203,8 @@ export function reconcileLiveBeatBuffer(
     return { state: reset, action: prev.frames.length > 0 ? { kind: 'stop' } : { kind: 'none' } }
   }
 
-  const latestBeatSeq = nextFrames.at(-1)?.beatSeq ?? 0
+  /* v8 ignore next -- nextFrames.length > 0 is guaranteed by the early return above */
+  const latestBeatSeq = nextFrames[nextFrames.length - 1]?.beatSeq ?? 0
   const sameCourse =
     prev.frames.length > 0 &&
     prev.courseKey === nextCourseKey &&
@@ -554,8 +555,9 @@ export function sliceProjectionToBeatFrame(
     slicedStage = undefined
   }
 
+  const { stage: _omittedStage, ...projectionWithoutStage } = projection
   return {
-    ...projection,
+    ...projectionWithoutStage,
     phase: slicedPhase,
     activePane: frame.activePane,
     math: {
@@ -612,10 +614,11 @@ export class LiveBeatBufferController {
   getSnapshot(): LiveBeatBufferSnapshot {
     if (this.snapshotCache === null) {
       const totalFrames = this.state.frames.length
-      const activeFrame =
-        this.state.displayIndex >= 0 && this.state.displayIndex < totalFrames
-          ? (this.state.frames[this.state.displayIndex] ?? null)
-          : null
+      let activeFrame: CourseBeatFrame | null = null
+      if (this.state.displayIndex >= 0 && this.state.displayIndex < totalFrames) {
+        /* v8 ignore next -- displayIndex is bounds-checked above */
+        activeFrame = this.state.frames[this.state.displayIndex] ?? null
+      }
       const bufferedBehindCount =
         totalFrames > 0 && this.state.displayIndex >= 0
           ? Math.max(0, totalFrames - 1 - this.state.displayIndex)

@@ -83,12 +83,12 @@
 需要 DSH `0.3.0-rc.3` 或更新的 0.3 版本。在终端运行：
 
 ```sh
-dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.6.0&path:dist-standalone"
+dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.6.1&path:dist-standalone"
 ```
 
 装好后自动启用，不用另外配置。
 
-还在用 DSH `0.3.0-alpha.1`？把 `#v0.6.0` 换成 `#v0.5.1`。还在用 DSH 0.2.x？把 `#v0.6.0` 换成 `#cc936e47061cc4da303eb6f5c6b29838159c6015`（插件 0.1.0，只有最早的数学/代码/仿真三块）。
+还在用 DSH `0.3.0-alpha.1`？把 `#v0.6.1` 换成 `#v0.5.1`。还在用 DSH 0.2.x？把 `#v0.6.1` 换成 `#cc936e47061cc4da303eb6f5c6b29838159c6015`（插件 0.1.0，只有最早的数学/代码/仿真三块）。
 
 ## 关于声音
 

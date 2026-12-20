@@ -134,7 +134,7 @@ describe('lab-worker-runner', () => {
 
     const origCreate = document.createElementNS.bind(document, 'http://www.w3.org/1999/xhtml')
     let createdIframe: HTMLIFrameElement | null = null
-    vi.spyOn(document, 'createElement').mockImplementation((tag: string, options?: ElementCreationOptions) => {
+    vi.spyOn(document as { createElement: (tag: string, options?: ElementCreationOptions) => HTMLElement }, 'createElement').mockImplementation((tag: string, options?: ElementCreationOptions) => {
       const el = origCreate(tag, options) as HTMLElement
       if (tag === 'iframe') {
         createdIframe = el as HTMLIFrameElement
@@ -220,7 +220,7 @@ describe('lab-worker-runner', () => {
 
     const origCreate = document.createElementNS.bind(document, 'http://www.w3.org/1999/xhtml')
     let mode: 'defaults' | 'throw-error' | 'throw-string' | 'timeout' = 'defaults'
-    vi.spyOn(document, 'createElement').mockImplementation((tag: string, options?: ElementCreationOptions) => {
+    vi.spyOn(document as { createElement: (tag: string, options?: ElementCreationOptions) => HTMLElement }, 'createElement').mockImplementation((tag: string, options?: ElementCreationOptions) => {
       const el = origCreate(tag, options) as HTMLElement
       if (tag === 'iframe') {
         const fakeWin = {

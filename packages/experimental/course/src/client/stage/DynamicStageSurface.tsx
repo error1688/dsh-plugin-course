@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-course/client/stage/DynamicStageSurface
  */
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
 import {
@@ -52,6 +52,7 @@ export interface DynamicStageSurfaceProps extends PropsLocale<typeof NS>, Course
   readonly onAskAnchor: (anchor: QaAnchor, label: string) => void
   readonly onTranscribeVoice?: CourseVoiceTranscriber | undefined
   readonly hostSttAvailable?: boolean | undefined
+  readonly isCompleted?: boolean | undefined
 }
 
 function moduleKindIcon(kind: StageModuleKind): ReactNode {
@@ -272,8 +273,11 @@ export function DynamicStageSurface({
   onWidgetAction,
   onTranscribeVoice,
   hostSttAvailable,
+  isCompleted = false,
   t,
 }: DynamicStageSurfaceProps): ReactNode {
+  const tabBarRef = useRef<HTMLDivElement | null>(null)
+  const gridRef = useRef<HTMLDivElement | null>(null)
   const orderedModules = useMemo<readonly StageModule[]>(() => {
     const list: StageModule[] = []
     for (const id of scene.moduleOrder) {
@@ -357,6 +361,64 @@ export function DynamicStageSurface({
   )
 
   const showModuleTabs = orderedModules.length > 1 && (resolvedLayout === 'focus' || visibleModuleIds.length < orderedModules.length)
+  const autoCollapsedLayout =
+    containerNarrow
+    && scene.layout !== 'focus'
+    && layoutOverride === null
+    && orderedModules.length > 1
+
+  const [tabOverflow, setTabOverflow] = useState<{ readonly left: boolean; readonly right: boolean }>({
+    left: false,
+    right: false,
+  })
+
+  useEffect(() => {
+    const bar = tabBarRef.current
+    if (bar === null || !showModuleTabs) {
+      setTabOverflow(prev => (prev.left || prev.right ? { left: false, right: false } : prev))
+      return
+    }
+    const measure = () => {
+      const left = bar.scrollLeft > 1
+      const right = bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 1
+      setTabOverflow(prev => (prev.left === left && prev.right === right ? prev : { left, right }))
+    }
+    measure()
+    bar.addEventListener('scroll', measure, { passive: true })
+    if (typeof ResizeObserver === 'undefined') {
+      return () => { bar.removeEventListener('scroll', measure) }
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(bar)
+    return () => {
+      bar.removeEventListener('scroll', measure)
+      observer.disconnect()
+    }
+  }, [showModuleTabs, orderedModules.length, primaryModuleId])
+
+  useEffect(() => {
+    const bar = tabBarRef.current
+    if (bar === null || primaryModuleId === null) return
+    const activeTab = [...bar.querySelectorAll<HTMLButtonElement>('[data-module-tab]')]
+      .find(el => el.getAttribute('data-module-tab') === primaryModuleId)
+    if (activeTab !== undefined && typeof activeTab.scrollIntoView === 'function') {
+      activeTab.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+    }
+  }, [primaryModuleId, showModuleTabs])
+
+  const lastActiveGalleryId = resolvedLayout === 'gallery'
+    ? (scene.activeModuleIds.at(-1) ?? null)
+    : null
+
+  useEffect(() => {
+    const grid = gridRef.current
+    if (grid === null || lastActiveGalleryId === null) return
+    const target = [...grid.querySelectorAll<HTMLDivElement>('[data-stage-module]')]
+      .find(el => el.getAttribute('data-stage-module') === lastActiveGalleryId)
+    if (target !== undefined && typeof target.scrollIntoView === 'function') {
+      target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+  }, [lastActiveGalleryId, orderedModules.length])
 
   return (
     <div
@@ -365,7 +427,14 @@ export function DynamicStageSurface({
       data-stage-layout={resolvedLayout}
     >
       {showModuleTabs && (
-        <div className={css.focusTabBar} role="tablist" aria-label={t('stage.paneSwitcher')}>
+        <div
+          ref={tabBarRef}
+          className={css.focusTabBar}
+          role="tablist"
+          aria-label={t('stage.paneSwitcher')}
+          data-overflow-left={tabOverflow.left ? 'true' : undefined}
+          data-overflow-right={tabOverflow.right ? 'true' : undefined}
+        >
           {orderedModules.map(mod => (
             <ModuleTabButton
               key={mod.moduleId}
@@ -376,8 +445,14 @@ export function DynamicStageSurface({
           ))}
         </div>
       )}
+      {autoCollapsedLayout && (
+        <div className={css.narrowLayoutNote} data-testid="course-narrow-layout-note">
+          {t('stage.narrowCollapsedHint', { count: String(orderedModules.length) })}
+        </div>
+      )}
 
       <div
+        ref={gridRef}
         className={clsx(
           css.dynamicStageGrid,
           resolvedLayout === 'focus' && css.dynamicLayoutFocus,
@@ -389,12 +464,18 @@ export function DynamicStageSurface({
       >
         {orderedModules.map((mod) => {
           const visible = visibleModuleIds.includes(mod.moduleId)
+          const galleryHighlighted = resolvedLayout === 'gallery' && scene.activeModuleIds.includes(mod.moduleId)
           return (
             <div
               key={mod.moduleId}
-              className={clsx(css.paneSlot, !visible && css.paneHidden)}
+              className={clsx(
+                css.paneSlot,
+                !visible && css.paneHidden,
+                galleryHighlighted && css.paneGalleryActive,
+              )}
               data-stage-module={mod.moduleId}
               data-stage-module-kind={mod.kind}
+              data-active-module={galleryHighlighted ? 'true' : undefined}
               hidden={!visible}
             >
               {mod.kind === 'canvas' && (
@@ -438,6 +519,7 @@ export function DynamicStageSurface({
                   onWidgetAction={onWidgetAction}
                   onTranscribeVoice={onTranscribeVoice}
                   hostSttAvailable={hostSttAvailable}
+                  isCompleted={isCompleted}
                   t={t}
                 />
               )}

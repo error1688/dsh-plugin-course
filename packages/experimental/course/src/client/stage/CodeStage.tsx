@@ -164,11 +164,14 @@ export function CodeStage({
   const canRun = activeFile !== undefined
     && (activeFile.runnable ?? runnable)
     && (onRunCode !== undefined || canRunInBrowserWorker(activeFile.language))
+  const normalizedLang = activeFile?.language.trim().toLowerCase() ?? ''
+  const isTypeScriptLab = normalizedLang === 'ts' || normalizedLang === 'typescript' || normalizedLang === 'tsx'
   const showLabBar = activeFile !== undefined && (
     isEditable
     || effectiveMode === 'diff'
     || canRun
     || activeFile.localPath !== undefined
+    || isTypeScriptLab
   )
 
   const { copied, onCopy } = useClipboardCopy(currentContent)
@@ -358,6 +361,11 @@ export function CodeStage({
             <div className={css.labBar} data-testid="course-lab-bar">
               <div className={css.labBarMeta}>
                 <Tag tone={isEditable ? 'info' : 'neutral'}>{t(modeLocaleKey(effectiveMode))}</Tag>
+                {isTypeScriptLab && (
+                  <span className={css.tsNote} data-testid="course-lab-ts-note">
+                    {t('code.tsNoTypeCheck')}
+                  </span>
+                )}
                 {activeFile.localPath !== undefined && (
                   <span className={css.localPathText} title={activeFile.localPath}>
                     {activeFile.localPath}

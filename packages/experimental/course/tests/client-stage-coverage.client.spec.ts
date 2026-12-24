@@ -1166,10 +1166,10 @@ describe('Client stage React component coverage', () => {
       voiceEnabled: false,
       t,
     }))
-    const mathItemBefore = planView.container.querySelector('[data-planning-step="math"]')
-    const codeItemBefore = planView.container.querySelector('[data-planning-step="code"]')
-    expect(mathItemBefore?.getAttribute('data-step-state')).toBe('ongoing')
-    expect(codeItemBefore?.getAttribute('data-step-state')).toBe('idle')
+    const outlineItemBefore = planView.container.querySelector('[data-planning-step="outline"]')
+    const readyItemBefore = planView.container.querySelector('[data-planning-step="ready"]')
+    expect(outlineItemBefore?.getAttribute('data-step-state')).toBe('ongoing')
+    expect(readyItemBefore?.getAttribute('data-step-state')).toBe('idle')
     expect(planView.container.textContent).toContain('~4 beats')
 
     planState = transitionCourseState(planState, {

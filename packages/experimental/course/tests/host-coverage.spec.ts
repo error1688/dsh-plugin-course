@@ -1158,8 +1158,9 @@ describe('Host tts-host, index, remote, and tools coverage', () => {
       attachments: [],
       signal: new AbortController().signal,
     } as never)
-    expect(rejected.kind).toBe('error')
-    expect(rejected.text).toContain('PLANNING')
+    expect(rejected.kind).toBe('success')
+    expect(rejected.text).toContain('planning')
+    expect(rejected.text).not.toContain('PLANNING')
 
     // 4. After completing a lesson to COMPLETED, `/course` with attachments launches a new lesson cleanly
     ctx.course.commitOutline(session, { courseId: 'c-cmd', title: 'Fourier', beatsCount: 1 })

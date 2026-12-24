@@ -184,7 +184,7 @@ describe('Phase E Client — Learning Hub, FSRS Reviews, Star Map, Profile, and 
     fireEvent.click(screen.getByTestId('course-hub-schedule-btn'))
     await vi.waitFor(() => {
       expect(onScheduleReview).toHaveBeenCalledOnce()
-      expect(screen.getByTestId('course-hub-schedule-receipt').textContent).toContain('已创建每日复习计划')
+      expect(screen.getByTestId('course-hub-schedule-receipt').textContent).toContain('已设置每日 20:00 复习计划')
     })
 
     // 3. Star Map tab renders interactive Mindmap container
@@ -200,6 +200,8 @@ describe('Phase E Client — Learning Hub, FSRS Reviews, Star Map, Profile, and 
       expect(onUpdateProfile).toHaveBeenCalledWith({
         displayName: 'Alex',
         background: 'Frontend developer',
+        preferredLanguage: 'zh',
+        defaultPedagogyMode: 'socratic',
         analogies: ['音乐理论', '烘焙'],
       })
       expect(screen.getByTestId('course-hub-profile-saved')).toBeTruthy()

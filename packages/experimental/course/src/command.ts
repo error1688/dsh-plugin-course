@@ -10,10 +10,22 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type {} from '@deepseek-ai/dsh-commands'
 import type { CommandDefinitionId } from '@deepseek-ai/dsh-commands/types'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import type { CoursePhase } from './types.ts'
 import type { CourseService } from './index.ts'
 
 /** Stable plugin-namespaced identity for the Host `/course` command definition. */
 export const COURSE_COMMAND_DEFINITION_ID = brandString<CommandDefinitionId>('@deepseek-ai/dsh-course')
+
+function formatCoursePhaseLabel(phase: CoursePhase, preferZh: boolean): string {
+  switch (phase) {
+    case 'IDLE': return preferZh ? '空闲' : 'idle'
+    case 'PLANNING': return preferZh ? '备课中' : 'planning'
+    case 'TEACHING': return preferZh ? '授课中' : 'teaching'
+    case 'PAUSED_QA': return preferZh ? '答疑中' : 'paused for Q&A'
+    case 'CHECKPOINT': return preferZh ? '检查点' : 'checkpoint'
+    case 'COMPLETED': return preferZh ? '已完成' : 'completed'
+  }
+}
 
 /**
  * Register the Host `/course [topic]` slash command on `ctx.commands`.
@@ -34,21 +46,37 @@ export function registerCourseCommand(ctx: Context, service: CourseService): () 
       const quickMatch = /^--(?:quick|instant)\b\s*/i.exec(trimmedInput)
       const isInstant = quickMatch !== null
       const topic = (quickMatch !== null ? trimmedInput.slice(quickMatch[0].length) : trimmedInput).trim()
-      if (topic.length === 0 && attachments.length === 0) {
-        return { kind: 'success', text: 'Opened interactive course stage.' }
-      }
-
       const current = service.getState(agent.session)
-      if (current.phase !== 'IDLE' && current.phase !== 'COMPLETED') {
+      const existingText = `${current.outline?.title ?? ''} ${current.planningTopic ?? ''}`
+      const preferZh = topic.length > 0
+        ? /[\u4e00-\u9fff]/.test(topic)
+        : /[\u4e00-\u9fff]/.test(existingText)
+      if (topic.length === 0 && attachments.length === 0) {
         return {
-          kind: 'error',
-          text: `A course is already active (phase: ${current.phase}). Finish or end it before starting a new topic.`,
+          kind: 'success',
+          text: existingText.trim().length > 0
+            ? (preferZh ? '已打开互动课程舞台。' : 'Opened interactive course stage.')
+            : '已打开互动课程舞台 / Opened interactive course stage.',
         }
       }
 
-      const effectiveTopic = topic.length > 0 ? topic : 'Attached study material'
+      if (current.phase !== 'IDLE' && current.phase !== 'COMPLETED') {
+        const phaseLabel = formatCoursePhaseLabel(current.phase, preferZh)
+        return {
+          kind: 'success',
+          text: preferZh
+            ? `当前已有进行中的课程（${phaseLabel}），请先完成或结束当前课程后再开启新主题`
+            : `A course is already active (${phaseLabel}). Finish or end it before starting a new topic.`,
+        }
+      }
+
+      const effectiveTopic = topic.length > 0
+        ? topic
+        : (preferZh ? '附件学习资料' : 'Attached study material')
       const outlineGoal = attachments.length > 0
-        ? `Teach interactively grounded in the ${attachments.length} attached study item(s).`
+        ? (preferZh
+          ? `结合 ${attachments.length} 份附件学习资料进行互动精讲`
+          : `Teach interactively grounded in the ${attachments.length} attached study item(s).`)
         : undefined
 
       if (isInstant) {
@@ -80,7 +108,9 @@ export function registerCourseCommand(ctx: Context, service: CourseService): () 
 
       return {
         kind: 'success',
-        text: `Starting interactive course: ${effectiveTopic}`,
+        text: preferZh
+          ? `正在开启互动课程：${effectiveTopic}`
+          : `Starting interactive course: ${effectiveTopic}`,
       }
     },
   })

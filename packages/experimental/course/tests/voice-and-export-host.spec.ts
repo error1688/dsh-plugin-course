@@ -286,7 +286,7 @@ describe('Phase D Host — dual-voice routing, pedagogy modes, steering, hints, 
     expect(Array.isArray(deckSpec['cards'])).toBe(true)
 
     const csv = exportCourseAnkiCsv(richState)
-    expect(csv).toContain('Front,Back,Tags')
+    expect(csv.startsWith('\uFEFF#separator:comma\n#html:true\n#tags column:3\n')).toBe(true)
     expect(csv).toContain('Superposition')
 
     const html = exportCourseOfflineHtml(richState)

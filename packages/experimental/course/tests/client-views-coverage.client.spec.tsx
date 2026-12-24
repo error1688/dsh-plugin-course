@@ -1800,7 +1800,7 @@ describe('LearningHub full branch coverage', () => {
     const emptyHub = render(<LearningHubPage t={t} />)
     expect(emptyHub.getByTestId('course-hub-library-empty')).toBeTruthy()
     fireEvent.click(emptyHub.getByTestId('course-hub-tab-reviews'))
-    expect(emptyHub.getByTestId('course-hub-reviews-empty')).toBeTruthy()
+    expect(emptyHub.getByTestId('course-hub-reviews-no-cards')).toBeTruthy()
     emptyHub.unmount()
 
     const dueCard = createFsrsCard({
@@ -1953,7 +1953,13 @@ describe('LearningHub full branch coverage', () => {
     fireEvent.click(hub.getByRole('button', { name: en['hub.removeAnalogy'] }))
     fireEvent.click(hub.getByTestId('course-hub-save-profile'))
     await waitFor(() => {
-      expect(onUpdateProfile).toHaveBeenCalledWith({ displayName: 'Jordan', background: 'CS', analogies: [] })
+      expect(onUpdateProfile).toHaveBeenCalledWith({
+        displayName: 'Jordan',
+        background: 'CS',
+        preferredLanguage: 'en',
+        defaultPedagogyMode: 'lecture',
+        analogies: [],
+      })
     })
     hub.unmount()
   })
@@ -2083,6 +2089,10 @@ describe('CourseBundleSettings full branch coverage', () => {
     expect(updatePreferences).toHaveBeenCalledWith({ silentMode: true })
 
     // Sample preview: ok (skips <2-byte frame, plays >=2-byte frame, calls dispose)
+    // Disable silent mode first because preview is intentionally disabled when silentMode is on.
+    fireEvent.click(view.getByRole('switch', { name: en['settings.silentModeLabel'] }))
+    expect(updatePreferences).toHaveBeenCalledWith({ silentMode: false })
+
     fireEvent.click(view.getByTestId('course-settings-sample-btn'))
     await waitFor(() => {
       expect(disposeSpy).toHaveBeenCalledTimes(1)

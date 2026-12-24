@@ -21,7 +21,7 @@ import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-c
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-client-ui-commands/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
+import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
@@ -296,7 +296,11 @@ function createCourseStageActions(
       : {}),
     ...(typeof ctx.remote.course.exportCourse === 'function'
       ? {
-        exportCourse: format => ctx.remote.course.exportCourse({ sessionId, format }),
+        exportCourse: (format, language) => ctx.remote.course.exportCourse({
+          sessionId,
+          format,
+          ...(language === undefined ? {} : { language }),
+        }),
       }
       : {}),
     ...(typeof ctx.remote.course.transcribeVoice === 'function'
@@ -490,17 +494,35 @@ function resolveAccountSignIn(ctx: Context): AccountSignInFace | undefined {
   return undefined
 }
 
+interface UiWorkspaceFace {
+  openSession(target: SessionId): void
+}
+
+interface ContextWithUiWorkspace extends Context {
+  readonly uiWorkspace?: UiWorkspaceFace
+}
+
+function resolveUiWorkspace(ctx: Context): UiWorkspaceFace | undefined {
+  const candidate = (ctx as ContextWithUiWorkspace).get('uiWorkspace')
+  if (candidate !== undefined && typeof candidate.openSession === 'function') {
+    return candidate
+  }
+  return undefined
+}
+
 function createCourseStageTabInjected(
   ctx: Context,
   sessionId: SessionId,
   audioOutput: CourseAudioOutput,
   audioPreferences: CourseAudioPreferencesStore,
+  brain: ObservableSnapshot<CourseBrainSnapshot>,
   ttsStatus: ObservableSnapshot<CourseTtsStatus>,
   sttStatus: ObservableSnapshot<CourseSttStatus>,
   accountSignInAvailable: ObservableSnapshot<boolean>,
   setStageVisibility: (sessionId: SessionId, visible: boolean) => void,
 ): CourseStageTabInjected {
   return {
+    sessionId,
     courseActions: createCourseStageActions(ctx, sessionId, audioOutput),
     retainQaSession: (qaSessionId, signal) => retainCourseQaSession(
       ctx.sessions,
@@ -508,6 +530,7 @@ function createCourseStageTabInjected(
       qaSessionId,
       signal,
     ),
+    brain,
     audioOutput,
     audioPreferences,
     ttsStatus,
@@ -630,24 +653,12 @@ function registerUi(ctx: Context): void {
   }
   ctx.effect(() => () => { visibleStageSessions.set(new Set()) }, 'dsh-course: stage visibility')
 
-  // Decorate the Host `/course [topic]` command so bare `/course` or menu picks
-  // unlock browser audio synchronously and open the stage tab without a Host round-trip,
-  // while argued `/course <topic>` (+ attachments) runs on the Host and reveals the
-  // stage via `command/executed`.
-  ctx.effect(() => ctx.commandUi.decorate({
-    name: 'course',
-    available: () => true,
-    ui: {
-      kind: 'action',
-      run: (session) => {
-        void audioOutput.unlock()
-        ctx.sidebarRight.openTabIn(session.sessionId, COURSE_STAGE_KIND)
-      },
-    },
-  }), 'dsh-course: /course command decoration')
-
+  // Host `/course [topic]` accepts attachments (`input.attachments: true`), so do not
+  // register a client `kind: 'action'` decoration that would swallow bare `/course` +
+  // attachment submissions before they reach the Host. Reveal the stage on success.
   ctx.on('command/executed', (sessionId, name, result) => {
     if (name !== 'course' || result.kind !== 'success') return
+    void audioOutput.unlock()
     ctx.sidebarRight.openTabIn(sessionId, COURSE_STAGE_KIND)
   })
 
@@ -694,6 +705,7 @@ function registerUi(ctx: Context): void {
         sessionId,
         audioOutput,
         audioPreferences,
+        brainStream.state,
         ttsStatus.state,
         sttStatus.state,
         accountSignInAvailable,
@@ -815,14 +827,38 @@ function registerUi(ctx: Context): void {
     'dsh-course: bundle config panel',
   )
 
+  const openCourseSession = (targetSessionId: string, params?: CourseStageTabParams): void => {
+    const sid = targetSessionId as SessionId
+    const workspace = resolveUiWorkspace(ctx)
+    if (workspace !== undefined) {
+      workspace.openSession(sid)
+    } else {
+      ctx.get('layout')?.selectPanel(null)
+    }
+    ctx.sidebarRight.openTabIn(sid, COURSE_STAGE_KIND, params === undefined ? undefined : { params })
+  }
+
   const hubInjected: LearningHubPageInjected = {
     hooks: { brain: brainStream.state },
     onOpenCourseSession: (targetSessionId) => {
-      const sid = targetSessionId as SessionId
-      ctx.get('layout')?.selectPanel('conversation' as MainPanelId)
-      const sessionController = ctx.sessions as { select?: (id: SessionId) => void }
-      sessionController.select?.(sid)
-      ctx.sidebarRight.openTabIn(sid, COURSE_STAGE_KIND)
+      openCourseSession(targetSessionId)
+    },
+    onOpenStage: () => {
+      const targetSid = Object.keys(ctx.sessions.list.getSnapshot().byId)[0]
+      if (targetSid !== undefined) {
+        openCourseSession(targetSid)
+      }
+    },
+    onAskConcept: (label, sourceSessionId) => {
+      const targetSid = sourceSessionId
+        ?? Object.keys(ctx.sessions.list.getSnapshot().byId)[0]
+      if (targetSid !== undefined) {
+        const trimmed = label.trim()
+        openCourseSession(
+          targetSid,
+          trimmed.length > 0 ? { pendingSelectionExcerpt: trimmed } : undefined,
+        )
+      }
     },
     ...(typeof ctx.remote.course.reviewFlashcard === 'function'
       ? {

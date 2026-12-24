@@ -5,8 +5,32 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  overflow: hidden;
   background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-primary);
+}
+
+.sortRowDragging {
+  opacity: 0.6;
+}
+
+.clozeField {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.clozeStatusIcon {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.clozeStatusOk {
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.clozeStatusBad {
+  color: var(--dsw-alias-state-error-primary);
 }
 
 .header {

@@ -600,11 +600,15 @@ function applyStageMutation(
       let nextLayout = payload.layout ?? prevScene.layout
       let nextActiveIds: readonly string[]
       if (keepExisting) {
-        nextActiveIds = prevScene.activeModuleIds.includes(moduleId)
-          ? prevScene.activeModuleIds
-          : [...prevScene.activeModuleIds, moduleId]
-        if (payload.layout === undefined && nextActiveIds.length >= 2 && nextLayout === 'focus') {
-          nextLayout = 'split-horizontal'
+        if (payload.layout === 'focus') {
+          nextActiveIds = [moduleId, ...prevScene.activeModuleIds.filter(id => id !== moduleId)]
+        } else {
+          nextActiveIds = prevScene.activeModuleIds.includes(moduleId)
+            ? prevScene.activeModuleIds
+            : [...prevScene.activeModuleIds, moduleId]
+          if (payload.layout === undefined && nextActiveIds.length >= 2 && nextLayout === 'focus') {
+            nextLayout = 'split-horizontal'
+          }
         }
       } else if (nextLayout === 'gallery') {
         nextActiveIds = nextOrder
@@ -767,11 +771,17 @@ function applyStageMutation(
             runnable: nextRunnable,
             ...(nextLocalPath === undefined ? {} : { localPath: nextLocalPath }),
           }
+          const nextActiveFilePath =
+            payload.filePath !== undefined
+            && existingFile === undefined
+            && existing.activeFilePath !== null
+              ? existing.activeFilePath
+              : targetFilePath
           nextModule = {
             ...existing,
             beatId,
             title: nextTitle,
-            activeFilePath: targetFilePath,
+            activeFilePath: nextActiveFilePath,
             files: {
               ...existing.files,
               [targetFilePath]: nextFile,
@@ -1144,11 +1154,30 @@ export function transitionCourseState(
               },
             }
           }
-          const updatedActive = nextStage.activeModuleIds.includes(targetMod.moduleId)
-            ? nextStage.activeModuleIds
-            : (nextStage.layout === 'focus'
-              ? [targetMod.moduleId]
-              : [...nextStage.activeModuleIds, targetMod.moduleId])
+          let updatedActive: readonly string[]
+          if (nextStage.layout === 'focus') {
+            updatedActive = [targetMod.moduleId]
+          } else if (nextStage.layout === 'split-horizontal' || nextStage.layout === 'split-vertical') {
+            const existingIndex = nextStage.activeModuleIds.indexOf(targetMod.moduleId)
+            if (existingIndex === 0 || existingIndex === 1) {
+              updatedActive = nextStage.activeModuleIds
+            } else if (nextStage.activeModuleIds.length < 2) {
+              updatedActive = [...nextStage.activeModuleIds, targetMod.moduleId]
+            } else {
+              const firstActive = nextStage.activeModuleIds[0]
+              updatedActive = firstActive === undefined
+                ? [targetMod.moduleId]
+                : [
+                  firstActive,
+                  targetMod.moduleId,
+                  ...nextStage.activeModuleIds.slice(1).filter(id => id !== targetMod.moduleId),
+                ]
+            }
+          } else {
+            updatedActive = nextStage.activeModuleIds.includes(targetMod.moduleId)
+              ? nextStage.activeModuleIds
+              : [...nextStage.activeModuleIds, targetMod.moduleId]
+          }
           nextStage = {
             ...nextStage,
             activeModuleIds: updatedActive,
@@ -1319,6 +1348,7 @@ export function transitionCourseState(
           {
             checkpointId: current.checkpointId,
             beatId: current.beatId,
+            question: current.question,
             status: 'submitted',
             answer,
             elapsedMs,
@@ -1377,9 +1407,15 @@ export function transitionCourseState(
       const activeFile = state.code.activeFilePath === null
         ? undefined
         : state.code.files[state.code.activeFilePath]
+      const requestedBeatId = event.beatId?.trim()
+      const resolvedBeatId = requestedBeatId !== undefined
+        && requestedBeatId.length > 0
+        && state.beats.some(beat => beat.beatId === requestedBeatId)
+        ? requestedBeatId
+        : (state.beats.at(-1)?.beatId ?? null)
       const resumeCursor: ResumeCursor = {
         returnState: state.phase as ResumeCursor['returnState'],
-        beatId: state.beats.at(-1)?.beatId ?? null,
+        beatId: resolvedBeatId,
         activePane: state.activePane,
         mathStepId: state.math.highlightedStepId,
         codeFilePath: state.code.activeFilePath,

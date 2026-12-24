@@ -1924,7 +1924,17 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       }, exec.callId)
 
       const spokenText = args.spoken_script.trim()
-      const advisories = collectSpokenScriptAdvisories(spokenText)
+      const advisories = [...collectSpokenScriptAdvisories(spokenText)]
+      const requestedModuleId = args.sync_target?.module_id?.trim()
+      if (
+        requestedModuleId !== undefined
+        && requestedModuleId.length > 0
+        && result.state.stage?.modules[requestedModuleId] === undefined
+      ) {
+        advisories.push(
+          `sync_target.module_id "${requestedModuleId}" is not mounted on the stage; call stage_present first so visuals stay in sync with narration.`,
+        )
+      }
       return Promise.resolve({
         ok: true,
         beat_id: args.beat_id.trim(),

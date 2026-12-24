@@ -280,12 +280,12 @@ describe('brain-store.ts full behavior coverage', () => {
     await brain.addAnalogy('music')
     expect(notifications).toBe(1)
 
-    // Profile patch fallbacks: omitted fields preserve prior values; blank preferredLanguage falls back to 'zh'
+    // Profile patch fallbacks: omitted fields preserve prior values; blank preferredLanguage stays unset ('')
     const updated1 = await brain.updateProfile({ preferredLanguage: 'en' })
     expect(updated1.preferredLanguage).toBe('en')
     expect(updated1.analogies).toEqual(['music'])
     const updated2 = await brain.updateProfile({ preferredLanguage: '   ', displayName: 'Ada', background: 'Physics' })
-    expect(updated2.preferredLanguage).toBe('zh')
+    expect(updated2.preferredLanguage).toBe('')
     expect(updated2.displayName).toBe('Ada')
     expect(updated2.background).toBe('Physics')
     const updated3 = await brain.updateProfile({ analogies: ['cooking', 'cooking', '  '] })
@@ -301,7 +301,7 @@ describe('brain-store.ts full behavior coverage', () => {
       prerequisiteIds: ['   ', 'valid-prereq'],
     })
     expect(fallbackNode.conceptId).toMatch(/^concept-\d+$/)
-    expect(fallbackNode.domain).toBe('general')
+    expect(fallbackNode.domain).toBe('course')
     expect(fallbackNode.score).toBe(1)
     expect(fallbackNode.attempts).toBe(1)
 
@@ -375,10 +375,10 @@ describe('brain-store.ts full behavior coverage', () => {
       topic: 'Wave Optics',
     }).state
     brain.syncCourseState('sess-optics-1234', planningState, 'START_PLANNING')
-    expect(brain.getSnapshot().courses[0]?.courseId).toBe('course-sess-opt')
+    expect(brain.getSnapshot().courses[0]?.courseId).toBe('planning-wave-optics')
     // Re-syncing PLANNING over an existing course preserves existing courseId
     brain.syncCourseState('sess-optics-1234', planningState, 'START_PLANNING')
-    expect(brain.getSnapshot().courses[0]?.courseId).toBe('course-sess-opt')
+    expect(brain.getSnapshot().courses[0]?.courseId).toBe('planning-wave-optics')
 
     // Sync completed course with summary and math step, then re-sync without summary and complete again (dedup card)
     let teaching: CourseState = transitionCourseState(createInitialCourseState(), {
@@ -417,7 +417,7 @@ describe('brain-store.ts full behavior coverage', () => {
     brain.syncCourseState('sess-acoustics', secondCourse, 'START_PLANNING')
 
     const snap = brain.getSnapshot(now + 10_000)
-    expect(snap.courses.length).toBe(2)
+    expect(snap.courses.length).toBe(3)
     expect(snap.cards.length).toBeGreaterThanOrEqual(2)
     expect(brain.getDueCards().length).toBeGreaterThanOrEqual(1)
 
@@ -435,15 +435,15 @@ describe('brain-store.ts full behavior coverage', () => {
   })
 
   it('covers storageDomain open failure and persist error wrapping for CourseError, Error, and non-Error', async () => {
-    const warn = vi.fn()
+    const errorLog = vi.fn()
     const failOpenStore = createFakeStorageDomain({ failOpen: new Error('permission denied') })
     const openFailCtx = new Context()
     openFailCtx.provide('storageDomain', failOpenStore.facility as never)
-    vi.spyOn(openFailCtx.logger, 'warn').mockImplementation(warn)
+    vi.spyOn(openFailCtx.logger, 'error').mockImplementation(errorLog)
 
     const brainFailOpen = new CourseBrainStore()
     await brainFailOpen.open(openFailCtx)
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('permission denied'))
+    expect(errorLog).toHaveBeenCalledWith(expect.stringContaining('permission denied'))
     await brainFailOpen.close()
 
     let nextFailure: Error | string | CourseError | null = null
@@ -492,7 +492,8 @@ describe('brain-store.ts full behavior coverage', () => {
     }).state
     brain.syncCourseState('sess-thermo', planningOnly, 'START_PLANNING')
     await brain.flush()
-    expect(flakyStore.tables['course_library']?.has('sess-thermo')).toBe(true)
+    const savedThermo = [...(flakyStore.tables['course_library']?.values() ?? [])] as Array<{ sessionId?: string }>
+    expect(savedThermo.some(item => item.sessionId === 'sess-thermo')).toBe(true)
     await brain.close()
   })
 })

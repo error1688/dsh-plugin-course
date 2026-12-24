@@ -26,6 +26,7 @@ export interface CourseWidgetComponentProps extends PropsLocale<typeof NS> {
   readonly onWidgetAction?: ((event: WidgetActionEvent) => void | Promise<void>) | undefined
   readonly onTranscribeVoice?: CourseVoiceTranscriber | undefined
   readonly hostSttAvailable?: boolean | undefined
+  readonly isCompleted?: boolean | undefined
 }
 
 const LazyWhiteboardWidget = lazy(() => import('./WhiteboardWidget.tsx'))
@@ -89,6 +90,7 @@ export function WidgetRegistry({
   onWidgetAction,
   onTranscribeVoice,
   hostSttAvailable,
+  isCompleted = false,
   t,
 }: CourseWidgetComponentProps): ReactNode {
   const handleFallbackAsk = useCallback(() => {
@@ -146,6 +148,7 @@ export function WidgetRegistry({
             module={module}
             onAskAnchor={onAskAnchor}
             onWidgetAction={onWidgetAction}
+            isCompleted={isCompleted}
             t={t}
           />
         )
@@ -157,6 +160,7 @@ export function WidgetRegistry({
             onWidgetAction={onWidgetAction}
             onTranscribeVoice={onTranscribeVoice}
             hostSttAvailable={hostSttAvailable}
+            isCompleted={isCompleted}
             t={t}
           />
         )

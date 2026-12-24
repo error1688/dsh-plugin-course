@@ -118,6 +118,7 @@ describe('CourseService explicit state machine', () => {
       {
         checkpointId: 'cp-1',
         beatId: 'beat-2',
+        question: '快速排序的平均时间复杂度是多少？',
         status: 'submitted',
         answer: 'B',
         elapsedMs: 4200,

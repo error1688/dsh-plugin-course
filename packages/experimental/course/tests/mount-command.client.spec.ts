@@ -182,22 +182,15 @@ describe('mountCourse, /course command, hot-enable projection refresh, and tab t
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('reading the projections of "failing" failed: Error: offline'))
     })
 
-    // 2. /course command decoration opens course-stage tab for invoking session,
-    //    and `command/executed` opens the stage on Host `/course <topic>` success only.
-    expect(commandDecoration!.name).toBe('course')
-    expect(commandDecoration!.available({ sessionId: SessionId('held') })).toBe(true)
-    expect(commandDecoration!.ui.kind).toBe('action')
-    if (commandDecoration!.ui.kind === 'action') {
-      commandDecoration!.ui.run({ sessionId: SessionId('held') })
-    }
-    expect(openTabIn).toHaveBeenCalledTimes(1)
-    expect(openTabIn).toHaveBeenLastCalledWith(SessionId('held'), COURSE_STAGE_KIND)
+    // 2. Host `/course` bypasses client action decoration so bare `/course` + attachments
+    //    reaches the Host handler, and `command/executed` opens the stage on success only.
+    expect(commandDecoration).toBeUndefined()
 
     ctx.emit('command/executed' as never, SessionId('held'), 'other', { kind: 'success', text: 'ok' })
     ctx.emit('command/executed' as never, SessionId('held'), 'course', { kind: 'error', text: 'busy' })
-    expect(openTabIn).toHaveBeenCalledTimes(1)
+    expect(openTabIn).toHaveBeenCalledTimes(0)
     ctx.emit('command/executed' as never, SessionId('held'), 'course', { kind: 'success', text: 'started' })
-    expect(openTabIn).toHaveBeenCalledTimes(2)
+    expect(openTabIn).toHaveBeenCalledTimes(1)
     expect(openTabIn).toHaveBeenLastCalledWith(SessionId('held'), COURSE_STAGE_KIND)
 
     // 2b. Optional global shortcut registration (web:linux intentionally omitted)
@@ -210,7 +203,7 @@ describe('mountCourse, /course command, hot-enable projection refresh, and tab t
     const handledShortcut = registeredShortcut?.resolve({ target: null })
     expect(handledShortcut?.status).toBe('handled')
     if (handledShortcut?.status === 'handled') handledShortcut.run()
-    expect(openTabIn).toHaveBeenCalledTimes(3)
+    expect(openTabIn).toHaveBeenCalledTimes(2)
 
     // 3. Slots, workspace integrations, and tab definition registered
     expect(tabDefinition!.id).toBe(COURSE_STAGE_ID)
@@ -291,7 +284,7 @@ describe('mountCourse, /course command, hot-enable projection refresh, and tab t
     await fiber.dispose()
     expect(slotRecords.size).toBe(0)
     expect(unregisterTabs).toHaveBeenCalledOnce()
-    expect(unregisterCommand).toHaveBeenCalledOnce()
+    expect(unregisterCommand).not.toHaveBeenCalled()
     expect(unregisterShortcut).toHaveBeenCalledOnce()
     expect(unregisterLocale).toHaveBeenCalledOnce()
     expect(remote.unmounted).toHaveBeenCalledOnce()

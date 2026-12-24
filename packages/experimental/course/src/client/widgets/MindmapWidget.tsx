@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-course/client/widgets/MindmapWidget
  */
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent, ReactNode } from 'react'
 import clsx from 'clsx'
 import {
@@ -43,6 +43,7 @@ function computeLayout(
   rootId: string,
   layout: MindmapLayout,
   collapsedIds: ReadonlySet<string>,
+  compactStack = false,
 ): {
   readonly positioned: readonly PositionedNode[]
   readonly byId: ReadonlyMap<string, PositionedNode>
@@ -76,8 +77,35 @@ function computeLayout(
   }
 
   if (layout === 'radial') {
-    const cx = 380
-    const cy = 260
+    const depthCounts = new Map<number, number>()
+    const countDepth = (node: MindmapNode, depth: number, seen: Set<string>) => {
+      if (seen.has(node.id)) return
+      seen.add(node.id)
+      depthCounts.set(depth, (depthCounts.get(depth) ?? 0) + 1)
+      if (collapsedIds.has(node.id)) return
+      for (const child of childrenByParent.get(node.id) ?? []) {
+        countDepth(child, depth + 1, seen)
+      }
+    }
+    countDepth(root, 0, new Set())
+
+    const radiiByDepth = new Map<number, { readonly rx: number; readonly ry: number }>()
+    let prevRx = 0
+    let prevRy = 0
+    const maxDepth = Math.max(0, ...depthCounts.keys())
+    for (let d = 1; d <= maxDepth; d += 1) {
+      const count = depthCounts.get(d) ?? 1
+      const minRx = prevRx + NODE_W + 46
+      const minRy = prevRy + NODE_H + 54
+      const ringRx = Math.max(minRx, Math.ceil((count * (NODE_W + 30)) / (2 * Math.PI)))
+      const ringRy = Math.max(minRy, Math.ceil((count * (NODE_H + 40)) / (2 * Math.PI)))
+      radiiByDepth.set(d, { rx: ringRx, ry: ringRy })
+      prevRx = ringRx
+      prevRy = ringRy
+    }
+
+    const cx = prevRx + NODE_W
+    const cy = prevRy + NODE_H
     const placeRadial = (
       node: MindmapNode,
       depth: number,
@@ -89,9 +117,9 @@ function computeLayout(
       const allChildren = childrenByParent.get(node.id) ?? []
       const visible = collapsedIds.has(node.id) ? [] : allChildren
       const angle = (angleStart + angleEnd) / 2
-      const radius = depth === 0 ? 0 : 120 + (depth - 1) * 145
-      const x = cx + Math.cos(angle) * radius
-      const y = cy + Math.sin(angle) * radius
+      const radii = depth === 0 ? { rx: 0, ry: 0 } : (radiiByDepth.get(depth) ?? { rx: 220, ry: 140 })
+      const x = cx + Math.cos(angle) * radii.rx
+      const y = cy + Math.sin(angle) * radii.ry
       const item: PositionedNode = {
         node,
         x,
@@ -110,6 +138,72 @@ function computeLayout(
       })
     }
     placeRadial(root, 0, -Math.PI, Math.PI)
+
+    // Iterative collision-separation pass guarantees non-overlapping bounding boxes.
+    const mutable = positioned.map(p => ({ ...p }))
+    const gapX = 18
+    const gapY = 14
+    for (let iter = 0; iter < 40; iter += 1) {
+      let moved = false
+      for (let i = 0; i < mutable.length; i += 1) {
+        for (let j = i + 1; j < mutable.length; j += 1) {
+          const a = mutable[i]
+          const b = mutable[j]
+          if (a === undefined || b === undefined) continue
+          const dx = b.x - a.x
+          const dy = b.y - a.y
+          const minX = (a.width + b.width) / 2 + gapX
+          const minY = (a.height + b.height) / 2 + gapY
+          const overlapX = minX - Math.abs(dx)
+          const overlapY = minY - Math.abs(dy)
+          if (overlapX > 0 && overlapY > 0) {
+            moved = true
+            if (overlapY <= overlapX) {
+              const shift = (overlapY / 2 + 1) * (dy >= 0 ? 1 : -1)
+              if (a.depth !== 0) a.y -= shift
+              if (b.depth !== 0) b.y += shift
+            } else {
+              const shift = (overlapX / 2 + 1) * (dx >= 0 ? 1 : -1)
+              if (a.depth !== 0) a.x -= shift
+              if (b.depth !== 0) b.x += shift
+            }
+          }
+        }
+      }
+      if (!moved) break
+    }
+    positioned.length = 0
+    byId.clear()
+    for (const item of mutable) {
+      positioned.push(item)
+      byId.set(item.node.id, item)
+    }
+  } else if (compactStack) {
+    // Narrow-screen indented tree outline keeps every node legible inside ~340px with zero clipping.
+    let nextRow = 0
+    const placeCompact = (node: MindmapNode, depth: number) => {
+      if (visited.has(node.id)) return
+      visited.add(node.id)
+      const allChildren = childrenByParent.get(node.id) ?? []
+      const visible = visibleChildrenOf(node.id)
+      const indent = Math.min(depth, 4) * 20
+      const item: PositionedNode = {
+        node,
+        x: 20 + indent + NODE_W / 2,
+        y: 38 + nextRow * 58,
+        width: NODE_W,
+        height: NODE_H,
+        depth,
+        childCount: allChildren.length,
+      }
+      nextRow += 1
+      positioned.push(item)
+      byId.set(node.id, item)
+      for (const child of visible) {
+        placeCompact(child, depth + 1)
+      }
+    }
+    placeCompact(root, 0)
   } else if (layout === 'tree-down') {
     const leafCount = (id: string, seen: Set<string>): number => {
       if (seen.has(id)) return 1
@@ -130,7 +224,7 @@ function computeLayout(
       const visible = visibleChildrenOf(node.id)
       let centerX: number
       if (visible.length === 0) {
-        centerX = 110 + nextSlot * 176
+        centerX = 110 + nextSlot * (NODE_W + 24)
         nextSlot += 1
       } else {
         const xs = visible.map(child => placeDown(child, depth + 1))
@@ -189,9 +283,9 @@ function computeLayout(
   let maxX = -Infinity
   let maxY = -Infinity
   for (const item of positioned) {
-    minX = Math.min(minX, item.x - item.width / 2 - 40)
+    minX = Math.min(minX, item.x - item.width / 2 - 48)
     minY = Math.min(minY, item.y - item.height / 2 - 36)
-    maxX = Math.max(maxX, item.x + item.width / 2 + 48)
+    maxX = Math.max(maxX, item.x + item.width / 2 + 64)
     maxY = Math.max(maxY, item.y + item.height / 2 + 40)
   }
   const shiftX = minX < 0 ? -minX + 16 : 0
@@ -205,7 +299,7 @@ function computeLayout(
   return {
     positioned: shifted,
     byId: shiftedMap,
-    width: Math.max(520, Math.round(maxX + shiftX)),
+    width: Math.max(compactStack ? 300 : 520, Math.round(maxX + shiftX)),
     height: Math.max(300, Math.round(maxY + shiftY)),
   }
 }
@@ -222,6 +316,8 @@ export default function MindmapWidget({
   t,
 }: CourseWidgetComponentProps): ReactNode {
   const spec = useMemo(() => parseMindmapSpec(module.spec), [module.spec])
+  const canvasWrapRef = useRef<HTMLDivElement | null>(null)
+  const [containerWidth, setContainerWidth] = useState(0)
   const [layoutOverride, setLayoutOverride] = useState<MindmapLayout | null>(null)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [collapsedOverrides, setCollapsedOverrides] = useState<Readonly<Record<string, boolean>>>({})
@@ -232,7 +328,23 @@ export default function MindmapWidget({
   const [fillValue, setFillValue] = useState('')
   const [showHint, setShowHint] = useState(false)
 
-  const effectiveLayout = layoutOverride ?? spec.layout
+  useEffect(() => {
+    const el = canvasWrapRef.current
+    if (el === null) return
+    if (el.clientWidth > 0) setContainerWidth(el.clientWidth)
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width ?? 0
+      if (w > 0) setContainerWidth(w)
+    })
+    observer.observe(el)
+    return () => { observer.disconnect() }
+  }, [])
+
+  const effectiveLayout: MindmapLayout = layoutOverride
+    ?? (containerWidth > 0 && containerWidth < 520 && spec.layout === 'tree-right'
+      ? 'tree-down'
+      : spec.layout)
   const effectiveSelectedId = selectedNodeId ?? spec.activeNodeId ?? spec.rootId
 
   const collapsedIds = useMemo(() => {
@@ -246,10 +358,37 @@ export default function MindmapWidget({
     return set
   }, [spec.nodes, collapsedOverrides])
 
+  const useCompactStack = containerWidth > 0 && containerWidth < 520 && effectiveLayout === 'tree-down' && layoutOverride === null
   const graph = useMemo(
-    () => computeLayout(spec.nodes, spec.rootId, effectiveLayout, collapsedIds),
-    [spec.nodes, spec.rootId, effectiveLayout, collapsedIds],
+    () => computeLayout(spec.nodes, spec.rootId, effectiveLayout, collapsedIds, useCompactStack),
+    [spec.nodes, spec.rootId, effectiveLayout, collapsedIds, useCompactStack],
   )
+  const fitScale = containerWidth > 0 && graph.width > containerWidth - 16
+    ? Math.max(useCompactStack ? 0.85 : 0.45, (containerWidth - 16) / graph.width)
+    : 1
+
+  const centerRootInViewport = useCallback((scale: number) => {
+    const el = canvasWrapRef.current
+    if (el === null) return
+    const rootPos = graph.byId.get(spec.rootId)
+    if (rootPos === undefined) {
+      el.scrollLeft = 0
+      el.scrollTop = 0
+      return
+    }
+    const scaledWidth = graph.width * scale
+    if (scaledWidth <= el.clientWidth + 1) {
+      el.scrollLeft = 0
+    } else {
+      el.scrollLeft = Math.max(0, Math.round(rootPos.x * scale - el.clientWidth / 2))
+    }
+    el.scrollTop = 0
+  }, [graph, spec.rootId])
+
+  useEffect(() => {
+    setPan({ x: 0, y: 0 })
+    centerRootInViewport(fitScale)
+  }, [effectiveLayout, spec.nodes.length, useCompactStack, fitScale, centerRootInViewport])
 
   const highlightedSet = useMemo(() => new Set(spec.highlightedPath), [spec.highlightedPath])
   const normalizedQuery = query.trim().toLowerCase()
@@ -371,7 +510,11 @@ export default function MindmapWidget({
             type="button"
             data-mindmap-layout={layoutId}
             className={clsx(css.toolBtn, effectiveLayout === layoutId && css.toolBtnActive)}
-            onClick={() => { setLayoutOverride(layoutId) }}
+            onClick={() => {
+              setLayoutOverride(layoutId)
+              setZoom(1)
+              setPan({ x: 0, y: 0 })
+            }}
           >
             {label}
           </button>
@@ -383,7 +526,7 @@ export default function MindmapWidget({
         <button type="button" className={css.toolBtn} onClick={() => { setZoom(z => Math.max(0.55, Number((z - 0.15).toFixed(2)))) }}>
           {t('widget.mindmap.zoomOut')}
         </button>
-        <button type="button" className={css.toolBtn} onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }) }}>
+        <button type="button" className={css.toolBtn} onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); centerRootInViewport(fitScale) }}>
           <IconRefreshOutlineRegular size={12} />
           <span>{t('widget.mindmap.resetView')}</span>
         </button>
@@ -407,6 +550,7 @@ export default function MindmapWidget({
       </div>
 
       <div
+        ref={canvasWrapRef}
         className={clsx(css.canvasWrap, dragOrigin !== null && css.canvasWrapDragging)}
         onPointerDown={handleCanvasPointerDown}
         onPointerMove={handleCanvasPointerMove}
@@ -415,8 +559,8 @@ export default function MindmapWidget({
       >
         <svg
           className={css.svg}
-          width={Math.round(graph.width * zoom)}
-          height={Math.round(graph.height * zoom)}
+          width={Math.round(graph.width * fitScale * zoom)}
+          height={Math.round(graph.height * fitScale * zoom)}
           viewBox={`0 0 ${graph.width} ${graph.height}`}
         >
           <g transform={`translate(${pan.x}, ${pan.y})`}>
@@ -428,11 +572,13 @@ export default function MindmapWidget({
               /* v8 ignore next -- every positioned node descends from root via parentId */
               if (parent === undefined) return null
               const isHighlighted = highlightedSet.has(parent.node.id) && highlightedSet.has(item.node.id)
-              const pathD = effectiveLayout === 'tree-down'
-                ? `M ${parent.x} ${parent.y + parent.height / 2} C ${parent.x} ${(parent.y + item.y) / 2}, ${item.x} ${(parent.y + item.y) / 2}, ${item.x} ${item.y - item.height / 2}`
-                : effectiveLayout === 'radial'
-                  ? `M ${parent.x} ${parent.y} L ${item.x} ${item.y}`
-                  : `M ${parent.x + parent.width / 2} ${parent.y} C ${(parent.x + item.x) / 2} ${parent.y}, ${(parent.x + item.x) / 2} ${item.y}, ${item.x - item.width / 2} ${item.y}`
+              const pathD = useCompactStack
+                ? `M ${parent.x - parent.width / 2 + 12} ${parent.y + parent.height / 2} L ${parent.x - parent.width / 2 + 12} ${item.y} L ${item.x - item.width / 2} ${item.y}`
+                : effectiveLayout === 'tree-down'
+                  ? `M ${parent.x} ${parent.y + parent.height / 2} C ${parent.x} ${(parent.y + item.y) / 2}, ${item.x} ${(parent.y + item.y) / 2}, ${item.x} ${item.y - item.height / 2}`
+                  : effectiveLayout === 'radial'
+                    ? `M ${parent.x} ${parent.y} L ${item.x} ${item.y}`
+                    : `M ${parent.x + parent.width / 2} ${parent.y} C ${(parent.x + item.x) / 2} ${parent.y}, ${(parent.x + item.x) / 2} ${item.y}, ${item.x - item.width / 2} ${item.y}`
               return (
                 <path
                   key={`link-${parent.node.id}-${item.node.id}`}

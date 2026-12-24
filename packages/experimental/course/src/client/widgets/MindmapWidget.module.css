@@ -5,6 +5,7 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  overflow: hidden;
   background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-primary);
 }
@@ -99,6 +100,7 @@
 .canvasWrap {
   position: relative;
   flex: 1 1 auto;
+  min-width: 0;
   min-height: 240px;
   overflow: auto;
   background: var(--dsw-alias-card-fill);
@@ -111,8 +113,8 @@
 
 .svg {
   display: block;
-  min-width: 100%;
-  min-height: 100%;
+  max-width: none;
+  margin: 0 auto;
 }
 
 .edgePath {

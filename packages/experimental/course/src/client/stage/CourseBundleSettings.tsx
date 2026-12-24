@@ -255,7 +255,7 @@ export function CourseBundleSettings({
             <Button
               variant="outline"
               size="sm"
-              disabled={!ttsReady}
+              disabled={!ttsReady || prefs.silentMode}
               data-testid="course-settings-sample-btn"
               onClick={handleSampleClick}
             >

@@ -57,13 +57,30 @@ export default function RoleplayStageWidget({
   onWidgetAction,
   onTranscribeVoice,
   hostSttAvailable,
+  isCompleted = false,
   t,
 }: CourseWidgetComponentProps): ReactNode {
   const spec = useMemo(() => parseRoleplaySpec(module.spec), [module.spec])
   const [hideTranslationsOverride, setHideTranslationsOverride] = useState<boolean | null>(null)
   const [phrasebookOpen, setPhrasebookOpen] = useState(false)
   const [replyDraft, setReplyDraft] = useState('')
+  const [usedSuggestions, setUsedSuggestions] = useState<ReadonlySet<string>>(() => new Set())
   const stageBodyRef = useRef<HTMLDivElement | null>(null)
+
+  const normalizedLearnerName = spec.learnerRole.name.trim().toLowerCase()
+  const youLabel = t('widget.roleplay.you')
+  const learnerDisplayName = (
+    normalizedLearnerName === youLabel.trim().toLowerCase()
+    || normalizedLearnerName === 'you'
+    || normalizedLearnerName === '你'
+  )
+    ? spec.learnerRole.name
+    : `${spec.learnerRole.name} (${youLabel})`
+
+  const remainingSuggestions = useMemo(
+    () => spec.suggestedReplies.filter(reply => !usedSuggestions.has(reply.trim())),
+    [spec.suggestedReplies, usedSuggestions],
+  )
 
   const hideTranslations = hideTranslationsOverride ?? spec.hideTranslations
   const doneCount = useMemo(
@@ -76,8 +93,14 @@ export default function RoleplayStageWidget({
 
   const handleSendReply = useCallback(() => {
     const trimmed = replyDraft.trim()
-    if (trimmed.length === 0 || onWidgetAction === undefined) return
+    if (isCompleted || trimmed.length === 0 || onWidgetAction === undefined) return
     setReplyDraft('')
+    setUsedSuggestions((prev) => {
+      if (prev.has(trimmed)) return prev
+      const next = new Set(prev)
+      next.add(trimmed)
+      return next
+    })
     void onWidgetAction({
       moduleId: module.moduleId,
       widgetType: module.widgetType,
@@ -224,7 +247,7 @@ export default function RoleplayStageWidget({
                 {initialsOf(spec.learnerRole.name, spec.learnerRole.avatarLabel)}
               </span>
               <div className={css.castMeta}>
-                <span className={css.castName}>{`${spec.learnerRole.name} (${t('widget.roleplay.you')})`}</span>
+                <span className={css.castName}>{learnerDisplayName}</span>
                 <span className={css.castRole}>{spec.learnerRole.goal ?? spec.learnerRole.role}</span>
               </div>
             </div>
@@ -306,11 +329,11 @@ export default function RoleplayStageWidget({
       </div>
 
       <footer className={css.composer}>
-        {spec.suggestedReplies.length > 0 && (
+        {!isCompleted && remainingSuggestions.length > 0 && (
           <div className={css.suggestionRow}>
-            {spec.suggestedReplies.map((reply, idx) => (
+            {remainingSuggestions.map((reply, idx) => (
               <button
-                key={idx}
+                key={`${reply}-${idx}`}
                 type="button"
                 className={css.suggestionChip}
                 onClick={() => { setReplyDraft(reply) }}
@@ -325,7 +348,8 @@ export default function RoleplayStageWidget({
             type="text"
             className={css.replyInput}
             data-testid="roleplay-reply-input"
-            placeholder={t('widget.roleplay.replyPlaceholder')}
+            disabled={isCompleted}
+            placeholder={t(isCompleted ? 'stage.phaseCompleted' : 'widget.roleplay.replyPlaceholder')}
             value={replyDraft}
             onChange={(e) => { setReplyDraft(e.target.value) }}
             onKeyDown={(e) => {
@@ -339,6 +363,7 @@ export default function RoleplayStageWidget({
             onTranscript={handleVoiceTranscript}
             onTranscribeVoice={onTranscribeVoice}
             hostSttAvailable={hostSttAvailable}
+            disabled={isCompleted}
             testId="roleplay-voice-btn"
             t={t}
           />
@@ -348,7 +373,7 @@ export default function RoleplayStageWidget({
               className={css.sendBtn}
               aria-label={sendReplyLabel}
               data-testid="roleplay-send-btn"
-              disabled={replyDraft.trim().length === 0 || onWidgetAction === undefined}
+              disabled={isCompleted || replyDraft.trim().length === 0 || onWidgetAction === undefined}
               onClick={handleSendReply}
             >
               <IconSendOutlineRegular size={13} />

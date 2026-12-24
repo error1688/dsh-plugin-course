@@ -233,6 +233,12 @@ export function QaOverlay({
 
         {liveSession !== undefined ? (
           <>
+            {question.trim().length > 0 && (
+              <div className={css.questionBanner} data-testid="course-qa-question-banner">
+                <span className={css.questionBannerLabel}>{t('qa.yourQuestion')}</span>
+                <span className={css.questionBannerText}>{question.trim()}</span>
+              </div>
+            )}
             <div className={css.liveBody} data-testid="course-qa-live-container">
               {liveState.phase === 'loading' && (
                 <div className={css.liveStatus} role="status">

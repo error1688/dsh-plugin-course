@@ -12,6 +12,7 @@ import {
   estimateSpokenDurationMs,
 } from '../../tts-types.ts'
 import type {
+  PcmAudioChunk,
   TtsBackend,
   TtsBackendKind,
   TtsPreparedAudio,
@@ -84,6 +85,70 @@ export interface TtsQueueOptions {
   readonly defaultVoice?: string | undefined
 }
 
+const MAX_AUDIO_CACHE_ENTRIES = 64
+
+function createReplayablePcmStream(
+  base: Extract<TtsPreparedAudio, { readonly kind: 'pcm-stream' }>,
+  recorded: readonly PcmAudioChunk[],
+): Extract<TtsPreparedAudio, { readonly kind: 'pcm-stream' }> {
+  return {
+    ...base,
+    chunks: {
+      [Symbol.asyncIterator](): AsyncIterator<PcmAudioChunk> {
+        let index = 0
+        return {
+          next(): Promise<IteratorResult<PcmAudioChunk>> {
+            const chunk = recorded[index]
+            if (chunk === undefined) return Promise.resolve({ value: undefined, done: true })
+            index += 1
+            return Promise.resolve({ value: chunk, done: false })
+          },
+        }
+      },
+    },
+  }
+}
+
+function recordReplayablePcmStream(
+  base: Extract<TtsPreparedAudio, { readonly kind: 'pcm-stream' }>,
+  onComplete: (chunks: readonly PcmAudioChunk[]) => void,
+): Extract<TtsPreparedAudio, { readonly kind: 'pcm-stream' }> {
+  return {
+    ...base,
+    chunks: {
+      [Symbol.asyncIterator](): AsyncIterator<PcmAudioChunk> {
+        const inner = base.chunks[Symbol.asyncIterator]()
+        const recorded: PcmAudioChunk[] = []
+        let finished = false
+        let failedOrAborted = false
+        return {
+          async next(): Promise<IteratorResult<PcmAudioChunk>> {
+            try {
+              const step = await inner.next()
+              if (step.done) {
+                if (!finished && !failedOrAborted && recorded.length > 0) {
+                  finished = true
+                  onComplete(recorded)
+                }
+                return step
+              }
+              recorded.push(step.value)
+              return step
+            } catch (err) {
+              failedOrAborted = true
+              throw err
+            }
+          },
+          return(): Promise<IteratorResult<PcmAudioChunk>> {
+            failedOrAborted = true
+            return inner.return?.() ?? Promise.resolve({ value: undefined, done: true })
+          },
+        }
+      },
+    },
+  }
+}
+
 interface PrefetchEntry {
   readonly index: number
   readonly beatId: string
@@ -112,6 +177,7 @@ export class TtsQueue {
 
   private beats: readonly TtsQueueBeat[] = []
   private readonly prefetches = new Map<number, PrefetchEntry>()
+  private readonly audioCache = new Map<string, TtsPreparedAudio>()
   private readonly listeners = new Set<() => void>()
 
   private status: TtsQueueStatus = 'idle'
@@ -370,6 +436,7 @@ export class TtsQueue {
     if (this.disposed) return
     this.disposed = true
     this.stop()
+    this.audioCache.clear()
     this.listeners.clear()
   }
 
@@ -490,6 +557,14 @@ export class TtsQueue {
       return { audio, degraded: false, warning: null }
     }
 
+    const cacheKey = `${request.beatId}\0${request.voice ?? ''}\0${speechRate.toFixed(2)}\0${request.text}`
+    const cached = this.audioCache.get(cacheKey)
+    if (cached !== undefined) {
+      this.audioCache.delete(cacheKey)
+      this.audioCache.set(cacheKey, cached)
+      return { audio: cached, degraded: false, warning: null }
+    }
+
     let warning: string | null = null
     let degraded = false
 
@@ -502,6 +577,23 @@ export class TtsQueue {
       if (!backend.isAvailable()) continue
       try {
         const audio = await backend.synthesize(request, signal)
+        if (primary && audio.kind !== 'silent') {
+          const storeCached = (entry: TtsPreparedAudio): void => {
+            if (this.disposed) return
+            if (this.audioCache.size >= MAX_AUDIO_CACHE_ENTRIES) {
+              const oldestKey = this.audioCache.keys().next().value
+              if (oldestKey !== undefined) this.audioCache.delete(oldestKey)
+            }
+            this.audioCache.set(cacheKey, entry)
+          }
+          if (audio.kind === 'pcm-stream') {
+            const wrapped = recordReplayablePcmStream(audio, (chunks) => {
+              storeCached(createReplayablePcmStream(audio, chunks))
+            })
+            return { audio: wrapped, degraded: false, warning: null }
+          }
+          storeCached(audio)
+        }
         return { audio, degraded: primary ? false : degraded, warning: primary ? null : warning }
       } catch (error) {
         if (signal.aborted) {

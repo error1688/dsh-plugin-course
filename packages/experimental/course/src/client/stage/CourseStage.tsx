@@ -63,7 +63,7 @@ import type {
   SimStageState,
   StageLayout,
 } from '../../types.ts'
-import { buildCourseExportArtifact } from '../../export.ts'
+import { buildCourseExportArtifact, type CourseStudyCard } from '../../export.ts'
 import {
   clearStageQuestion,
   createBeatPlayerState,
@@ -149,12 +149,14 @@ export { resolveDisplayedTtsBackend } from './stage-helpers.ts'
 import css from './CourseStage.module.css'
 
 /** Container width breakpoint (px) below which the stage defaults to single-pane Focus mode. */
-const NARROW_STAGE_BREAKPOINT_PX = 780
+const NARROW_STAGE_BREAKPOINT_PX = 640
 
 /** Standalone props for {@link CourseStageView}. */
 export interface CourseStageViewProps extends PropsLocale<typeof NS>, CourseStageSurfaceCallbacks {
   /** Live backend projection from `useProjection('course')`; absent/null shows the Idle landing view. */
   readonly projection?: CourseState | null | undefined
+  /** Optional session-scoped flashcards stored in `course-brain` (e.g. `learner_memory`). */
+  readonly extraFlashcards?: readonly CourseStudyCard[] | undefined
   /** Initial data source preference (`'auto'` uses live projection when active, else Idle hero). */
   readonly initialSourcePreference?: StageSourcePreference | undefined
   /** Mock course script played in Mock demo mode; defaults to {@link MOCK_PENDULUM_COURSE_SCRIPT}. */
@@ -209,6 +211,7 @@ export interface CourseStageViewProps extends PropsLocale<typeof NS>, CourseStag
   readonly onRaiseHand?: ((
     anchor: QaAnchor,
     detail?: {
+      readonly beatId?: string | undefined
       readonly question?: string | undefined
       readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>
       readonly audioOffsetMs: number
@@ -318,6 +321,7 @@ function SteeringChipButton({
  */
 export function CourseStageView({
   projection = null,
+  extraFlashcards,
   initialSourcePreference = 'auto',
   script = MOCK_PENDULUM_COURSE_SCRIPT,
   theme,
@@ -677,12 +681,39 @@ export function CourseStageView({
       paneOverride: null,
       selectedMathStepId: null,
     }))
+    setSelectedModuleId(null)
   }, [
     isLive,
     effectiveLiveProjection?.activePane,
     effectiveLiveProjection?.math.highlightedStepId,
+    effectiveLiveProjection?.stage?.activeModuleIds[0],
+    effectiveLiveProjection?.stage?.moduleOrder.length,
     effectiveLiveProjection?.beats.length,
   ])
+
+  useEffect(() => {
+    if (!isLive || effectiveLiveProjection?.stage === undefined) return
+    setDynamicLayoutOverride(null)
+  }, [
+    isLive,
+    effectiveLiveProjection?.stage?.layout,
+    effectiveLiveProjection?.stage?.activeModuleIds[0],
+    effectiveLiveProjection?.stage?.moduleOrder.length,
+    effectiveLiveProjection?.beats.length,
+  ])
+
+  const courseKey = isLive
+    ? (projection.outline?.courseId ?? projection.planningTopic ?? '')
+    : script.courseId
+  const prevCourseKeyRef = useRef(courseKey)
+  useEffect(() => {
+    if (prevCourseKeyRef.current === courseKey) return
+    prevCourseKeyRef.current = courseKey
+    setSelectedModuleId(null)
+    setDynamicLayoutOverride(null)
+    setLayoutOverride(null)
+    setLastSteeredSignal(null)
+  }, [courseKey])
 
   useEffect(() => {
     if (!isMock) {
@@ -765,7 +796,9 @@ export function CourseStageView({
       const simSnapshot = isLive && projectedView !== null ? projectedView.simParams : undefined
       if (isLive && onRaiseHand !== undefined) {
         const trimmedQuestion = question?.trim()
+        const displayedBeatId = projectedView?.latestBeat?.beatId
         const detail = {
+          ...(displayedBeatId !== undefined ? { beatId: displayedBeatId } : {}),
           /* v8 ignore next -- CourseRaiseHandPopover always submits a non-empty question */
           ...(trimmedQuestion !== undefined && trimmedQuestion.length > 0 ? { question: trimmedQuestion } : {}),
           ...(simSnapshot !== undefined && Object.keys(simSnapshot).length > 0 ? { simParamsSnapshot: simSnapshot } : {}),
@@ -1086,6 +1119,31 @@ export function CourseStageView({
   }, [resolvedAudioOutput])
 
   const handleDockRaiseHand = useCallback(() => {
+    if (hasDynamicStage) {
+      const targetId = (selectedModuleId !== null && dynamicStage.modules[selectedModuleId] !== undefined
+        ? selectedModuleId
+        : dynamicStage.activeModuleIds[0])
+        ?? dynamicStage.moduleOrder[0]
+      const activeMod = targetId === undefined ? undefined : dynamicStage.modules[targetId]
+      if (activeMod !== undefined) {
+        const excerpt = captionScript ?? activeMod.title
+        const pane: CoursePane = activeMod.kind === 'lab'
+          ? 'code'
+          : activeMod.kind === 'studio'
+            ? 'sim'
+            : 'math'
+        openRaiseHandPopover(
+          {
+            pane,
+            moduleId: activeMod.moduleId,
+            moduleKind: activeMod.kind,
+            excerpt,
+          },
+          activeMod.title,
+        )
+        return
+      }
+    }
     if (activePane === 'math' && mathSteps.length > 0) {
       const target = mathSteps.find(step => step.stepId === highlightedMathStepId)
         ?? mathSteps[mathSteps.length - 1]
@@ -1112,6 +1170,9 @@ export function CourseStageView({
     const fallbackExcerpt = captionScript ?? headerTitle
     openRaiseHandPopover({ pane: activePane, excerpt: fallbackExcerpt }, fallbackExcerpt)
   }, [
+    hasDynamicStage,
+    dynamicStage,
+    selectedModuleId,
     activePane,
     mathSteps,
     highlightedMathStepId,
@@ -1182,8 +1243,10 @@ export function CourseStageView({
 
   const activePedagogyMode: PedagogyMode = (isLive ? projection.pedagogyMode : undefined) ?? localPedagogyMode
 
+  const isCompleted = isLive && projectedView !== null && projectedView.phase === 'COMPLETED'
+
   const currentExportState = useMemo<CourseState>(() => {
-    if (isLive && effectiveLiveProjection !== null) return effectiveLiveProjection
+    if (isLive) return projection
     return {
       phase: 'TEACHING',
       pedagogyMode: activePedagogyMode,
@@ -1215,16 +1278,17 @@ export function CourseStageView({
       activeQa: null,
       lastSummary: null,
     }
-  }, [isLive, effectiveLiveProjection, activePedagogyMode, player])
+  }, [isLive, projection, activePedagogyMode, player])
 
+  const activeLanguage = t('settings.sampleLanguage')
   const handleExportFormat = useCallback(async (format: CourseExportFormat) => {
     if (isLive && onExportCourse !== undefined) {
       const artifact = await onExportCourse(format)
       triggerBrowserDownload(artifact)
       return
     }
-    triggerBrowserDownload(buildCourseExportArtifact(currentExportState, format))
-  }, [isLive, onExportCourse, currentExportState])
+    triggerBrowserDownload(buildCourseExportArtifact(currentExportState, format, activeLanguage, extraFlashcards))
+  }, [isLive, onExportCourse, currentExportState, activeLanguage, extraFlashcards])
 
   const handleSelectPedagogyMode = useCallback((modeId: string) => {
     setModeMenuOpen(false)
@@ -1475,7 +1539,7 @@ export function CourseStageView({
     ? Math.max(liveBufferSnapshot.totalFrames, projectedView.beats.length)
     : 0
   const livePlannedTotal = isLive && projectedView !== null
-    ? Math.max(projectedView.plannedBeatsCount ?? 0, liveDeliveredTotal)
+    ? (isCompleted ? liveDeliveredTotal : Math.max(projectedView.plannedBeatsCount ?? 0, liveDeliveredTotal))
     : 0
 
   const segmentTotal = isLive ? livePlannedTotal : totalMockBeats
@@ -1525,14 +1589,28 @@ export function CourseStageView({
     [isLive],
   )
 
+  const liveAtTailIdle = isLive
+    && liveBufferSnapshot.totalFrames > 0
+    && liveBufferSnapshot.displayIndex >= liveBufferSnapshot.totalFrames - 1
+    && (liveTtsSnapshot.status === 'idle' || liveTtsSnapshot.status === 'stopped')
+
+  const multiViewIsPlaying = isLive
+    ? (!liveBufferSnapshot.paused && liveTtsSnapshot.status === 'playing')
+    : player.isPlaying
+
   const handleToggleMultiViewPlay = useCallback(() => {
     if (isLive) {
+      if (liveAtTailIdle) {
+        void resolvedAudioOutput.unlock()
+        liveBufferRef.current?.seekToBeat(0, { play: true })
+        return
+      }
       liveBufferRef.current?.toggleManualPause()
     } else {
       if (!player.isPlaying) void resolvedAudioOutput.unlock()
       setPlayer(prev => toggleBeatPlayback(prev))
     }
-  }, [isLive, player.isPlaying, resolvedAudioOutput])
+  }, [isLive, liveAtTailIdle, player.isPlaying, resolvedAudioOutput])
 
   const handleCloseTranscript = useCallback(() => {
     setTranscriptOpen(false)
@@ -1679,6 +1757,7 @@ export function CourseStageView({
           <Tooltip
             label={titleTooltip}
             side="bottom"
+            delayMs={250}
             portal
             onlyWhenClipped={headerSubtitle.length === 0}
           >
@@ -1708,83 +1787,85 @@ export function CourseStageView({
             />
           ))}
 
-          {coStudyStatus?.available === true && onShareCoStudy !== undefined && (
-            <Tooltip label={t('costudy.shareButton')} side="bottom" portal>
-              <button
-                type="button"
-                className={clsx(css.iconBtn, displayedCoStudyLink !== null && css.iconBtnActive)}
-                aria-label={t('costudy.shareButton')}
-                disabled={sharingCoStudy}
-                data-testid="course-costudy-share-btn"
-                onClick={handleShareCoStudyClick}
-              >
-                <IconShareOutlineRegular size={15} />
-              </button>
-            </Tooltip>
-          )}
-
-          {onToggleFloat !== undefined && (
-            <Tooltip
-              label={isFloating ? t('stage.floatDock') : t('stage.floatOpen')}
-              side="bottom"
-              portal
-            >
-              <button
-                type="button"
-                className={clsx(css.iconBtn, isFloating && css.iconBtnActive)}
-                aria-label={isFloating ? t('stage.floatDock') : t('stage.floatOpen')}
-                aria-pressed={isFloating}
-                data-testid="course-float-toggle"
-                onClick={onToggleFloat}
-              >
-                <IconWindowOutlineRegular size={15} />
-              </button>
-            </Tooltip>
-          )}
-
-          {onToggleFullscreen !== undefined && (
-            <Tooltip
-              label={isFullscreen ? t('stage.fullscreenExit') : t('stage.fullscreenEnter')}
-              side="bottom"
-              portal
-            >
-              <button
-                type="button"
-                className={clsx(css.iconBtn, isFullscreen && css.iconBtnActive)}
-                aria-label={isFullscreen ? t('stage.fullscreenExit') : t('stage.fullscreenEnter')}
-                aria-pressed={isFullscreen}
-                data-testid="course-fullscreen-toggle"
-                onClick={onToggleFullscreen}
-              >
-                <IconFullscreenOutlineRegular size={15} />
-              </button>
-            </Tooltip>
-          )}
-
-          <Menu
-            open={moreMenuOpen}
-            onClose={handleCloseMoreMenu}
-            align="end"
-            side="bottom"
-            portal
-            items={moreMenuItems}
-            onSelect={handleMoreMenuSelect}
-            anchor={(
-              <Tooltip label={t('stage.moreActions')} side="bottom" portal disabled={moreMenuOpen}>
+          <div className={css.topIcons}>
+            {coStudyStatus?.available === true && onShareCoStudy !== undefined && (
+              <Tooltip label={t('costudy.shareButton')} side="bottom" portal>
                 <button
                   type="button"
-                  className={css.iconBtn}
-                  aria-label={t('stage.moreActions')}
-                  aria-haspopup="menu"
-                  aria-expanded={moreMenuOpen}
-                  data-testid="course-more-menu-button"
-                  onClick={() => { setMoreMenuOpen(prev => !prev) }}
+                  className={clsx(css.iconBtn, displayedCoStudyLink !== null && css.iconBtnActive)}
+                  aria-label={t('costudy.shareButton')}
+                  disabled={sharingCoStudy}
+                  data-testid="course-costudy-share-btn"
+                  onClick={handleShareCoStudyClick}
                 >
-                  <IconEllipsisOutlineRegular size={16} />
+                  <IconShareOutlineRegular size={15} />
                 </button>
               </Tooltip>
             )}
-          />
+
+            {onToggleFloat !== undefined && (
+              <Tooltip
+                label={isFloating ? t('stage.floatDock') : t('stage.floatOpen')}
+                side="bottom"
+                portal
+              >
+                <button
+                  type="button"
+                  className={clsx(css.iconBtn, isFloating && css.iconBtnActive)}
+                  aria-label={isFloating ? t('stage.floatDock') : t('stage.floatOpen')}
+                  aria-pressed={isFloating}
+                  data-testid="course-float-toggle"
+                  onClick={onToggleFloat}
+                >
+                  <IconWindowOutlineRegular size={15} />
+                </button>
+              </Tooltip>
+            )}
+
+            {onToggleFullscreen !== undefined && (
+              <Tooltip
+                label={isFullscreen ? t('stage.fullscreenExit') : t('stage.fullscreenEnter')}
+                side="bottom"
+                portal
+              >
+                <button
+                  type="button"
+                  className={clsx(css.iconBtn, isFullscreen && css.iconBtnActive)}
+                  aria-label={isFullscreen ? t('stage.fullscreenExit') : t('stage.fullscreenEnter')}
+                  aria-pressed={isFullscreen}
+                  data-testid="course-fullscreen-toggle"
+                  onClick={onToggleFullscreen}
+                >
+                  <IconFullscreenOutlineRegular size={15} />
+                </button>
+              </Tooltip>
+            )}
+
+            <Menu
+              open={moreMenuOpen}
+              onClose={handleCloseMoreMenu}
+              align="end"
+              side="bottom"
+              portal
+              items={moreMenuItems}
+              onSelect={handleMoreMenuSelect}
+              anchor={(
+                <Tooltip label={t('stage.moreActions')} side="bottom" portal disabled={moreMenuOpen}>
+                  <button
+                    type="button"
+                    className={css.iconBtn}
+                    aria-label={t('stage.moreActions')}
+                    aria-haspopup="menu"
+                    aria-expanded={moreMenuOpen}
+                    data-testid="course-more-menu-button"
+                    onClick={() => { setMoreMenuOpen(prev => !prev) }}
+                  >
+                    <IconEllipsisOutlineRegular size={16} />
+                  </button>
+                </Tooltip>
+              )}
+            />
+          </div>
         </div>
       </header>
 
@@ -1927,8 +2008,9 @@ export function CourseStageView({
               <CourseMultiView
                 viewMode={viewMode}
                 courseState={currentExportState}
+                extraFlashcards={extraFlashcards}
                 activeBeatIndex={segmentActiveIndex}
-                isPlaying={isLive ? !liveBufferSnapshot.paused && liveTtsSnapshot.status === 'playing' : player.isPlaying}
+                isPlaying={multiViewIsPlaying}
                 playbackRate={audioPrefsSnapshot.playbackRate}
                 onSelectBeat={handleSelectTranscriptBeat}
                 onTogglePlay={handleToggleMultiViewPlay}
@@ -1954,6 +2036,17 @@ export function CourseStageView({
                 onWidgetAction={onWidgetAction}
                 onTranscribeVoice={onTranscribeVoice}
                 hostSttAvailable={hostSttStatus?.available ?? false}
+                isCompleted={isCompleted}
+                t={t}
+              />
+            ) : isLive && !isCompleted && populatedCount === 0 && projection.phase === 'TEACHING' ? (
+              <CoursePlanningCard
+                topic={projectedView?.title.length ? projectedView.title : t('tab.title')}
+                goal={projection.planningGoal}
+                targetLevel={projection.outline?.targetLevel ?? projection.planningTargetLevel}
+                plannedBeatsCount={projection.outline?.beatsCount ?? projection.planningBeatsCount ?? null}
+                verifiedArtifacts={projection.outline?.verifiedArtifacts ?? projection.planningArtifacts ?? []}
+                onAbortCourse={onAbortCourse}
                 t={t}
               />
             ) : (
@@ -2079,20 +2172,42 @@ export function CourseStageView({
               />
             )}
 
-            {isLive && projectedView?.qa !== null && projectedView?.qa !== undefined && (
-              <QaOverlay
-                qaSessionId={projectedView.qa.qaSessionId}
-                contextTitle={projectedView.qa.anchor.refId ?? projectedView.qa.anchor.pane}
-                serializedContext={projectedView.qa.serializedContext ?? projectedView.qa.anchor.excerpt ?? ''}
-                question={projectedView.qa.question}
-                answerStatus={projectedView.qa.answerStatus}
-                answerText={projectedView.qa.answerText}
-                resumeBeatLabel={projectedView.qa.resumeCursor.beatId ?? t('stage.phaseTeaching')}
-                liveSession={liveQaHost}
-                onBackToClass={handleBackToClass}
-                t={t}
-              />
-            )}
+            {isLive && projectedView?.qa !== null && projectedView?.qa !== undefined && (() => {
+              const qaAnchor = projectedView.qa.anchor
+              const qaMod = qaAnchor.moduleId !== undefined
+                ? projection.stage?.modules[qaAnchor.moduleId]
+                : undefined
+              const qaContextTitle = qaMod !== undefined
+                ? qaMod.title
+                : (qaAnchor.pane === 'code'
+                  ? t('stage.paneCode')
+                  : qaAnchor.pane === 'sim'
+                    ? t('stage.paneSim')
+                    : (hasDynamicStage ? headerTitle : t('stage.paneMath')))
+              const targetBeatId = projectedView.qa.resumeCursor.beatId
+              const beatIdx = targetBeatId !== null
+                ? projection.beats.findIndex(b => b.beatId === targetBeatId)
+                : -1
+              const qaResumeBeatLabel = beatIdx >= 0
+                ? t('stage.beatSegment', { index: String(beatIdx + 1) })
+                : (liveCurrentCount > 0
+                  ? t('stage.beatSegment', { index: String(liveCurrentCount) })
+                  : t('stage.phaseTeaching'))
+              return (
+                <QaOverlay
+                  qaSessionId={projectedView.qa.qaSessionId}
+                  contextTitle={qaContextTitle}
+                  serializedContext={projectedView.qa.serializedContext ?? qaAnchor.excerpt ?? ''}
+                  question={projectedView.qa.question}
+                  answerStatus={projectedView.qa.answerStatus}
+                  answerText={projectedView.qa.answerText}
+                  resumeBeatLabel={qaResumeBeatLabel}
+                  liveSession={liveQaHost}
+                  onBackToClass={handleBackToClass}
+                  t={t}
+                />
+              )
+            })()}
 
             {isMock && player.activeQa !== null && (
               <QaOverlay
@@ -2177,33 +2292,61 @@ export function CourseStageView({
             />
           )}
 
-          {captionScript !== null && (
-            <div className={css.captionRow}>
-              <button
-                type="button"
-                className={css.captionToggle}
-                aria-expanded={captionExpanded}
-                aria-label={captionExpanded ? t('stage.captionCollapse') : t('stage.captionExpand')}
-                onClick={() => { setCaptionExpanded(prev => !prev) }}
-              >
-                <StateDot
-                  state={
-                    (isLive ? liveTtsSnapshot.status === 'playing' : player.isPlaying)
-                      ? 'done'
-                      : 'idle'
-                  }
-                  size={7}
-                  className={css.captionDot}
-                />
-                <span className={clsx(css.captionText, !captionExpanded && css.captionClamped)}>
-                  {captionScript}
-                </span>
-                {captionExpanded
-                  ? <IconChevronDownOutlineRegular size={14} className={css.captionChevron} />
-                  : <IconChevronUpOutlineRegular size={14} className={css.captionChevron} />}
-              </button>
-            </div>
-          )}
+          {captionScript !== null && (() => {
+            const latestBeatModuleId = isLive ? projectedView?.latestBeat?.syncTarget?.moduleId : undefined
+            const activeStageModuleId = hasDynamicStage
+              ? ((selectedModuleId !== null && dynamicStage.modules[selectedModuleId] !== undefined
+                ? selectedModuleId
+                : dynamicStage.activeModuleIds[0]) ?? null)
+              : null
+            const isCaptionStale =
+              isLive
+              && !isCompleted
+              && hasDynamicStage
+              && latestBeatModuleId !== undefined
+              && dynamicStage.modules[latestBeatModuleId] !== undefined
+              && activeStageModuleId !== null
+              && latestBeatModuleId !== activeStageModuleId
+              && !dynamicStage.activeModuleIds.includes(latestBeatModuleId)
+            return (
+              <div className={css.captionRow}>
+                <button
+                  type="button"
+                  className={css.captionToggle}
+                  aria-expanded={captionExpanded}
+                  aria-label={captionExpanded ? t('stage.captionCollapse') : t('stage.captionExpand')}
+                  onClick={() => { setCaptionExpanded(prev => !prev) }}
+                >
+                  <StateDot
+                    state={
+                      (isLive ? liveTtsSnapshot.status === 'playing' : player.isPlaying)
+                        ? 'done'
+                        : 'idle'
+                    }
+                    size={7}
+                    className={css.captionDot}
+                  />
+                  {isCaptionStale && (
+                    <span className={css.captionStaleBadge} data-testid="course-caption-stale-badge">
+                      {t('stage.staleCaptionBadge')}
+                    </span>
+                  )}
+                  <span
+                    className={clsx(
+                      css.captionText,
+                      !captionExpanded && css.captionClamped,
+                      isCaptionStale && css.captionStale,
+                    )}
+                  >
+                    {captionScript}
+                  </span>
+                  {captionExpanded
+                    ? <IconChevronDownOutlineRegular size={14} className={css.captionChevron} />
+                    : <IconChevronUpOutlineRegular size={14} className={css.captionChevron} />}
+                </button>
+              </div>
+            )
+          })()}
 
           <div className={css.dockControls}>
             <div className={css.dockLeft}>
@@ -2211,7 +2354,7 @@ export function CourseStageView({
                 <>
                   {liveBufferSnapshot.totalFrames > 0 && !isLiveQaPaused && (
                     <>
-                      <Tooltip label={t('stage.prevBeat')} side="top" portal>
+                      <Tooltip label={t('stage.prevBeat')} side="bottom" delayMs={250} portal>
                         <button
                           type="button"
                           className={css.iconBtn}
@@ -2225,24 +2368,25 @@ export function CourseStageView({
                       </Tooltip>
 
                       <Tooltip
-                        label={liveBufferSnapshot.paused ? t('stage.play') : t('stage.pause')}
-                        side="top"
+                        label={multiViewIsPlaying ? t('stage.pause') : t('stage.play')}
+                        side="bottom"
+                        delayMs={250}
                         portal
                       >
                         <button
                           type="button"
                           className={clsx(css.iconBtn, css.playBtn)}
-                          aria-label={liveBufferSnapshot.paused ? t('stage.play') : t('stage.pause')}
+                          aria-label={multiViewIsPlaying ? t('stage.pause') : t('stage.play')}
                           data-testid="course-live-pause-toggle"
-                          onClick={() => liveBufferRef.current?.toggleManualPause()}
+                          onClick={handleToggleMultiViewPlay}
                         >
-                          {liveBufferSnapshot.paused
-                            ? <IconPlayOutlineRegular size={15} />
-                            : <IconPauseOutlineRegular size={15} />}
+                          {multiViewIsPlaying
+                            ? <IconPauseOutlineRegular size={15} />
+                            : <IconPlayOutlineRegular size={15} />}
                         </button>
                       </Tooltip>
 
-                      <Tooltip label={t('stage.nextBeat')} side="top" portal>
+                      <Tooltip label={t('stage.nextBeat')} side="bottom" delayMs={250} portal>
                         <button
                           type="button"
                           className={css.iconBtn}
@@ -2255,7 +2399,7 @@ export function CourseStageView({
                         </button>
                       </Tooltip>
 
-                      <Tooltip label={t('stage.replayBeat')} side="top" portal>
+                      <Tooltip label={t('stage.replayBeat')} side="bottom" delayMs={250} portal>
                         <button
                           type="button"
                           className={css.iconBtn}
@@ -2394,10 +2538,10 @@ export function CourseStageView({
 
               {isLive && projectedView !== null ? (
                 <span className={css.progressLabel} data-testid="course-live-beat-progress">
-                  {projectedView.plannedBeatsCount !== null
+                  {livePlannedTotal > 0 && projectedView.plannedBeatsCount !== null
                     ? t('stage.liveBeatProgress', {
                       count: String(liveCurrentCount),
-                      total: String(projectedView.plannedBeatsCount),
+                      total: String(livePlannedTotal),
                     })
                     : t('stage.liveBeatCount', {
                       count: String(liveCurrentCount),
@@ -2412,7 +2556,7 @@ export function CourseStageView({
                 </span>
               )}
 
-              {isLive && liveBufferSnapshot.isBehindLatest && (
+              {isLive && !isCompleted && liveBufferSnapshot.isBehindLatest && (
                 <div className={css.behindGroup}>
                   <span className={css.behindCount} data-testid="course-live-buffered-badge">
                     {t('stage.liveBufferedBehind', { count: String(liveBufferSnapshot.bufferedBehindCount) })}
@@ -2445,7 +2589,7 @@ export function CourseStageView({
                 </Tooltip>
               )}
 
-              <Tooltip label={t('stage.playbackSpeed')} side="top" portal>
+              <Tooltip label={t('stage.playbackSpeed')} side="bottom" delayMs={250} portal>
                 <button
                   type="button"
                   className={css.speedBtn}
@@ -2458,7 +2602,7 @@ export function CourseStageView({
                 </button>
               </Tooltip>
 
-              <Tooltip label={voiceTooltip} side="top" portal>
+              <Tooltip label={voiceTooltip} side="bottom" delayMs={250} portal>
                 <button
                   type="button"
                   className={clsx(css.iconBtn, !voiceEnabled && css.voiceMuted)}
@@ -2479,13 +2623,13 @@ export function CourseStageView({
                 </button>
               </Tooltip>
 
-              <Tooltip label={t('stage.raiseHand')} side="top" portal>
+              <Tooltip label={t('stage.raiseHand')} side="bottom" delayMs={250} portal>
                 <button
                   type="button"
                   className={css.raiseHandBtn}
                   aria-label={t('stage.raiseHand')}
                   data-testid="course-raise-hand-button"
-                  disabled={activeQaOpen}
+                  disabled={activeQaOpen || isCompleted}
                   onClick={handleDockRaiseHand}
                 >
                   <IconQuestionOutlineRegular size={14} />
@@ -2495,24 +2639,26 @@ export function CourseStageView({
             </div>
           </div>
 
-          <div className={css.steeringRow} data-testid="course-steering-bar">
-            <div className={css.steeringChips} role="group" aria-label={t('steer.groupLabel')}>
-              {STEERING_SIGNALS.map(item => (
-                <SteeringChipButton
-                  key={item.id}
-                  id={item.id}
-                  label={t(item.labelKey)}
-                  active={lastSteeredSignal === item.id}
-                  onSteer={handleSteerSignal}
-                />
-              ))}
+          {!isCompleted && (
+            <div className={css.steeringRow} data-testid="course-steering-bar">
+              <div className={css.steeringChips} role="group" aria-label={t('steer.groupLabel')}>
+                {STEERING_SIGNALS.map(item => (
+                  <SteeringChipButton
+                    key={item.id}
+                    id={item.id}
+                    label={t(item.labelKey)}
+                    active={lastSteeredSignal === item.id}
+                    onSteer={handleSteerSignal}
+                  />
+                ))}
+              </div>
+              {lastSteeredSignal !== null && (
+                <span className={css.steeringFeedback} data-testid="course-steering-feedback">
+                  {t('steer.sent')}
+                </span>
+              )}
             </div>
-            {lastSteeredSignal !== null && (
-              <span className={css.steeringFeedback} data-testid="course-steering-feedback">
-                {t('steer.sent')}
-              </span>
-            )}
-          </div>
+          )}
         </footer>
       )}
     </div>

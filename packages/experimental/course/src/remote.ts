@@ -367,6 +367,7 @@ export class CourseRemoteController extends TypertRemoteService {
     try {
       const result = await this.requireCourse().raiseHand(session, {
         anchor: request.anchor,
+        ...(request.beatId === undefined ? {} : { beatId: request.beatId }),
         ...(request.question === undefined ? {} : { question: request.question }),
         ...(request.simParamsSnapshot === undefined ? {} : { simParamsSnapshot: request.simParamsSnapshot }),
         audioOffsetMs: request.audioOffsetMs,
@@ -450,7 +451,7 @@ export class CourseRemoteController extends TypertRemoteService {
     return Promise.resolve().then(() => {
       const session = this.requireSession(request.sessionId)
       try {
-        return this.requireCourse().exportCourse(session, request.format)
+        return this.requireCourse().exportCourse(session, request.format, request.language)
       } catch (error) {
         mapCourseFailure(error)
       }

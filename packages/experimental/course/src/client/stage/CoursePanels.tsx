@@ -14,7 +14,6 @@ import type { KeyboardEvent, ReactNode, SyntheticEvent } from 'react'
 import clsx from 'clsx'
 import {
   Button,
-  Checkbox,
   IconChevronDownOutlineRegular,
   IconChevronRightOutlineRegular,
   IconChevronUpOutlineRegular,
@@ -74,6 +73,12 @@ const LEVEL_OPTIONS: readonly { readonly id: string; readonly labelKey: CourseLo
   { id: 'intermediate', labelKey: 'stage.prefLevelIntermediate' },
   { id: 'advanced', labelKey: 'stage.prefLevelAdvanced' },
 ]
+
+function localizeTargetLevel(level: string, t: PropsLocale<typeof NS>['t']): string {
+  const normalized = level.trim().toLowerCase()
+  const matched = LEVEL_OPTIONS.find(option => option.id === normalized)
+  return matched === undefined ? level : t(matched.labelKey)
+}
 
 const STYLE_OPTIONS: readonly {
   readonly id: string
@@ -379,6 +384,14 @@ const PLANNING_STEPS: readonly {
   { kind: 'sim', labelKey: 'stage.planningStepSim' },
 ]
 
+const GENERIC_PLANNING_STEPS: readonly {
+  readonly id: string
+  readonly labelKey: CourseLocaleKey
+}[] = [
+  { id: 'outline', labelKey: 'stage.planningStepOutline' },
+  { id: 'ready', labelKey: 'stage.planningStepReady' },
+]
+
 function OutlineChapterRow({
   chapter,
   disabled,
@@ -401,11 +414,13 @@ function OutlineChapterRow({
       className={clsx(css.chapterItem, !chapter.included && css.chapterItemExcluded)}
       data-chapter-id={chapter.chapterId}
     >
-      <Checkbox
+      <input
+        type="checkbox"
+        className={css.chapterCheckbox}
+        aria-label={chapter.title}
         checked={chapter.included}
         disabled={disabled}
-        onChange={handleChange}
-        label={chapter.title}
+        onChange={(event) => { handleChange(event.target.checked) }}
       />
       <div className={css.chapterBody}>
         <div className={css.chapterTitleRow}>
@@ -491,6 +506,9 @@ export function CoursePlanningCard({
     item => item.kind !== 'math' && item.kind !== 'code' && item.kind !== 'sim',
   )
   const hasChapters = draftChapters !== undefined && draftChapters.length > 0
+  const hasStemArtifacts = verifiedArtifacts.some(
+    item => item.kind === 'math' || item.kind === 'code' || item.kind === 'sim',
+  )
   const includedCount = draftChapters?.filter(ch => ch.included).length ?? 0
 
   return (
@@ -498,8 +516,10 @@ export function CoursePlanningCard({
       <section className={css.planningCard}>
         <div className={css.planningHeader}>
           <div className={css.planningStatusRow}>
-            <StateDot state="ongoing" size={16} />
-            <span className={css.planningStatusLabel}>{t('stage.planningTitle')}</span>
+            <StateDot state={hasChapters ? 'idle' : 'ongoing'} size={16} />
+            <span className={css.planningStatusLabel}>
+              {hasChapters ? t('stage.planningAwaitingConfirm') : t('stage.planningTitle')}
+            </span>
           </div>
           <div className={css.planningMetaTags}>
             {plannedBeatsCount !== null && plannedBeatsCount > 0 && (
@@ -508,7 +528,7 @@ export function CoursePlanningCard({
               </Tag>
             )}
             {targetLevel !== null && targetLevel.length > 0 && (
-              <Tag tone="neutral">{targetLevel}</Tag>
+              <Tag tone="neutral">{localizeTargetLevel(targetLevel, t)}</Tag>
             )}
           </div>
         </div>
@@ -538,67 +558,98 @@ export function CoursePlanningCard({
           </div>
         )}
 
-        <ul className={css.planningChecklist}>
-          {PLANNING_STEPS.map((step, index) => {
-            const matches = verifiedArtifacts.filter(item => item.kind === step.kind)
-            const done = matches.length > 0
-            let dotState: StateDotState = 'idle'
-            if (done) {
-              dotState = 'done'
-            } else if (index === firstPendingIndex) {
-              dotState = 'ongoing'
-            }
-            return (
-              <li
-                key={step.kind}
-                className={css.planningItem}
-                data-planning-step={step.kind}
-                data-step-state={dotState}
-              >
-                <StateDot
-                  appearance="step"
-                  state={dotState}
-                  size={16}
-                  className={css.planningDot}
-                />
-                <div className={css.planningItemBody}>
-                  <span
-                    className={clsx(
-                      css.planningItemLabel,
-                      done && css.planningItemDone,
-                      dotState === 'ongoing' && css.planningItemActive,
-                    )}
+        {(!hasChapters || verifiedArtifacts.length > 0) && (
+          <ul className={css.planningChecklist}>
+            {hasStemArtifacts
+              ? PLANNING_STEPS.map((step, index) => {
+                const matches = verifiedArtifacts.filter(item => item.kind === step.kind)
+                const done = matches.length > 0
+                let dotState: StateDotState = 'idle'
+                if (done) {
+                  dotState = 'done'
+                } else if (index === firstPendingIndex) {
+                  dotState = 'ongoing'
+                }
+                return (
+                  <li
+                    key={step.kind}
+                    className={css.planningItem}
+                    data-planning-step={step.kind}
+                    data-step-state={dotState}
                   >
-                    {t(step.labelKey)}
+                    <StateDot
+                      appearance="step"
+                      state={dotState}
+                      size={16}
+                      className={css.planningDot}
+                    />
+                    <div className={css.planningItemBody}>
+                      <span
+                        className={clsx(
+                          css.planningItemLabel,
+                          done && css.planningItemDone,
+                          dotState === 'ongoing' && css.planningItemActive,
+                        )}
+                      >
+                        {t(step.labelKey)}
+                      </span>
+                      {matches.map(artifact => (
+                        <span key={`${artifact.kind}-${artifact.label}`} className={css.planningArtifact}>
+                          {artifact.summary ? `${artifact.label} · ${artifact.summary}` : artifact.label}
+                        </span>
+                      ))}
+                    </div>
+                  </li>
+                )
+              })
+              : (!hasChapters && GENERIC_PLANNING_STEPS.map((step, index) => {
+                const dotState: StateDotState = index === 0 ? 'ongoing' : 'idle'
+                return (
+                  <li
+                    key={step.id}
+                    className={css.planningItem}
+                    data-planning-step={step.id}
+                    data-step-state={dotState}
+                  >
+                    <StateDot
+                      appearance="step"
+                      state={dotState}
+                      size={16}
+                      className={css.planningDot}
+                    />
+                    <div className={css.planningItemBody}>
+                      <span
+                        className={clsx(
+                          css.planningItemLabel,
+                          dotState === 'ongoing' && css.planningItemActive,
+                        )}
+                      >
+                        {t(step.labelKey)}
+                      </span>
+                    </div>
+                  </li>
+                )
+              }))}
+            {extraArtifacts.map(artifact => (
+              <li
+                key={`${artifact.kind}-${artifact.label}`}
+                className={css.planningItem}
+                data-planning-step={artifact.kind}
+                data-step-state="done"
+              >
+                <StateDot appearance="step" state="done" size={16} className={css.planningDot} />
+                <div className={css.planningItemBody}>
+                  <span className={clsx(css.planningItemLabel, css.planningItemDone)}>
+                    {artifact.label}
                   </span>
-                  {matches.map(artifact => (
-                    <span key={`${artifact.kind}-${artifact.label}`} className={css.planningArtifact}>
-                      {artifact.summary ? `${artifact.label} · ${artifact.summary}` : artifact.label}
-                    </span>
-                  ))}
+                  {artifact.summary !== undefined && artifact.summary.length > 0 && (
+                    <span className={css.planningArtifact}>{artifact.summary}</span>
+                  )}
                 </div>
               </li>
-            )
-          })}
-          {extraArtifacts.map(artifact => (
-            <li
-              key={`${artifact.kind}-${artifact.label}`}
-              className={css.planningItem}
-              data-planning-step={artifact.kind}
-              data-step-state="done"
-            >
-              <StateDot appearance="step" state="done" size={16} className={css.planningDot} />
-              <div className={css.planningItemBody}>
-                <span className={clsx(css.planningItemLabel, css.planningItemDone)}>
-                  {artifact.label}
-                </span>
-                {artifact.summary !== undefined && artifact.summary.length > 0 && (
-                  <span className={css.planningArtifact}>{artifact.summary}</span>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
+            ))}
+          </ul>
+        )}
 
         {(onAbortCourse !== undefined || (hasChapters && onUpdateOutlineChapters !== undefined)) && (
           <div className={css.planningFooter}>
@@ -814,10 +865,15 @@ export function CourseCheckpointCard({
                   >
                     <IconLightOutlineRegular size={13} />
                     <span>
-                      {t('stage.checkpointRevealHint', {
-                        next: String(revealedHints + 1),
-                        total: String(hints.length),
-                      })}
+                      {revealedHints === hints.length - 1
+                        ? t('stage.checkpointRevealHintFinal', {
+                          next: String(revealedHints + 1),
+                          total: String(hints.length),
+                        })
+                        : t('stage.checkpointRevealHint', {
+                          next: String(revealedHints + 1),
+                          total: String(hints.length),
+                        })}
                     </span>
                   </button>
                 )}

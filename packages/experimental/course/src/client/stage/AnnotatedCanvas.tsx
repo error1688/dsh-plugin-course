@@ -162,13 +162,13 @@ function AnnotatedBlockCard({
         <div className={css.comparisonGrid}>
           <div className={css.comparisonCol}>
             <span className={css.comparisonLabel}>{t('canvas.originalLabel')}</span>
-            <MarkdownText text={block.content} labels={markdownLabels} variant="compact" />
+            <MarkdownText text={block.content.replace(/(?<! {2})\r?\n(?!\r?\n)/g, '  \n')} labels={markdownLabels} variant="compact" />
           </div>
           <div className={css.comparisonCol}>
             <span className={css.comparisonLabel}>
               {block.parallelLabel ?? t('canvas.parallelLabel')}
             </span>
-            <MarkdownText text={block.parallelContent} labels={markdownLabels} variant="compact" />
+            <MarkdownText text={block.parallelContent.replace(/(?<! {2})\r?\n(?!\r?\n)/g, '  \n')} labels={markdownLabels} variant="compact" />
           </div>
         </div>
       ) : (

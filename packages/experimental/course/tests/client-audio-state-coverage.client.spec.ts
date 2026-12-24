@@ -1833,6 +1833,8 @@ describe('mount.ts streams, optional actions, viewport guard, workspace callback
     ctx.provide('theme', {} as never)
     const selectPanel = vi.fn()
     ctx.provide('layout' as never, { selectPanel } as never)
+    const openSession = vi.fn()
+    ctx.provide('uiWorkspace' as never, { openSession } as never)
 
     const contribution: TypertRemoteContribution = { package: '@deepseek-ai/dsh-course', descriptors: [] }
     const fiber = ctx.plugin({ inject: [...inject], apply: (child: Context) => mountCourse(child, contribution) })
@@ -1908,9 +1910,9 @@ describe('mount.ts streams, optional actions, viewport guard, workspace callback
     // Learning Hub panel, sidebar icon label, and due badge
     const hub = slotRegs.get(`main:${LEARNING_HUB_PANEL_ID}`)!.inject!() as LearningHubPageInjected
     hub.onOpenCourseSession?.('sess-open')
-    expect(selectPanel).toHaveBeenCalledWith('conversation')
-    expect(selectSession).toHaveBeenCalledWith('sess-open')
-    expect(openTabIn).toHaveBeenLastCalledWith('sess-open', COURSE_STAGE_KIND)
+    expect(openSession).toHaveBeenCalledWith('sess-open')
+    expect(selectPanel).not.toHaveBeenCalled()
+    expect(openTabIn).toHaveBeenLastCalledWith('sess-open', COURSE_STAGE_KIND, undefined)
 
     await hub.onReviewCard?.('c1', 3)
     await expect(hub.onReviewCard?.('c1', 3)).rejects.toThrow('remote rejected')

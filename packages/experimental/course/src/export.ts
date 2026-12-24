@@ -6,7 +6,7 @@
  */
 
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import type { CourseExportFormat, CourseExportValue, CourseState } from './types.ts'
+import type { CourseExportFormat, CourseExportValue, CourseState, StageModuleKind } from './types.ts'
 import {
   parseMindmapSpec,
   parsePracticeCardsSpec,
@@ -24,6 +24,161 @@ export interface CourseStudyCard {
   readonly tags: readonly string[]
 }
 
+interface ExportCopy {
+  readonly lang: string
+  readonly defaultTitle: string
+  readonly notesTitle: string
+  readonly pedagogyModeLabel: string
+  readonly summaryHeading: string
+  readonly outlineHeading: string
+  readonly stageHeading: string
+  readonly mathHeading: string
+  readonly codeHeading: string
+  readonly transcriptHeading: string
+  readonly translationFallback: string
+  readonly pageLabel: (page: number) => string
+  readonly sourceLabel: (kind: string) => string
+  readonly deckLabel: (title: string, count: number) => string
+  readonly widgetFallback: (widgetType: string) => string
+  readonly moduleKindLabel: (kind: StageModuleKind) => string
+  readonly speakerLabel: (speaker: string) => string
+  readonly pedagogyModeValueLabel: (mode: string) => string
+  readonly notesTab: string
+  readonly transcriptTab: string
+  readonly flashcardsTab: string
+  readonly emptyNotes: string
+  readonly emptyTranscript: string
+  readonly emptyFlashcards: string
+  readonly prev: string
+  readonly flip: string
+  readonly next: string
+  readonly answerBadge: string
+  readonly promptBadge: string
+}
+
+const EXPORT_COPY_ZH: ExportCopy = {
+  lang: 'zh',
+  defaultTitle: '互动课程笔记',
+  notesTitle: '互动课程',
+  pedagogyModeLabel: '教学模式',
+  summaryHeading: '课程总结',
+  outlineHeading: '课程大纲',
+  stageHeading: '课堂板书与资料',
+  mathHeading: '公式推导',
+  codeHeading: '代码实验',
+  transcriptHeading: '课程逐字稿',
+  translationFallback: '译文',
+  pageLabel: page => `第 ${page} 页`,
+  sourceLabel: (kind) => {
+    if (kind === 'document') return '文档资料'
+    if (kind === 'image') return '图片资料'
+    if (kind === 'web') return '网页资料'
+    return kind
+  },
+  deckLabel: (title, count) => `牌组：${title}（${count} 张）`,
+  widgetFallback: widgetType => `互动组件：\`${widgetType}\``,
+  moduleKindLabel: (kind) => {
+    switch (kind) {
+      case 'canvas': return '板书'
+      case 'lab': return '实验'
+      case 'studio': return '互动演示'
+      case 'source': return '资料'
+      case 'widget': return '互动组件'
+    }
+  },
+  speakerLabel: (speaker) => {
+    switch (speaker) {
+      case 'host': return '主讲'
+      case 'cohost': return '搭档'
+      case 'character_a': return '角色 A'
+      case 'character_b': return '角色 B'
+      default: return speaker
+    }
+  },
+  pedagogyModeValueLabel: (mode) => {
+    switch (mode) {
+      case 'lecture': return '精讲模式'
+      case 'socratic': return '苏格拉底追问'
+      case 'workshop': return '动手实战'
+      case 'feynman': return '费曼复述'
+      case 'roleplay': return '情景角色扮演'
+      case 'podcast': return '双人播客'
+      case 'deep_read': return '文本精读'
+      case 'drill': return '刷题特训'
+      default: return mode
+    }
+  },
+  notesTab: '课程笔记',
+  transcriptTab: '逐字稿',
+  flashcardsTab: '互动闪卡',
+  emptyNotes: '本课程暂无板书笔记。',
+  emptyTranscript: '本课程暂无逐字稿记录。',
+  emptyFlashcards: '本课程未提取到复习闪卡。',
+  prev: '上一张',
+  flip: '翻转',
+  next: '下一张',
+  answerBadge: ' · 答案',
+  promptBadge: ' · 题目',
+}
+
+const EXPORT_COPY_EN: ExportCopy = {
+  lang: 'en',
+  defaultTitle: 'Interactive Course Notes',
+  notesTitle: 'Interactive Course',
+  pedagogyModeLabel: 'Pedagogy mode',
+  summaryHeading: 'Summary',
+  outlineHeading: 'Outline',
+  stageHeading: 'Stage Notes & Materials',
+  mathHeading: 'Math Derivations',
+  codeHeading: 'Code Stage',
+  transcriptHeading: 'Spoken Transcript',
+  translationFallback: 'Translation',
+  pageLabel: page => `Page ${page}`,
+  sourceLabel: kind => `Source (${kind})`,
+  deckLabel: (title, count) => `Deck: ${title} (${count} ${count === 1 ? 'card' : 'cards'})`,
+  widgetFallback: widgetType => `Interactive widget: \`${widgetType}\``,
+  moduleKindLabel: kind => kind,
+  speakerLabel: speaker => speaker,
+  pedagogyModeValueLabel: (mode) => {
+    switch (mode) {
+      case 'lecture': return 'Guided lecture'
+      case 'socratic': return 'Socratic'
+      case 'workshop': return 'Hands-on workshop'
+      case 'feynman': return 'Feynman teach-back'
+      case 'roleplay': return 'Roleplay theater'
+      case 'podcast': return 'Dual-host podcast'
+      case 'deep_read': return 'Close reading'
+      case 'drill': return 'Exam drill'
+      default: return mode
+    }
+  },
+  notesTab: 'Notes',
+  transcriptTab: 'Transcript',
+  flashcardsTab: 'Flashcards',
+  emptyNotes: 'No stage notes recorded for this lesson.',
+  emptyTranscript: 'No transcript beats recorded.',
+  emptyFlashcards: 'No flashcards extracted for this lesson.',
+  prev: 'Previous',
+  flip: 'Flip',
+  next: 'Next',
+  answerBadge: ' · Answer',
+  promptBadge: ' · Prompt',
+}
+
+function resolveExportCopy(state: CourseState, language?: string): ExportCopy {
+  const normalized = language?.trim().toLowerCase().split(/[-_]/)[0]
+  if (normalized === 'zh') return EXPORT_COPY_ZH
+  if (normalized !== undefined && normalized.length > 0) {
+    return normalized === 'en' ? EXPORT_COPY_EN : { ...EXPORT_COPY_EN, lang: normalized }
+  }
+  const sample = [
+    state.outline?.title ?? '',
+    state.planningTopic ?? '',
+    state.beats[0]?.spokenScript ?? '',
+  ].join(' ')
+  return /[\u4e00-\u9fff]/.test(sample) ? EXPORT_COPY_ZH : EXPORT_COPY_EN
+}
+
 function escapeHtml(text: string): string {
   return text
     .replaceAll('&', '&amp;')
@@ -33,12 +188,105 @@ function escapeHtml(text: string): string {
     .replaceAll("'", '&#39;')
 }
 
-function escapeCsvField(text: string): string {
-  const normalized = text.replace(/\r?\n/g, ' ')
-  if (/[",]/.test(normalized)) {
-    return `"${normalized.replaceAll('"', '""')}"`
+function isSafeImageSrc(url: string | undefined): url is string {
+  if (url === undefined) return false
+  const trimmed = url.trim()
+  if (trimmed.length === 0) return false
+  return /^(?:https?:\/\/|data:image\/|blob:)/i.test(trimmed)
+}
+
+function resolveSourceImageUrl(mod: {
+  readonly sourceKind: string
+  readonly uri: string
+  readonly previewImageUrl?: string | undefined
+}): string | undefined {
+  if (isSafeImageSrc(mod.previewImageUrl)) return mod.previewImageUrl.trim()
+  if (
+    (mod.sourceKind === 'image' || /^data:image\//i.test(mod.uri) || /^blob:/i.test(mod.uri))
+    && isSafeImageSrc(mod.uri)
+  ) {
+    return mod.uri.trim()
   }
-  return normalized
+  return undefined
+}
+
+function convertDollarMathToMathJax(text: string): string {
+  let out = ''
+  let i = 0
+  while (i < text.length) {
+    if (text[i] === '\\' && text[i + 1] === '$') {
+      out += '$'
+      i += 2
+      continue
+    }
+    if (text[i] === '$' && text[i + 1] === '$') {
+      const end = text.indexOf('$$', i + 2)
+      if (end > i + 2) {
+        out += `\\[${text.slice(i + 2, end)}\\]`
+        i = end + 2
+        continue
+      }
+    }
+    const cur = text[i] ?? ''
+    if (cur === '$' && i + 1 < text.length && !/\s/.test(text[i + 1] ?? ' ')) {
+      let end = i + 1
+      let found = -1
+      while (end < text.length) {
+        if (text[end] === '\\' && end + 1 < text.length) {
+          end += 2
+          continue
+        }
+        if (text[end] === '$') {
+          const prev = text[end - 1] ?? ' '
+          const next = text[end + 1]
+          if (!/\s/.test(prev) && (next === undefined || !/[0-9a-zA-Z]/.test(next))) {
+            const inner = text.slice(i + 1, end)
+            const looksCurrency = /^\d+(?:[.,]\d+)?$/.test(inner) && !/[\\^_{}]/.test(inner)
+            if (!looksCurrency) {
+              found = end
+            }
+          }
+          break
+        }
+        if (text[end] === '\n') break
+        end += 1
+      }
+      if (found > i + 1) {
+        out += `\\(${text.slice(i + 1, found)}\\)`
+        i = found + 1
+        continue
+      }
+    }
+    out += cur
+    i += 1
+  }
+  return out
+}
+
+function formatAnkiFieldHtml(text: string): string {
+  const withMathJax = convertDollarMathToMathJax(text.trim())
+  let escaped = escapeHtml(withMathJax).replace(/\r?\n/g, '<br>')
+  if (escaped.startsWith('=')) escaped = `&#61;${escaped.slice(1)}`
+  else if (escaped.startsWith('+')) escaped = `&#43;${escaped.slice(1)}`
+  else if (escaped.startsWith('-')) escaped = `&#45;${escaped.slice(1)}`
+  else if (escaped.startsWith('@')) escaped = `&#64;${escaped.slice(1)}`
+  return escaped
+}
+
+function escapeCsvField(text: string): string {
+  if (/[",\r\n]/.test(text)) {
+    return `"${text.replaceAll('"', '""')}"`
+  }
+  return text
+}
+
+function normalizeAnkiTags(tags: readonly string[]): string {
+  const normalized = new Set<string>()
+  for (const raw of tags) {
+    const clean = raw.trim().replace(/\s+/g, '_')
+    if (clean.length > 0) normalized.add(clean)
+  }
+  return [...normalized].join(' ')
 }
 
 function slugifyFilename(title: string): string {
@@ -50,16 +298,482 @@ function slugifyFilename(title: string): string {
   return clean.length > 0 ? clean : 'interactive-course'
 }
 
+const LATEX_SYMBOLS: Readonly<Record<string, string>> = {
+  alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', varepsilon: 'ε',
+  zeta: 'ζ', eta: 'η', theta: 'θ', vartheta: 'θ', iota: 'ι', kappa: 'κ',
+  lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', rho: 'ρ',
+  sigma: 'σ', tau: 'τ', upsilon: 'υ', phi: 'φ', varphi: 'ϕ', chi: 'χ',
+  psi: 'ψ', omega: 'ω',
+  Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π',
+  Sigma: 'Σ', Upsilon: 'Υ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω',
+  times: '×', cdot: '·', div: '÷', pm: '±', mp: '∓',
+  le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠',
+  approx: '≈', equiv: '≡', sim: '∼', propto: '∝',
+  to: '→', rightarrow: '→', leftarrow: '←', leftrightarrow: '↔',
+  Rightarrow: '⇒', Leftarrow: '⇐', Leftrightarrow: '⇔', iff: '⟺',
+  in: '∈', notin: '∉', subset: '⊂', subseteq: '⊆', supset: '⊃',
+  cup: '∪', cap: '∩', forall: '∀', exists: '∃', infty: '∞',
+  partial: '∂', nabla: '∇', sum: '∑', prod: '∏', int: '∫', oint: '∮',
+  dots: '…', ldots: '…', cdots: '⋯', perp: '⊥', parallel: '∥',
+  angle: '∠', degree: '°', prime: '′',
+}
+
+const LATEX_FUNCTIONS = new Set([
+  'sin', 'cos', 'tan', 'cot', 'sec', 'csc', 'arcsin', 'arccos', 'arctan',
+  'sinh', 'cosh', 'tanh', 'log', 'ln', 'exp', 'lim', 'min', 'max', 'sup', 'inf',
+  'arg', 'det', 'dim', 'ker', 'gcd', 'mod', 'rank', 'tr',
+])
+
+const LATEX_OPS = new Set(['+', '-', '=', '<', '>', ',', ';', ':', '/', '(', ')', '[', ']', '|', '!'])
+
+function readBalancedGroup(src: string, start: number): { readonly content: string; readonly nextIndex: number } {
+  let i = start
+  while (i < src.length && src[i] === ' ') i += 1
+  if (i >= src.length) return { content: '', nextIndex: i }
+  if (src[i] === '{') {
+    let depth = 1
+    let j = i + 1
+    while (j < src.length && depth > 0) {
+      if (src[j] === '\\' && j + 1 < src.length) {
+        j += 2
+        continue
+      }
+      if (src[j] === '{') depth += 1
+      else if (src[j] === '}') depth -= 1
+      j += 1
+    }
+    return { content: src.slice(i + 1, Math.max(i + 1, j - 1)), nextIndex: j }
+  }
+  if (src[i] === '\\') {
+    const cmdMatch = /^\\[a-zA-Z]+/.exec(src.slice(i))
+    if (cmdMatch !== null) {
+      return { content: cmdMatch[0], nextIndex: i + cmdMatch[0].length }
+    }
+    return { content: src.slice(i, i + 2), nextIndex: i + 2 }
+  }
+  return { content: src[i] ?? '', nextIndex: i + 1 }
+}
+
+function readOptionalBracket(src: string, start: number): { readonly content: string | null; readonly nextIndex: number } {
+  let i = start
+  while (i < src.length && src[i] === ' ') i += 1
+  if (src[i] !== '[') return { content: null, nextIndex: start }
+  const end = src.indexOf(']', i + 1)
+  if (end < 0) return { content: null, nextIndex: start }
+  return { content: src.slice(i + 1, end), nextIndex: end + 1 }
+}
+
+function latexToMathMlNodes(src: string): string {
+  const tokens: string[] = []
+  let i = 0
+
+  const appendAtom = (node: string): void => {
+    const atom = node
+    let sub: string | null = null
+    let sup: string | null = null
+    while (i < src.length) {
+      let j = i
+      while (j < src.length && src[j] === ' ') j += 1
+      const marker = src[j]
+      if (marker === '_' && sub === null) {
+        const grp = readBalancedGroup(src, j + 1)
+        sub = latexToMathMlNodes(grp.content)
+        i = grp.nextIndex
+      } else if (marker === '^' && sup === null) {
+        const grp = readBalancedGroup(src, j + 1)
+        sup = latexToMathMlNodes(grp.content)
+        i = grp.nextIndex
+      } else {
+        break
+      }
+    }
+    if (sub !== null && sup !== null) {
+      tokens.push(`<msubsup>${atom}<mrow>${sub}</mrow><mrow>${sup}</mrow></msubsup>`)
+    } else if (sub !== null) {
+      tokens.push(`<msub>${atom}<mrow>${sub}</mrow></msub>`)
+    } else if (sup !== null) {
+      tokens.push(`<msup>${atom}<mrow>${sup}</mrow></msup>`)
+    } else {
+      tokens.push(atom)
+    }
+  }
+
+  while (i < src.length) {
+    const ch = src[i]
+    if (ch === undefined) break
+    if (/\s/.test(ch)) {
+      i += 1
+      continue
+    }
+    if (ch === '{') {
+      const grp = readBalancedGroup(src, i)
+      i = grp.nextIndex
+      appendAtom(`<mrow>${latexToMathMlNodes(grp.content)}</mrow>`)
+      continue
+    }
+    if (ch === '\\') {
+      const cmdMatch = /^\\([a-zA-Z]+)/.exec(src.slice(i))
+      const cmd = cmdMatch?.[1]
+      if (cmdMatch !== null && cmd !== undefined) {
+        i += cmdMatch[0].length
+        if (cmd === 'left' || cmd === 'right') {
+          continue
+        }
+        if (cmd === 'frac' || cmd === 'dfrac' || cmd === 'tfrac') {
+          const num = readBalancedGroup(src, i)
+          const den = readBalancedGroup(src, num.nextIndex)
+          i = den.nextIndex
+          appendAtom(`<mfrac><mrow>${latexToMathMlNodes(num.content)}</mrow><mrow>${latexToMathMlNodes(den.content)}</mrow></mfrac>`)
+          continue
+        }
+        if (cmd === 'sqrt') {
+          const opt = readOptionalBracket(src, i)
+          const rad = readBalancedGroup(src, opt.nextIndex)
+          i = rad.nextIndex
+          if (opt.content !== null) {
+            appendAtom(`<mroot><mrow>${latexToMathMlNodes(rad.content)}</mrow><mrow>${latexToMathMlNodes(opt.content)}</mrow></mroot>`)
+          } else {
+            appendAtom(`<msqrt><mrow>${latexToMathMlNodes(rad.content)}</mrow></msqrt>`)
+          }
+          continue
+        }
+        if (cmd === 'text' || cmd === 'mathrm' || cmd === 'operatorname') {
+          const grp = readBalancedGroup(src, i)
+          i = grp.nextIndex
+          appendAtom(`<mtext>${escapeHtml(grp.content)}</mtext>`)
+          continue
+        }
+        if (cmd === 'mathbf' || cmd === 'boldsymbol' || cmd === 'mathbb') {
+          const grp = readBalancedGroup(src, i)
+          i = grp.nextIndex
+          appendAtom(`<mi mathvariant="bold">${escapeHtml(grp.content)}</mi>`)
+          continue
+        }
+        if (cmd === 'hat' || cmd === 'bar' || cmd === 'vec' || cmd === 'tilde') {
+          const grp = readBalancedGroup(src, i)
+          i = grp.nextIndex
+          const accent = cmd === 'hat' ? '^' : cmd === 'bar' ? '¯' : cmd === 'vec' ? '→' : '~'
+          appendAtom(`<mover accent="true"><mrow>${latexToMathMlNodes(grp.content)}</mrow><mo>${accent}</mo></mover>`)
+          continue
+        }
+        if (cmd === 'quad' || cmd === 'qquad') {
+          tokens.push(`<mspace width="${cmd === 'quad' ? '1em' : '2em'}"/>`)
+          continue
+        }
+        const symbol = LATEX_SYMBOLS[cmd]
+        if (symbol !== undefined) {
+          const tag = /^[α-ωΑ-Ωϕ]$/.test(symbol) ? 'mi' : 'mo'
+          appendAtom(`<${tag}>${escapeHtml(symbol)}</${tag}>`)
+          continue
+        }
+        if (LATEX_FUNCTIONS.has(cmd)) {
+          appendAtom(`<mi mathvariant="normal">${escapeHtml(cmd)}</mi>`)
+          continue
+        }
+        appendAtom(`<mi>${escapeHtml(cmd)}</mi>`)
+        continue
+      }
+      const next = src[i + 1]
+      if (next !== undefined) {
+        i += 2
+        if (next === ',' || next === ';' || next === ' ') {
+          tokens.push('<mspace width="0.2em"/>')
+        } else if (next !== '!') {
+          appendAtom(`<mo>${escapeHtml(next)}</mo>`)
+        }
+        continue
+      }
+      i += 1
+      continue
+    }
+    if (/[0-9]/.test(ch)) {
+      let j = i
+      while (j < src.length && /[0-9.]/.test(src[j] ?? '')) j += 1
+      const num = src.slice(i, j)
+      i = j
+      appendAtom(`<mn>${escapeHtml(num)}</mn>`)
+      continue
+    }
+    if (/[a-zA-Z]/.test(ch)) {
+      i += 1
+      appendAtom(`<mi>${escapeHtml(ch)}</mi>`)
+      continue
+    }
+    if (LATEX_OPS.has(ch) || ch === '^' || ch === '_') {
+      i += 1
+      const attr = ch === '(' || ch === ')' ? ' stretchy="false"' : ''
+      appendAtom(`<mo${attr}>${escapeHtml(ch)}</mo>`)
+      continue
+    }
+    i += 1
+    appendAtom(`<mtext>${escapeHtml(ch)}</mtext>`)
+  }
+  return tokens.join('')
+}
+
+/**
+ * Render a LaTeX expression into self-contained, escaped native MathML markup.
+ * @param latex - raw LaTeX expression.
+ * @param displayMode - whether to emit block display math.
+ * @returns XSS-safe `<math>` HTML string.
+ */
+export function renderLatexToSafeMathMl(latex: string, displayMode: boolean): string {
+  const inner = latexToMathMlNodes(latex.trim())
+  if (displayMode) {
+    return `<div class="math-block"><math class="math-display" display="block"><mrow>${inner}</mrow></math></div>`
+  }
+  return `<math class="math-inline" display="inline"><mrow>${inner}</mrow></math>`
+}
+
+function formatMathLatexForCard(latex: string): string {
+  const trimmed = latex.trim()
+  if (
+    trimmed.length === 0
+    || trimmed.startsWith('$')
+    || trimmed.startsWith('\\(')
+    || trimmed.startsWith('\\[')
+  ) {
+    return trimmed
+  }
+  return `$${trimmed}$`
+}
+
+function shiftMarkdownHeadings(markdown: string, minLevel: number): string {
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n')
+  let inFence = false
+  let minFound = Infinity
+  for (const line of lines) {
+    if (line.trim().startsWith('```')) {
+      inFence = !inFence
+      continue
+    }
+    if (inFence) continue
+    const match = /^(#{1,6})\s+/.exec(line)
+    const hashes = match?.[1]
+    if (hashes !== undefined && hashes.length < minFound) {
+      minFound = hashes.length
+    }
+  }
+  if (!Number.isFinite(minFound) || minFound >= minLevel) return markdown
+  const delta = minLevel - minFound
+  inFence = false
+  return lines.map((line) => {
+    if (line.trim().startsWith('```')) {
+      inFence = !inFence
+      return line
+    }
+    if (inFence) return line
+    const match = /^(#{1,6})(\s+.*)$/.exec(line)
+    const hashes = match?.[1]
+    const rest = match?.[2]
+    if (hashes === undefined || rest === undefined) return line
+    return `${'#'.repeat(Math.min(6, hashes.length + delta))}${rest}`
+  }).join('\n')
+}
+
+function renderInlineRichHtml(raw: string): string {
+  const parts: string[] = []
+  let i = 0
+  while (i < raw.length) {
+    if (raw[i] === '`' && raw.indexOf('`', i + 1) > i + 1) {
+      const end = raw.indexOf('`', i + 1)
+      parts.push(`<code>${escapeHtml(raw.slice(i + 1, end))}</code>`)
+      i = end + 1
+      continue
+    }
+    if (raw[i] === '!' && raw[i + 1] === '[') {
+      const closeBracket = raw.indexOf(']', i + 2)
+      if (closeBracket > i + 1 && raw[closeBracket + 1] === '(') {
+        const closeParen = raw.indexOf(')', closeBracket + 2)
+        if (closeParen > closeBracket + 2) {
+          const alt = raw.slice(i + 2, closeBracket)
+          const src = raw.slice(closeBracket + 2, closeParen)
+          if (isSafeImageSrc(src)) {
+            parts.push(`<img class="note-img" src="${escapeHtml(src.trim())}" alt="${escapeHtml(alt)}">`)
+          } else {
+            parts.push(escapeHtml(alt))
+          }
+          i = closeParen + 1
+          continue
+        }
+      }
+    }
+    if (raw[i] === '$' && raw[i + 1] === '$') {
+      const end = raw.indexOf('$$', i + 2)
+      if (end > i + 2) {
+        parts.push(renderLatexToSafeMathMl(raw.slice(i + 2, end), true))
+        i = end + 2
+        continue
+      }
+    }
+    const cur = raw[i] ?? ''
+    if (cur === '$' && i + 1 < raw.length && !/\s/.test(raw[i + 1] ?? ' ')) {
+      let end = i + 1
+      let found = -1
+      while (end < raw.length) {
+        if (raw[end] === '\\' && end + 1 < raw.length) {
+          end += 2
+          continue
+        }
+        if (raw[end] === '$') {
+          const prev = raw[end - 1] ?? ' '
+          const next = raw[end + 1]
+          if (!/\s/.test(prev) && (next === undefined || !/[0-9a-zA-Z]/.test(next))) {
+            const inner = raw.slice(i + 1, end)
+            const looksCurrency = /^\d+(?:[.,]\d+)?$/.test(inner) && !/[\\^_{}]/.test(inner)
+            if (!looksCurrency) found = end
+          }
+          break
+        }
+        if (raw[end] === '\n') break
+        end += 1
+      }
+      if (found > i + 1) {
+        const mathHtml = renderLatexToSafeMathMl(raw.slice(i + 1, found), false)
+        const trailing = raw[found + 1]
+        if (trailing !== undefined && /^[。，；：、！？,.!?;:]$/.test(trailing)) {
+          parts.push(`<span class="math-nowrap">${mathHtml}${escapeHtml(trailing)}</span>`)
+          i = found + 2
+        } else {
+          parts.push(mathHtml)
+          i = found + 1
+        }
+        continue
+      }
+    }
+    if (cur === '*' && raw[i + 1] === '*') {
+      const end = raw.indexOf('**', i + 2)
+      if (end > i + 2) {
+        parts.push(`<strong>${renderInlineRichHtml(raw.slice(i + 2, end))}</strong>`)
+        i = end + 2
+        continue
+      }
+    }
+    if (cur === '*') {
+      const end = raw.indexOf('*', i + 1)
+      if (end > i + 1 && !/\s/.test(raw[i + 1] ?? ' ')) {
+        parts.push(`<em>${renderInlineRichHtml(raw.slice(i + 1, end))}</em>`)
+        i = end + 1
+        continue
+      }
+    }
+    if (cur === '\n') {
+      parts.push('<br>')
+      i += 1
+      continue
+    }
+    parts.push(escapeHtml(cur))
+    i += 1
+  }
+  return parts.join('')
+}
+
+function renderRichMarkdownHtml(markdown: string): string {
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n')
+  const html: string[] = []
+  let i = 0
+  while (i < lines.length) {
+    const line = lines[i]
+    if (line === undefined) break
+    if (line.trim().startsWith('```')) {
+      const codeLines: string[] = []
+      i += 1
+      while (i < lines.length) {
+        const curLine = lines[i]
+        if (curLine === undefined || curLine.trim().startsWith('```')) break
+        codeLines.push(curLine)
+        i += 1
+      }
+      i += 1
+      html.push(`<pre class="code-block"><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`)
+      continue
+    }
+    if (line.trim().length === 0) {
+      i += 1
+      continue
+    }
+    const headingMatch = /^(#{1,4})\s+(.*)$/.exec(line)
+    const hashes = headingMatch?.[1]
+    const headingText = headingMatch?.[2]
+    if (hashes !== undefined && headingText !== undefined) {
+      const level = Math.min(4, Math.max(2, hashes.length + 1))
+      html.push(`<h${level}>${renderInlineRichHtml(headingText)}</h${level}>`)
+      i += 1
+      continue
+    }
+    if (line.trimStart().startsWith('- ')) {
+      const items: string[] = []
+      while (i < lines.length) {
+        const curLine = lines[i]
+        if (curLine === undefined || !curLine.trimStart().startsWith('- ')) break
+        items.push(`<li>${renderInlineRichHtml(curLine.trimStart().slice(2))}</li>`)
+        i += 1
+      }
+      html.push(`<ul>${items.join('')}</ul>`)
+      continue
+    }
+    if (line.trimStart().startsWith('> ')) {
+      const quoteLines: string[] = []
+      while (i < lines.length) {
+        const curLine = lines[i]
+        if (curLine === undefined || !curLine.trimStart().startsWith('> ')) break
+        quoteLines.push(curLine.trimStart().slice(2))
+        i += 1
+      }
+      html.push(`<blockquote>${renderInlineRichHtml(quoteLines.join('\n'))}</blockquote>`)
+      continue
+    }
+    const paraLines: string[] = []
+    while (i < lines.length) {
+      const curLine = lines[i]
+      if (
+        curLine === undefined
+        || curLine.trim().length === 0
+        || curLine.trim().startsWith('```')
+        || /^#{1,4}\s+/.test(curLine)
+        || curLine.trimStart().startsWith('- ')
+        || curLine.trimStart().startsWith('> ')
+      ) {
+        break
+      }
+      paraLines.push(curLine)
+      i += 1
+    }
+    const renderedPara = renderInlineRichHtml(paraLines.join('\n'))
+    const mathBlockPattern = /(<div class="math-block">[\s\S]*?<\/div>)/g
+    if (mathBlockPattern.test(renderedPara)) {
+      const segments = renderedPara.split(mathBlockPattern)
+      for (const seg of segments) {
+        if (seg.startsWith('<div class="math-block">')) {
+          html.push(seg)
+        } else {
+          const trimmed = seg.replace(/^(?:<br>|\s)+|(?:<br>|\s)+$/g, '')
+          if (trimmed.length > 0) html.push(`<p>${trimmed}</p>`)
+        }
+      }
+    } else {
+      html.push(`<p>${renderedPara}</p>`)
+    }
+  }
+  return html.join('')
+}
+
 /**
  * Extract a deduplicated deck of review flashcards from all course state surfaces
  * (Annotated Canvas terms, Math steps, Practice Cards, Timeline milestones, Roleplay
- * phrasebooks, checkpoints, and beat takeaways).
+ * phrasebooks, Mindmap concepts, checkpoints with question text, optional saved session
+ * flashcards from `course-brain`, and beat takeaways as fallback).
  * @param state - projected course state.
+ * @param extraCards - optional persisted session flashcards (e.g. from `learner_memory`).
  * @returns extracted flashcards ready for the Flashcards view, FSRS scheduling, or Anki export.
  */
-export function extractCourseFlashcards(state: CourseState): readonly CourseStudyCard[] {
+export function extractCourseFlashcards(
+  state: CourseState,
+  extraCards?: readonly CourseStudyCard[],
+): readonly CourseStudyCard[] {
   const cards: CourseStudyCard[] = []
   const seen = new Set<string>()
+  const seenTerms = new Set<string>()
   const pushCard = (card: CourseStudyCard) => {
     const key = `${card.front.trim().toLowerCase()}|${card.back.trim().toLowerCase()}`
     if (card.front.trim().length === 0 || card.back.trim().length === 0 || seen.has(key)) return
@@ -75,6 +789,7 @@ export function extractCourseFlashcards(state: CourseState): readonly CourseStud
       if (mod.kind === 'canvas') {
         for (const block of mod.blocks) {
           for (const term of block.annotations ?? []) {
+            seenTerms.add(term.term.trim().toLowerCase())
             pushCard({
               id: `term-${mod.moduleId}-${term.term}`,
               front: term.term,
@@ -131,7 +846,12 @@ export function extractCourseFlashcards(state: CourseState): readonly CourseStud
         } else if (mod.widgetType === 'mindmap') {
           const parsed = parseMindmapSpec(mod.spec)
           for (const node of parsed.nodes) {
-            if (node.summary !== undefined && node.summary.trim().length > 0 && !node.missing) {
+            if (
+              node.summary !== undefined
+              && node.summary.trim().length > 0
+              && !node.missing
+              && !seenTerms.has(node.label.trim().toLowerCase())
+            ) {
               pushCard({
                 id: `mm-${node.id}`,
                 front: node.label,
@@ -151,25 +871,41 @@ export function extractCourseFlashcards(state: CourseState): readonly CourseStud
       pushCard({
         id: `math-${step.stepId}`,
         front: step.label,
-        back: step.latex,
+        back: formatMathLatexForCard(step.latex),
         tags: ['course', 'math'],
       })
     }
   }
 
-  // 3. Settled checkpoints
+  // 3. Settled checkpoints (only when real question text exists)
   for (const cp of state.settledCheckpoints) {
-    if (cp.status === 'submitted' && cp.answer !== undefined && cp.answer.trim().length > 0) {
+    if (
+      cp.status === 'submitted'
+      && cp.question !== undefined
+      && cp.question.trim().length > 0
+      && cp.answer !== undefined
+      && cp.answer.trim().length > 0
+    ) {
       pushCard({
         id: `cp-${cp.checkpointId}`,
-        front: `Checkpoint (${cp.checkpointId})`,
+        front: cp.question.trim(),
         back: cp.answer,
         tags: ['course', 'checkpoint'],
       })
     }
   }
 
-  // 4. Fallback beat recap cards if lesson had pure narration
+  // 4. Extra cards saved into Personal Learning Brain for this session
+  if (extraCards !== undefined) {
+    for (const extra of extraCards) {
+      pushCard({
+        ...extra,
+        tags: extra.tags.includes('course') ? extra.tags : ['course', ...extra.tags],
+      })
+    }
+  }
+
+  // 5. Fallback beat recap cards if lesson had pure narration
   if (cards.length === 0) {
     for (const beat of state.beats.slice(0, 8)) {
       pushCard({
@@ -187,10 +923,14 @@ export function extractCourseFlashcards(state: CourseState): readonly CourseStud
 /**
  * Convert extracted study cards into a `practice_cards` widget spec for the Flashcards stage view.
  * @param state - projected course state.
+ * @param extraCards - optional persisted session flashcards (e.g. from `learner_memory`).
  * @returns declarative JSON spec accepted by `PracticeCardsWidget`.
  */
-export function buildCourseFlashcardsWidgetSpec(state: CourseState): Readonly<Record<string, JsonValue>> {
-  const studyCards = extractCourseFlashcards(state)
+export function buildCourseFlashcardsWidgetSpec(
+  state: CourseState,
+  extraCards?: readonly CourseStudyCard[],
+): Readonly<Record<string, JsonValue>> {
+  const studyCards = extractCourseFlashcards(state, extraCards)
   return {
     deckTitle: state.outline?.title ?? state.planningTopic ?? 'Review Deck',
     cards: studyCards.map(card => ({
@@ -205,13 +945,19 @@ export function buildCourseFlashcardsWidgetSpec(state: CourseState): Readonly<Re
 }
 
 /**
- * Synthesize a panoramic `mindmap` widget spec representing the full lesson structure
- * (title -> chapters / stage modules / math steps / code files / beats) for the Mindmap view.
+ * Synthesize a concept-centric `mindmap` widget spec representing the lesson knowledge
+ * (title -> included chapters, mindmap widget concept trees, canvas annotated terms,
+ * timeline milestones, and STEM artifacts) for the Mindmap view.
  * @param state - projected course state.
+ * @param language - optional BCP-47 language tag for localized section labels.
  * @returns declarative JSON spec accepted by `MindmapWidget`.
  */
-export function synthesizeCourseMindmapSpec(state: CourseState): Readonly<Record<string, JsonValue>> {
-  const title = state.outline?.title ?? state.planningTopic ?? 'Interactive Course'
+export function synthesizeCourseMindmapSpec(
+  state: CourseState,
+  language?: string,
+): Readonly<Record<string, JsonValue>> {
+  const copy = resolveExportCopy(state, language)
+  const title = state.outline?.title ?? state.planningTopic ?? copy.notesTitle
   const nodes: Array<Record<string, JsonValue>> = [
     {
       id: 'course-root',
@@ -219,58 +965,120 @@ export function synthesizeCourseMindmapSpec(state: CourseState): Readonly<Record
       ...(state.lastSummary ? { summary: state.lastSummary } : {}),
     },
   ]
+  const seenLabels = new Set<string>([title.trim().toLowerCase()])
+  const addNode = (node: Record<string, JsonValue>, dedupe = false): boolean => {
+    const rawLabel = node.label
+    const label = typeof rawLabel === 'string' ? rawLabel.trim().toLowerCase() : ''
+    if (label.length === 0) return false
+    if (dedupe && seenLabels.has(label)) return false
+    seenLabels.add(label)
+    nodes.push(node)
+    return true
+  }
 
   // Include chapters if defined
   const chapters = state.outline?.chapters ?? state.planningChapters ?? []
   for (const ch of chapters) {
     if (!ch.included) continue
-    nodes.push({
+    addNode({
       id: `ch-${ch.chapterId}`,
       parentId: 'course-root',
       label: ch.title,
-      badge: 'Chapter',
       ...(ch.summary ? { summary: ch.summary } : {}),
     })
   }
 
-  // Include dynamic stage modules and their key children
+  // Prefer substantive concept nodes over generic stage-module scaffolding
   if (state.stage !== undefined) {
     for (const modId of state.stage.moduleOrder) {
       const mod = state.stage.modules[modId]
       if (mod === undefined) continue
-      const modNodeId = `mod-${mod.moduleId}`
-      nodes.push({
-        id: modNodeId,
-        parentId: 'course-root',
-        label: mod.title,
-        badge: mod.kind,
-      })
+      if (mod.kind === 'widget' && mod.widgetType === 'mindmap') {
+        const mm = parseMindmapSpec(mod.spec)
+        const idMap = new Map<string, string>()
+        for (const n of mm.nodes) {
+          idMap.set(n.id, n.id === mm.rootId ? 'course-root' : `mm-${mod.moduleId}-${n.id}`)
+        }
+        for (const n of mm.nodes) {
+          if (n.id === mm.rootId) continue
+          const mappedParent = typeof n.parentId === 'string'
+            ? (idMap.get(n.parentId) ?? 'course-root')
+            : 'course-root'
+          const mappedId = idMap.get(n.id)
+          if (mappedId === undefined) continue
+          addNode({
+            id: mappedId,
+            parentId: mappedParent,
+            label: n.label,
+            ...(n.summary ? { summary: n.summary } : {}),
+            ...(n.badge ? { badge: n.badge } : {}),
+          }, true)
+        }
+        continue
+      }
       if (mod.kind === 'canvas') {
-        for (const block of mod.blocks.slice(0, 6)) {
-          nodes.push({
-            id: `blk-${mod.moduleId}-${block.blockId}`,
-            parentId: modNodeId,
-            label: block.title ?? block.blockId,
-            summary: block.content.slice(0, 140),
+        const termEntries = mod.blocks.flatMap(block => block.annotations ?? [])
+        if (termEntries.length > 0) {
+          const groupId = `mod-${mod.moduleId}`
+          addNode({
+            id: groupId,
+            parentId: 'course-root',
+            label: mod.title,
           })
+          for (const block of mod.blocks.slice(0, 6)) {
+            const blockTerms = block.annotations ?? []
+            if (blockTerms.length > 0) {
+              for (const term of blockTerms.slice(0, 4)) {
+                if (seenLabels.has(term.term.trim().toLowerCase())) continue
+                addNode({
+                  id: `term-${mod.moduleId}-${block.blockId}-${term.term}`,
+                  parentId: groupId,
+                  label: term.term,
+                  summary: term.note,
+                })
+              }
+            } else if (block.title !== undefined && block.title.trim().length > 0) {
+              addNode({
+                id: `blk-${mod.moduleId}-${block.blockId}`,
+                parentId: groupId,
+                label: block.title,
+                summary: block.content.slice(0, 140),
+              })
+            }
+          }
+        } else {
+          const modNodeId = `mod-${mod.moduleId}`
+          addNode({ id: modNodeId, parentId: 'course-root', label: mod.title })
+          for (const block of mod.blocks.slice(0, 6)) {
+            addNode({
+              id: `blk-${mod.moduleId}-${block.blockId}`,
+              parentId: modNodeId,
+              label: block.title ?? block.blockId,
+              summary: block.content.slice(0, 140),
+            })
+          }
         }
       } else if (mod.kind === 'widget' && mod.widgetType === 'timeline') {
         const tl = parseTimelineSpec(mod.spec)
+        const modNodeId = `mod-${mod.moduleId}`
+        addNode({ id: modNodeId, parentId: 'course-root', label: mod.title })
         for (const ev of tl.events.slice(0, 6)) {
-          nodes.push({
+          addNode({
             id: `ev-${mod.moduleId}-${ev.id}`,
             parentId: modNodeId,
             label: `${ev.date} ${ev.title}`,
             summary: ev.summary,
           })
         }
+      } else if (mod.kind === 'lab' || mod.kind === 'studio') {
+        addNode({ id: `mod-${mod.moduleId}`, parentId: 'course-root', label: mod.title })
       }
     }
   }
 
   // Legacy STEM panes
   if (state.math.steps.length > 0) {
-    nodes.push({ id: 'legacy-math', parentId: 'course-root', label: 'Math derivations', badge: `${state.math.steps.length}` })
+    nodes.push({ id: 'legacy-math', parentId: 'course-root', label: copy.mathHeading, badge: `${state.math.steps.length}` })
     for (const step of state.math.steps.slice(0, 6)) {
       nodes.push({
         id: `m-${step.stepId}`,
@@ -282,7 +1090,7 @@ export function synthesizeCourseMindmapSpec(state: CourseState): Readonly<Record
   }
   const codeEntries = Object.entries(state.code.files)
   if (codeEntries.length > 0) {
-    nodes.push({ id: 'legacy-code', parentId: 'course-root', label: 'Code lab', badge: `${codeEntries.length}` })
+    nodes.push({ id: 'legacy-code', parentId: 'course-root', label: copy.codeHeading, badge: `${codeEntries.length}` })
     for (const [fp, file] of codeEntries.slice(0, 6)) {
       nodes.push({
         id: `code-${fp}`,
@@ -312,22 +1120,24 @@ export function synthesizeCourseMindmapSpec(state: CourseState): Readonly<Record
 /**
  * Render the entire course session as clean illustrated Markdown study notes.
  * @param state - projected course state.
+ * @param language - optional BCP-47 language code for localized headings and labels.
  * @returns UTF-8 Markdown document.
  */
-export function exportCourseMarkdown(state: CourseState): string {
-  const title = state.outline?.title ?? state.planningTopic ?? 'Interactive Course Notes'
+export function exportCourseMarkdown(state: CourseState, language?: string): string {
+  const copy = resolveExportCopy(state, language)
+  const title = state.outline?.title ?? state.planningTopic ?? copy.defaultTitle
   const lines: string[] = [`# ${title}`, '']
   if (state.pedagogyMode !== undefined) {
-    lines.push(`> Pedagogy mode: \`${state.pedagogyMode}\``)
+    lines.push(`> ${copy.pedagogyModeLabel}: ${copy.pedagogyModeValueLabel(state.pedagogyMode)}`)
     lines.push('')
   }
   if (state.lastSummary !== null) {
-    lines.push('## Summary', '', state.lastSummary, '')
+    lines.push(`## ${copy.summaryHeading}`, '', state.lastSummary, '')
   }
 
   const chapters = state.outline?.chapters ?? state.planningChapters ?? []
   if (chapters.length > 0) {
-    lines.push('## Outline', '')
+    lines.push(`## ${copy.outlineHeading}`, '')
     for (const ch of chapters) {
       lines.push(`- [${ch.included ? 'x' : ' '}] **${ch.title}**${ch.summary ? ` — ${ch.summary}` : ''}`)
     }
@@ -335,18 +1145,23 @@ export function exportCourseMarkdown(state: CourseState): string {
   }
 
   if (state.stage !== undefined && state.stage.moduleOrder.length > 0) {
-    lines.push('## Stage Notes & Materials', '')
+    lines.push(`## ${copy.stageHeading}`, '')
     for (const modId of state.stage.moduleOrder) {
       const mod = state.stage.modules[modId]
       if (mod === undefined) continue
-      lines.push(`### ${mod.title} (${mod.kind})`, '')
+      lines.push(`### ${mod.title} (${copy.moduleKindLabel(mod.kind)})`, '')
       if (mod.kind === 'canvas') {
-        if (mod.markdown) lines.push(mod.markdown, '')
+        if (mod.markdown) lines.push(shiftMarkdownHeadings(mod.markdown, 4), '')
         for (const block of mod.blocks) {
           if (block.title) lines.push(`#### ${block.title}`, '')
-          lines.push(block.content, '')
+          if (isSafeImageSrc(block.imageUrl)) {
+            lines.push(`![${block.imageAlt ?? block.title ?? mod.title}](${block.imageUrl.trim()})`, '')
+          }
+          if (block.content.trim().length > 0) {
+            lines.push(block.content, '')
+          }
           if (block.parallelContent) {
-            lines.push(`> **${block.parallelLabel ?? 'Translation'}:** ${block.parallelContent}`, '')
+            lines.push(`> **${block.parallelLabel ?? copy.translationFallback}:** ${block.parallelContent}`, '')
           }
           if (block.annotations && block.annotations.length > 0) {
             for (const ann of block.annotations) {
@@ -363,7 +1178,12 @@ export function exportCourseMarkdown(state: CourseState): string {
           }
         }
       } else if (mod.kind === 'source') {
-        lines.push(`- Source (${mod.sourceKind}): \`${mod.uri}\`${mod.page ? ` · Page ${mod.page}` : ''}`)
+        const pageSuffix = mod.page ? ` · ${copy.pageLabel(mod.page)}` : ''
+        lines.push(`- ${copy.sourceLabel(mod.sourceKind)}: \`${mod.uri}\`${pageSuffix}`)
+        const sourceImg = resolveSourceImageUrl(mod)
+        if (sourceImg !== undefined) {
+          lines.push('', `![${mod.title}](${sourceImg})`)
+        }
         if (mod.excerpt) lines.push('', `> ${mod.excerpt}`)
         if (mod.caption) lines.push('', mod.caption)
         lines.push('')
@@ -396,16 +1216,16 @@ export function exportCourseMarkdown(state: CourseState): string {
         } else if (mod.widgetType === 'practice_cards') {
           const pc = parsePracticeCardsSpec(mod.spec)
           if (pc.prompt !== undefined && pc.prompt.length > 0) lines.push(`> ${pc.prompt}`, '')
-          lines.push(`- Deck: ${pc.deckTitle ?? mod.title} (${pc.cards.length} cards)`, '')
+          lines.push(`- ${copy.deckLabel(pc.deckTitle ?? mod.title, pc.cards.length)}`, '')
         } else {
-          lines.push(`Interactive widget: \`${mod.widgetType}\``, '')
+          lines.push(copy.widgetFallback(mod.widgetType), '')
         }
       }
     }
   }
 
   if (state.math.steps.length > 0) {
-    lines.push('## Math Derivations', '')
+    lines.push(`## ${copy.mathHeading}`, '')
     for (const step of state.math.steps) {
       lines.push(`- ${step.label ? `**${step.label}**: ` : ''}$$${step.latex}$$`)
     }
@@ -414,16 +1234,16 @@ export function exportCourseMarkdown(state: CourseState): string {
 
   const legacyFiles = Object.values(state.code.files)
   if (legacyFiles.length > 0) {
-    lines.push('## Code Stage', '')
+    lines.push(`## ${copy.codeHeading}`, '')
     for (const file of legacyFiles) {
       lines.push(`### ${file.filePath}`, '', `\`\`\`${file.language}`, file.content, '```', '')
     }
   }
 
   if (state.beats.length > 0) {
-    lines.push('## Spoken Transcript', '')
+    lines.push(`## ${copy.transcriptHeading}`, '')
     for (const beat of state.beats) {
-      const speakerPrefix = beat.speaker ? `[${beat.speaker}] ` : ''
+      const speakerPrefix = beat.speaker ? `[${copy.speakerLabel(beat.speaker)}] ` : ''
       lines.push(`${beat.beatSeq}. ${speakerPrefix}${beat.spokenScript}`)
     }
     lines.push('')
@@ -433,100 +1253,184 @@ export function exportCourseMarkdown(state: CourseState): string {
 }
 
 /**
- * Render extracted course flashcards as an Anki-importable CSV file.
+ * Render extracted course flashcards as an Anki-importable UTF-8 CSV file with
+ * BOM, import directives (`#separator`, `#html`, `#tags column`), MathJax math
+ * delimiters, HTML escaping, `<br>` line breaks, and formula-injection protection.
  * @param state - projected course state.
- * @returns RFC 4180 CSV text with header `Front,Back,Tags`.
+ * @param extraCards - optional persisted session flashcards (e.g. from `learner_memory`).
+ * @returns Anki-compatible CSV text.
  */
-export function exportCourseAnkiCsv(state: CourseState): string {
-  const cards = extractCourseFlashcards(state)
-  const rows = ['Front,Back,Tags']
+export function exportCourseAnkiCsv(
+  state: CourseState,
+  extraCards?: readonly CourseStudyCard[],
+): string {
+  const cards = extractCourseFlashcards(state, extraCards)
+  const rows = [
+    '#separator:comma',
+    '#html:true',
+    '#tags column:3',
+  ]
   for (const card of cards) {
     const front = card.reading ? `${card.front} (${card.reading})` : card.front
     rows.push([
-      escapeCsvField(front),
-      escapeCsvField(card.back),
-      escapeCsvField(card.tags.join(' ')),
+      escapeCsvField(formatAnkiFieldHtml(front)),
+      escapeCsvField(formatAnkiFieldHtml(card.back)),
+      escapeCsvField(normalizeAnkiTags(card.tags)),
     ].join(','))
   }
-  return `${rows.join('\n')}\n`
+  return `\uFEFF${rows.join('\n')}\n`
 }
 
-interface OfflineHtmlCopy {
-  readonly lang: string
-  readonly notesTab: string
-  readonly transcriptTab: string
-  readonly flashcardsTab: string
-  readonly emptyTranscript: string
-  readonly emptyFlashcards: string
-  readonly prev: string
-  readonly flip: string
-  readonly next: string
-  readonly answerBadge: string
-  readonly promptBadge: string
-}
-
-const OFFLINE_HTML_COPY_ZH: OfflineHtmlCopy = {
-  lang: 'zh',
-  notesTab: '课程笔记',
-  transcriptTab: '逐字稿',
-  flashcardsTab: '互动闪卡',
-  emptyTranscript: '本课程暂无逐字稿记录。',
-  emptyFlashcards: '本课程未提取到复习闪卡。',
-  prev: '上一张',
-  flip: '翻转',
-  next: '下一张',
-  answerBadge: ' · 答案',
-  promptBadge: ' · 题目',
-}
-
-const OFFLINE_HTML_COPY_EN: OfflineHtmlCopy = {
-  lang: 'en',
-  notesTab: 'Notes',
-  transcriptTab: 'Transcript',
-  flashcardsTab: 'Flashcards',
-  emptyTranscript: 'No transcript beats recorded.',
-  emptyFlashcards: 'No flashcards extracted for this lesson.',
-  prev: 'Previous',
-  flip: 'Flip',
-  next: 'Next',
-  answerBadge: ' · Answer',
-  promptBadge: ' · Prompt',
-}
-
-function resolveOfflineHtmlCopy(state: CourseState, language?: string): OfflineHtmlCopy {
-  const normalized = language?.trim().toLowerCase().split(/[-_]/)[0]
-  if (normalized === 'zh') return OFFLINE_HTML_COPY_ZH
-  if (normalized !== undefined && normalized.length > 0) {
-    return normalized === 'en' ? OFFLINE_HTML_COPY_EN : { ...OFFLINE_HTML_COPY_EN, lang: normalized }
+function buildOfflineNotesHtml(state: CourseState, copy: ExportCopy): string {
+  const sections: string[] = []
+  if (state.lastSummary !== null && state.lastSummary.trim().length > 0) {
+    sections.push(
+      `<article class="card"><h2>${escapeHtml(copy.summaryHeading)}</h2>${renderRichMarkdownHtml(state.lastSummary)}</article>`,
+    )
   }
-  const sample = [
-    state.outline?.title ?? '',
-    state.planningTopic ?? '',
-    state.beats[0]?.spokenScript ?? '',
-  ].join(' ')
-  return /[\u4e00-\u9fff]/.test(sample) ? OFFLINE_HTML_COPY_ZH : OFFLINE_HTML_COPY_EN
+
+  const chapters = state.outline?.chapters ?? state.planningChapters ?? []
+  if (chapters.length > 0) {
+    const items = chapters.map(ch =>
+      `<li>${ch.included ? '☑' : '☐'} <strong>${escapeHtml(ch.title)}</strong>${ch.summary ? ` — ${renderInlineRichHtml(ch.summary)}` : ''}</li>`,
+    ).join('')
+    sections.push(`<article class="card"><h2>${escapeHtml(copy.outlineHeading)}</h2><ul class="checklist">${items}</ul></article>`)
+  }
+
+  if (state.stage !== undefined && state.stage.moduleOrder.length > 0) {
+    for (const modId of state.stage.moduleOrder) {
+      const mod = state.stage.modules[modId]
+      if (mod === undefined) continue
+      const inner: string[] = [
+        `<div class="mod-head"><h2>${escapeHtml(mod.title)}</h2><span class="pill">${escapeHtml(copy.moduleKindLabel(mod.kind))}</span></div>`,
+      ]
+      if (mod.kind === 'canvas') {
+        if (mod.markdown) inner.push(renderRichMarkdownHtml(shiftMarkdownHeadings(mod.markdown, 2)))
+        for (const block of mod.blocks) {
+          const blockParts: string[] = []
+          if (block.title) blockParts.push(`<h3>${renderInlineRichHtml(block.title)}</h3>`)
+          if (isSafeImageSrc(block.imageUrl)) {
+            blockParts.push(
+              `<figure class="media"><img class="note-img" src="${escapeHtml(block.imageUrl.trim())}" alt="${escapeHtml(block.imageAlt ?? block.title ?? mod.title)}"></figure>`,
+            )
+          }
+          if (block.content.trim().length > 0) {
+            blockParts.push(renderRichMarkdownHtml(block.content))
+          }
+          if (block.parallelContent) {
+            blockParts.push(
+              `<blockquote><strong>${escapeHtml(block.parallelLabel ?? copy.translationFallback)}:</strong> ${renderInlineRichHtml(block.parallelContent)}</blockquote>`,
+            )
+          }
+          if (block.annotations && block.annotations.length > 0) {
+            const notes = block.annotations.map(ann =>
+              `<li><strong>${escapeHtml(ann.term)}</strong>${ann.reading ? ` <em>(${escapeHtml(ann.reading)})</em>` : ''}: ${renderInlineRichHtml(ann.note)}</li>`,
+            ).join('')
+            blockParts.push(`<ul class="terms">${notes}</ul>`)
+          }
+          inner.push(`<div class="subblock">${blockParts.join('')}</div>`)
+        }
+      } else if (mod.kind === 'lab') {
+        for (const file of Object.values(mod.files)) {
+          inner.push(`<h3>${escapeHtml(file.filePath)}</h3><pre class="code-block"><code>${escapeHtml(file.content)}</code></pre>`)
+          if (file.runOutput && file.runOutput.stdout.trim().length > 0) {
+            inner.push(`<pre class="code-out">${escapeHtml(file.runOutput.stdout.trim())}</pre>`)
+          }
+        }
+      } else if (mod.kind === 'source') {
+        const pageSuffix = mod.page ? ` · ${copy.pageLabel(mod.page)}` : ''
+        inner.push(`<p class="muted">${escapeHtml(copy.sourceLabel(mod.sourceKind))}: <code>${escapeHtml(mod.uri)}</code>${escapeHtml(pageSuffix)}</p>`)
+        const sourceImg = resolveSourceImageUrl(mod)
+        if (sourceImg !== undefined) {
+          inner.push(`<figure class="media"><img class="note-img" src="${escapeHtml(sourceImg)}" alt="${escapeHtml(mod.title)}"></figure>`)
+        }
+        if (mod.excerpt) inner.push(`<blockquote>${renderInlineRichHtml(mod.excerpt)}</blockquote>`)
+        if (mod.caption) inner.push(`<p>${renderInlineRichHtml(mod.caption)}</p>`)
+      } else if (mod.kind === 'widget') {
+        if (mod.widgetType === 'mindmap') {
+          const mm = parseMindmapSpec(mod.spec)
+          const items = mm.nodes.filter(n => n.summary).slice(0, 12).map(n =>
+            `<li><strong>${escapeHtml(n.label)}</strong>: ${renderInlineRichHtml(n.summary ?? '')}</li>`,
+          ).join('')
+          if (items.length > 0) inner.push(`<ul>${items}</ul>`)
+        } else if (mod.widgetType === 'timeline') {
+          const tl = parseTimelineSpec(mod.spec)
+          const items = tl.events.slice(0, 12).map(ev =>
+            `<li><strong>${escapeHtml(ev.date)} · ${escapeHtml(ev.title)}</strong> — ${renderInlineRichHtml(ev.summary)}</li>`,
+          ).join('')
+          if (items.length > 0) inner.push(`<ul>${items}</ul>`)
+        } else if (mod.widgetType === 'roleplay_stage') {
+          const rp = parseRoleplaySpec(mod.spec)
+          if (rp.setting.length > 0) inner.push(`<blockquote>${renderInlineRichHtml(rp.setting)}</blockquote>`)
+          const items = rp.phrasebook.slice(0, 8).map(entry =>
+            `<li><strong>${escapeHtml(entry.phrase)}</strong>${entry.reading ? ` <em>(${escapeHtml(entry.reading)})</em>` : ''} — ${renderInlineRichHtml(entry.meaning)}</li>`,
+          ).join('')
+          if (items.length > 0) inner.push(`<ul>${items}</ul>`)
+        } else if (mod.widgetType === 'practice_cards') {
+          const pc = parsePracticeCardsSpec(mod.spec)
+          if (pc.prompt) inner.push(`<blockquote>${renderInlineRichHtml(pc.prompt)}</blockquote>`)
+          inner.push(`<p>${escapeHtml(copy.deckLabel(pc.deckTitle ?? mod.title, pc.cards.length))}</p>`)
+        } else if (mod.widgetType === 'whiteboard') {
+          const wb = parseWhiteboardSpec(mod.spec)
+          if (wb.prompt) inner.push(`<blockquote>${renderInlineRichHtml(wb.prompt)}</blockquote>`)
+        } else {
+          inner.push(`<p>${renderInlineRichHtml(copy.widgetFallback(mod.widgetType))}</p>`)
+        }
+      }
+      sections.push(`<article class="card">${inner.join('')}</article>`)
+    }
+  }
+
+  if (state.math.steps.length > 0) {
+    const stepsHtml = state.math.steps.map(step =>
+      `<div class="math-step">${step.label ? `<div class="step-label">${escapeHtml(step.label)}</div>` : ''}${renderLatexToSafeMathMl(step.latex, true)}</div>`,
+    ).join('')
+    sections.push(`<article class="card"><h2>${escapeHtml(copy.mathHeading)}</h2>${stepsHtml}</article>`)
+  }
+
+  const legacyFiles = Object.values(state.code.files)
+  if (legacyFiles.length > 0) {
+    const blocks = legacyFiles.map(file =>
+      `<h3>${escapeHtml(file.filePath)}</h3><pre class="code-block"><code>${escapeHtml(file.content)}</code></pre>`,
+    ).join('')
+    sections.push(`<article class="card"><h2>${escapeHtml(copy.codeHeading)}</h2>${blocks}</article>`)
+  }
+
+  return sections.length > 0
+    ? sections.join('')
+    : `<article class="card"><p>${escapeHtml(copy.emptyNotes)}</p></article>`
 }
 
 /**
  * Render a 100% self-contained single-file offline interactive HTML courseware bundle
- * (zero network dependencies, tabbed Notes / Timeline & Outline / Interactive Flip Flashcards).
+ * (zero network dependencies, structured notes with inline images and native MathML,
+ * transcript, and interactive flip flashcards).
  * @param state - projected course state.
  * @param language - optional BCP-47 language code; auto-detects Chinese vs English from content when omitted.
+ * @param extraCards - optional persisted session flashcards (e.g. from `learner_memory`).
  * @returns complete HTML5 document string.
  */
-export function exportCourseOfflineHtml(state: CourseState, language?: string): string {
-  const copy = resolveOfflineHtmlCopy(state, language)
-  const title = state.outline?.title ?? state.planningTopic ?? 'Interactive Course'
-  const cards = extractCourseFlashcards(state)
-  const markdownNotes = exportCourseMarkdown(state)
+export function exportCourseOfflineHtml(
+  state: CourseState,
+  language?: string,
+  extraCards?: readonly CourseStudyCard[],
+): string {
+  const copy = resolveExportCopy(state, language)
+  const title = state.outline?.title ?? state.planningTopic ?? copy.notesTitle
+  const cards = extractCourseFlashcards(state, extraCards).map(card => ({
+    frontHtml: renderInlineRichHtml(card.front),
+    backHtml: renderInlineRichHtml(card.back),
+    ...(card.reading === undefined ? {} : { reading: card.reading }),
+  }))
   const safeCardsJson = JSON.stringify(cards).replace(/</g, '\\u003c')
   const safeCopyJson = JSON.stringify({
     emptyFlashcards: copy.emptyFlashcards,
     answerBadge: copy.answerBadge,
     promptBadge: copy.promptBadge,
   }).replace(/</g, '\\u003c')
+  const notesHtml = buildOfflineNotesHtml(state, copy)
   const safeBeatsHtml = state.beats.map(beat =>
-    `<div class="beat"><span class="badge">#${beat.beatSeq}${beat.speaker ? ` · ${escapeHtml(beat.speaker)}` : ''}</span><p>${escapeHtml(beat.spokenScript)}</p></div>`,
+    `<div class="beat"><span class="badge">#${beat.beatSeq}${beat.speaker ? ` · ${escapeHtml(copy.speakerLabel(beat.speaker))}` : ''}</span><p>${escapeHtml(beat.spokenScript)}</p></div>`,
   ).join('')
 
   return `<!DOCTYPE html>
@@ -536,18 +1440,31 @@ export function exportCourseOfflineHtml(state: CourseState, language?: string): 
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(title)}</title>
 <style>
-:root{--bg:#f8fafc;--card:#ffffff;--ink:#0f172a;--muted:#475569;--border:#cbd5e1;--accent:#2563eb}
-@media(prefers-color-scheme:dark){:root{--bg:#0f172a;--card:#1e293b;--ink:#f1f5f9;--muted:#94a3b8;--border:#334155;--accent:#60a5fa}}
-*{box-sizing:border-box}body{margin:0;font:15px/1.6 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink)}
+:root{--bg:#f8fafc;--card:#ffffff;--ink:#0f172a;--muted:#475569;--border:#cbd5e1;--accent:#2563eb;--soft:#eff6ff}
+@media(prefers-color-scheme:dark){:root{--bg:#0f172a;--card:#1e293b;--ink:#f1f5f9;--muted:#94a3b8;--border:#334155;--accent:#60a5fa;--soft:#172554}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.65 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink)}
 header{padding:20px 24px;border-bottom:1px solid var(--border);background:var(--card);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
-h1{margin:0;font-size:20px;font-weight:500}.tabs{display:flex;gap:8px}.tab{padding:6px 14px;border-radius:999px;border:1px solid var(--border);background:var(--bg);color:var(--ink);cursor:pointer;font-size:13px}
+h1{margin:0;font-size:20px;font-weight:500}h2{margin:0 0 10px;font-size:17px;font-weight:500}h3{margin:12px 0 6px;font-size:15px;font-weight:500}
+p{margin:6px 0}ul{margin:6px 0;padding-left:20px}blockquote{margin:8px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:6px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px}.tab{padding:6px 14px;border-radius:999px;border:1px solid var(--border);background:var(--bg);color:var(--ink);cursor:pointer;font-size:13px}
 .tab.active{background:var(--accent);border-color:var(--accent);color:#fff}
-main{max-width:900px;margin:20px auto;padding:0 16px 40px}.panel{display:none}.panel.active{display:block}
+main{max-width:920px;margin:20px auto;padding:0 16px 40px}.panel{display:none}.panel.active{display:block}
 .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:18px;margin-bottom:14px}
-pre{white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,monospace;font-size:13px;margin:0}
+.mod-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}.mod-head h2{margin:0}
+.pill{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--soft);color:var(--accent)}
+.subblock{padding-top:10px;margin-top:10px;border-top:1px solid var(--border)}
+.checklist{list-style:none;padding-left:0}.checklist li{margin:4px 0}
+.muted{color:var(--muted);font-size:13px}
+.media{margin:10px 0}.note-img{max-width:100%;height:auto;border-radius:8px;border:1px solid var(--border);display:block}
+.code-block,.code-out{white-space:pre-wrap;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,monospace;font-size:13px;margin:8px 0;padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border)}
+.math-step{padding:8px 0;border-top:1px solid var(--border)}.math-step:first-of-type{border-top:none}.step-label{font-size:13px;color:var(--muted);margin-bottom:4px}
+.math-block{display:flex;justify-content:center;margin:10px 0;overflow-x:auto}
+math.math-display{display:block;font-size:1.12em;margin:0}
+math.math-inline{font-size:1.03em}
+.math-nowrap{white-space:nowrap}
 .beat{padding:10px 14px;border-left:3px solid var(--accent);background:var(--card);border-radius:8px;margin-bottom:10px}
 .badge{display:inline-block;font-size:12px;color:var(--accent);font-weight:500;margin-bottom:4px}
-.flashcard{min-height:180px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;cursor:pointer;font-size:18px}
+.flashcard{min-height:180px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;cursor:pointer;font-size:18px;gap:8px}
 .fc-controls{display:flex;gap:8px;justify-content:center;margin-top:12px}
 </style>
 </head>
@@ -561,7 +1478,7 @@ pre{white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,monospace;font-
   </nav>
 </header>
 <main>
-  <section id="panel-notes" class="panel active"><div class="card"><pre>${escapeHtml(markdownNotes)}</pre></div></section>
+  <section id="panel-notes" class="panel active">${notesHtml}</section>
   <section id="panel-transcript" class="panel">${safeBeatsHtml || `<div class="card">${escapeHtml(copy.emptyTranscript)}</div>`}</section>
   <section id="panel-flashcards" class="panel">
     <div id="fc-card" class="card flashcard"></div>
@@ -593,7 +1510,7 @@ pre{white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,monospace;font-
     badge.className='badge';
     badge.textContent=(idx+1)+' / '+cards.length+(flipped?copy.answerBadge:copy.promptBadge);
     var body=document.createElement('div');
-    body.textContent=flipped?c.back:c.front;
+    body.innerHTML=flipped?c.backHtml:c.frontHtml;
     el.appendChild(badge);
     el.appendChild(body);
     if(c.reading){
@@ -619,13 +1536,15 @@ pre{white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,monospace;font-
  * Build a complete take-away export artifact in the requested format (`markdown`, `anki_csv`, or `offline_html`).
  * @param state - projected course state.
  * @param format - target export format.
- * @param language - optional BCP-47 language code for localized offline HTML chrome.
+ * @param language - optional BCP-47 language code for localized notes and offline HTML chrome.
+ * @param extraCards - optional persisted session flashcards (e.g. from `learner_memory`).
  * @returns filename, MIME type, and serialized file contents.
  */
 export function buildCourseExportArtifact(
   state: CourseState,
   format: CourseExportFormat,
   language?: string,
+  extraCards?: readonly CourseStudyCard[],
 ): CourseExportValue {
   const slug = slugifyFilename(state.outline?.title ?? state.planningTopic ?? 'interactive-course')
   switch (format) {
@@ -633,19 +1552,19 @@ export function buildCourseExportArtifact(
       return {
         filename: `${slug}-notes.md`,
         mimeType: 'text/markdown;charset=utf-8',
-        content: exportCourseMarkdown(state),
+        content: exportCourseMarkdown(state, language),
       }
     case 'anki_csv':
       return {
         filename: `${slug}-anki.csv`,
         mimeType: 'text/csv;charset=utf-8',
-        content: exportCourseAnkiCsv(state),
+        content: exportCourseAnkiCsv(state, extraCards),
       }
     case 'offline_html':
       return {
         filename: `${slug}-courseware.html`,
         mimeType: 'text/html;charset=utf-8',
-        content: exportCourseOfflineHtml(state, language),
+        content: exportCourseOfflineHtml(state, language, extraCards),
       }
   }
 }

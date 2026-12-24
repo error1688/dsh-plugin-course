@@ -20,6 +20,7 @@ import { CourseError } from '../errors.ts'
 import type { RemoteResult, RemoteStreamHandle } from '@deepseek-ai/dsh-typert-protocol'
 import type {
   CourseBeatAudioFrame,
+  CourseBrainSnapshot,
   CourseCoStudyShareInfo,
   CourseCoStudyStatus,
   CourseExportFormat,
@@ -49,7 +50,7 @@ import type { CourseAudioOutput } from './audio/pcm-stream-player.ts'
 export const COURSE_QA_CONVERSATION_SLOT = 'course.qa.conversation'
 
 /** Maximum character length of an auto-extracted Q&A takeaway candidate. */
-export const QA_SUMMARY_MAX_CHARS = 240
+export const QA_SUMMARY_MAX_CHARS = 120
 
 declare module '@deepseek-ai/dsh-api-session-controller/client' {
   interface SessionReferenceSourceMap {
@@ -115,6 +116,7 @@ export interface CourseStageRemoteActions {
   ) => Promise<RemoteResult<CourseRemoteTransitionValue>>
   readonly exportCourse?: (
     format: CourseExportFormat,
+    language?: string,
   ) => Promise<RemoteResult<CourseExportValue>>
   readonly transcribeVoice?: (
     request: CourseTranscribeVoiceRequest,
@@ -138,8 +140,10 @@ export interface LiveQaHost {
 
 /** Injected props supplied by `mountCourse` to `CourseStageTab`. */
 export interface CourseStageTabInjected {
+  readonly sessionId?: SessionId | undefined
   readonly courseActions: CourseStageRemoteActions
   readonly retainQaSession: (qaSessionId: SessionId, signal: AbortSignal) => Promise<SessionReference>
+  readonly brain?: ObservableSnapshot<CourseBrainSnapshot> | undefined
   readonly audioOutput?: CourseAudioOutput | undefined
   /** Observable Host TTS availability & voice status mirrored from `course.followTtsStatus`. */
   readonly ttsStatus?: ObservableSnapshot<CourseTtsStatus> | undefined
@@ -197,15 +201,26 @@ export function hasQaTurnEnded(entries: readonly SessionEventLikeEntry[]): boole
 }
 
 function condenseTakeaway(raw: string, maxChars: number): string {
-  const normalized = raw
+  const lines = raw
     .split(/\r?\n/u)
     .map(line => line.trim())
-    .filter(line => line.length > 0)
-    .join(' ')
+    .filter(line => line.length > 0 && !line.startsWith('```'))
+  const fallbackLine = lines[0]
+  if (fallbackLine === undefined) return ''
+  const firstMeaningful = (lines.find(line => !/^#{1,6}\s/.test(line)) ?? fallbackLine)
+    .replace(/^[-*+•]\s+/u, '')
+    .replace(/^\d+[.)]\s+/u, '')
+    .replace(/^#{1,6}\s+/u, '')
+    .replace(/\*\*(.*?)\*\*/gu, '$1')
     .replace(/\s+/gu, ' ')
     .trim()
-  if (normalized.length <= maxChars) return normalized
-  return `${normalized.slice(0, maxChars - 1)}…`
+  const sentenceMatch = /^(.+?[。！？；.!?])(?:\s|$)/u.exec(firstMeaningful)
+  const firstSentence = sentenceMatch?.[1]
+  const candidate = firstSentence !== undefined && firstSentence.length >= 12
+    ? firstSentence.trim()
+    : firstMeaningful
+  if (candidate.length <= maxChars) return candidate
+  return `${candidate.slice(0, maxChars - 1)}…`
 }
 
 /**

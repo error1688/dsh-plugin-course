@@ -133,7 +133,7 @@ describe('export.ts full branch coverage', () => {
     expect(buildCourseFlashcardsWidgetSpec(chinesePlanning)['deckTitle']).toBe('微积分基础')
     expect(synthesizeCourseMindmapSpec(chinesePlanning)['nodes']).toEqual([
       { id: 'course-root', label: '微积分基础' },
-      { id: 'ch-c1', parentId: 'course-root', label: '极限', badge: 'Chapter', summary: '直觉与定义' },
+      { id: 'ch-c1', parentId: 'course-root', label: '极限', summary: '直觉与定义' },
     ])
 
     const punctuationTitle: CourseState = {
@@ -209,6 +209,7 @@ describe('export.ts full branch coverage', () => {
         {
           checkpointId: 'cp-sub',
           beatId: 'b1',
+          question: 'CSV escape test?',
           status: 'submitted',
           answer: 'Value, with "quotes"\nand newline',
           elapsedMs: 1200,
@@ -497,7 +498,7 @@ describe('export.ts full branch coverage', () => {
     expect(cards.some(c => c.id === 'cp-cp-empty')).toBe(false)
 
     const csv = exportCourseAnkiCsv(rich)
-    expect(csv).toContain('"Value, with ""quotes"" and newline"')
+    expect(csv).toContain('"Value, with &quot;quotes&quot;<br>and newline"')
     expect(csv).toContain('TermB (tee-bee)')
 
     const md = exportCourseMarkdown(rich)
@@ -522,7 +523,7 @@ describe('export.ts full branch coverage', () => {
 
     const mindmap = synthesizeCourseMindmapSpec(rich)
     const nodes = mindmap['nodes'] as Record<string, JsonValue>[]
-    expect(nodes.some(n => n['id'] === 'blk-cv-1-blk-1' && n['label'] === 'blk-1')).toBe(true)
+    expect(nodes.some(n => n['id'] === 'term-cv-1-blk-1-TermA' && n['label'] === 'TermA')).toBe(true)
     expect(nodes.some(n => n['id'] === 'ev-tl-1-e1')).toBe(true)
     expect(nodes.some(n => n['id'] === 'm-m3' && n['label'] === 'm3')).toBe(true)
     expect(nodes.some(n => n['id'] === 'code-a.py')).toBe(true)

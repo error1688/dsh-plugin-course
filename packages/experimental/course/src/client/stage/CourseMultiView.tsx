@@ -21,6 +21,7 @@ import {
   IconPauseOutlineRegular,
   IconPlayOutlineRegular,
   IconSpeakerOutlineRegular,
+  ImageLightbox,
   MarkdownText,
   type MarkdownLabels,
   Tag,
@@ -30,6 +31,7 @@ import {
   buildCourseFlashcardsWidgetSpec,
   exportCourseMarkdown,
   synthesizeCourseMindmapSpec,
+  type CourseStudyCard,
 } from '../../export.ts'
 import type {
   BeatSpeaker,
@@ -42,12 +44,45 @@ import type {
 import type { WidgetActionEvent } from '../../widget-protocol.ts'
 import type { CourseLocaleKey, NS } from '../locales.ts'
 import { WidgetRegistry } from '../widgets/WidgetRegistry.tsx'
+import { useStageMarkdownAndLightboxLabels } from './stage-shared.ts'
 import css from './CourseMultiView.module.css'
+
+type NotesSegment =
+  | { readonly kind: 'markdown'; readonly text: string }
+  | { readonly kind: 'image'; readonly alt: string; readonly src: string }
+
+function isRenderableInlineImage(src: string): boolean {
+  const trimmed = src.trim()
+  return /^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=\s]+$/i.test(trimmed)
+    || /^blob:/i.test(trimmed)
+    || /^https?:\/\//i.test(trimmed)
+}
+
+function splitNotesMarkdownImages(markdown: string): readonly NotesSegment[] {
+  const segments: NotesSegment[] = []
+  const pattern = /!\[([^\]]*)\]\(([^)\s]+)\)/g
+  let lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = pattern.exec(markdown)) !== null) {
+    const src = match[2] ?? ''
+    if (!isRenderableInlineImage(src)) continue
+    if (match.index > lastIndex) {
+      segments.push({ kind: 'markdown', text: markdown.slice(lastIndex, match.index) })
+    }
+    segments.push({ kind: 'image', alt: match[1] ?? '', src: src.trim() })
+    lastIndex = match.index + match[0].length
+  }
+  if (lastIndex < markdown.length) {
+    segments.push({ kind: 'markdown', text: markdown.slice(lastIndex) })
+  }
+  return segments
+}
 
 /** Inputs of {@link CourseMultiView}. */
 export interface CourseMultiViewProps extends PropsLocale<typeof NS> {
   readonly viewMode: Exclude<CourseStageViewMode, 'theater'>
   readonly courseState: CourseState
+  readonly extraFlashcards?: readonly CourseStudyCard[] | undefined
   readonly activeBeatIndex: number
   readonly isPlaying: boolean
   readonly playbackRate: number
@@ -124,6 +159,7 @@ function AudioBeatRow({
 export function CourseMultiView({
   viewMode,
   courseState,
+  extraFlashcards,
   activeBeatIndex,
   isPlaying,
   playbackRate,
@@ -135,10 +171,17 @@ export function CourseMultiView({
   t,
 }: CourseMultiViewProps): ReactNode {
   const [copiedNotes, setCopiedNotes] = useState(false)
+  const [lightboxImage, setLightboxImage] = useState<{ readonly src: string; readonly alt: string } | null>(null)
+  const activeLanguage = t('settings.sampleLanguage')
+  const { lightboxLabels } = useStageMarkdownAndLightboxLabels(t)
 
   const markdownNotes = useMemo(
-    () => (viewMode === 'notes' ? exportCourseMarkdown(courseState) : ''),
-    [viewMode, courseState],
+    () => (viewMode === 'notes' ? exportCourseMarkdown(courseState, activeLanguage) : ''),
+    [viewMode, courseState, activeLanguage],
+  )
+  const noteSegments = useMemo(
+    () => (viewMode === 'notes' ? splitNotesMarkdownImages(markdownNotes) : []),
+    [viewMode, markdownNotes],
   )
 
   const markdownLabels = useMemo<MarkdownLabels>(() => ({
@@ -155,9 +198,9 @@ export function CourseMultiView({
     beatId: courseState.beats.at(-1)?.beatId ?? 'view',
     title: courseState.outline?.title ?? courseState.planningTopic ?? t('view.mindmap'),
     widgetType: 'mindmap',
-    spec: synthesizeCourseMindmapSpec(courseState),
+    spec: synthesizeCourseMindmapSpec(courseState, activeLanguage),
     revision: courseState.beats.length + 1,
-  }), [courseState, t])
+  }), [courseState, activeLanguage, t])
 
   const flashcardsModule = useMemo<WidgetStageModule>(() => ({
     kind: 'widget',
@@ -165,9 +208,13 @@ export function CourseMultiView({
     beatId: courseState.beats.at(-1)?.beatId ?? 'view',
     title: t('view.flashcards'),
     widgetType: 'practice_cards',
-    spec: buildCourseFlashcardsWidgetSpec(courseState),
-    revision: courseState.beats.length + 1,
-  }), [courseState, t])
+    spec: buildCourseFlashcardsWidgetSpec(courseState, extraFlashcards),
+    revision: courseState.beats.length + 1 + (extraFlashcards?.length ?? 0),
+  }), [courseState, extraFlashcards, t])
+
+  const handleCloseLightbox = useCallback(() => {
+    setLightboxImage(null)
+  }, [])
 
   const handleCopyMarkdown = useCallback(() => {
     if (typeof globalThis.navigator === 'undefined') return
@@ -220,8 +267,32 @@ export function CourseMultiView({
           </div>
         </header>
         <div className={css.notesBody}>
-          <MarkdownText text={markdownNotes} labels={markdownLabels} />
+          {noteSegments.map((seg, idx) => (
+            seg.kind === 'image' ? (
+              <figure key={`img-${idx}`} className={css.noteFigure}>
+                <button
+                  type="button"
+                  className={css.noteImageBtn}
+                  aria-label={seg.alt || t('canvas.zoomImage')}
+                  onClick={() => { setLightboxImage({ src: seg.src, alt: seg.alt }) }}
+                >
+                  <img className={css.noteImage} src={seg.src} alt={seg.alt} />
+                </button>
+                {seg.alt.length > 0 && <figcaption className={css.noteCaption}>{seg.alt}</figcaption>}
+              </figure>
+            ) : (
+              <MarkdownText key={`md-${idx}`} text={seg.text} labels={markdownLabels} />
+            )
+          ))}
         </div>
+        {lightboxImage !== null && (
+          <ImageLightbox
+            src={lightboxImage.src}
+            alt={lightboxImage.alt}
+            labels={lightboxLabels}
+            onClose={handleCloseLightbox}
+          />
+        )}
       </section>
     )
   }
@@ -261,6 +332,7 @@ export function CourseMultiView({
             module={flashcardsModule}
             onAskAnchor={onAskAnchor}
             onWidgetAction={onWidgetAction}
+            isCompleted={courseState.phase === 'COMPLETED'}
             t={t}
           />
         </div>

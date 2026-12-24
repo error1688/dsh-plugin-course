@@ -7,12 +7,13 @@
  * @module @deepseek-ai/dsh-course/brain-store
  */
 
+import { createHash } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { Domain, DomainSpec } from '@deepseek-ai/dsh-storage-domain'
+import type { Domain, DomainFacility, DomainSpec } from '@deepseek-ai/dsh-storage-domain'
 import { z } from 'zod'
 import { CourseError } from './errors.ts'
-import { extractCourseFlashcards } from './export.ts'
+import { extractCourseFlashcards, type CourseStudyCard } from './export.ts'
 import {
   createFsrsCard,
   isFsrsCardDue,
@@ -105,7 +106,7 @@ export function createDefaultLearnerProfile(nowIso: string = new Date().toISOStr
   return {
     displayName: '',
     background: '',
-    preferredLanguage: 'zh',
+    preferredLanguage: '',
     defaultPedagogyMode: 'lecture',
     analogies: [],
     updatedAt: nowIso,
@@ -113,12 +114,13 @@ export function createDefaultLearnerProfile(nowIso: string = new Date().toISOStr
 }
 
 /**
- * StorageDomain declaration (`course-brain` v1) validated by Zod at the durable boundary.
+ * StorageDomain declaration (`course_brain` v1) validated by Zod at the durable boundary.
  * Structurally satisfies `DomainSpec` from `@deepseek-ai/dsh-storage-domain` without
  * introducing a runtime dependency on `@deepseek-ai/dsh-storage-domain`.
+ * Domain name uses underscores to satisfy `UNIT_NAME_RE` (`/^[a-z][a-z0-9_]*$/`).
  */
 export const COURSE_BRAIN_DOMAIN_SPEC = {
-  name: 'course-brain',
+  name: 'course_brain',
   version: 1,
   layout: 'per-record',
   invalidRecords: 'backup-and-skip',
@@ -136,9 +138,37 @@ export const COURSE_BRAIN_DOMAIN_SPEC = {
 
 type CourseBrainDomain = Domain<typeof COURSE_BRAIN_DOMAIN_SPEC>
 
+const DEFAULT_PROFILE_EPOCH = '1970-01-01T00:00:00.000Z'
+const SAFE_STORAGE_KEY_RE = /^[a-zA-Z0-9_-]{1,120}$/
+
+/**
+ * Encode any logical identifier into a `per-record` storage key compatible with
+ * `@deepseek-ai/dsh-storage-json` (`/^[a-zA-Z0-9_-]+$/`).
+ */
+function toStorageKey(logicalKey: string): string {
+  if (SAFE_STORAGE_KEY_RE.test(logicalKey)) return logicalKey
+  return `k_${createHash('sha256').update(logicalKey).digest('hex').slice(0, 48)}`
+}
+
+function courseLibraryKey(sessionId: string, courseId: string): string {
+  return `${sessionId}::${courseId}`
+}
+
 function slugConceptId(raw: string): string {
   const cleaned = raw.trim().toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/gu, '-').replace(/^-+|-+$/gu, '')
   return cleaned.length > 0 ? cleaned.slice(0, 64) : `concept-${Date.now()}`
+}
+
+function sameTopicKey(left: string, right: string): boolean {
+  return left.trim().toLowerCase() === right.trim().toLowerCase()
+}
+
+async function deleteStorageRecord(
+  table: { delete?: (key: string) => Promise<boolean> },
+  logicalKey: string,
+): Promise<void> {
+  if (typeof table.delete !== 'function') return
+  await table.delete(toStorageKey(logicalKey))
 }
 
 /**
@@ -147,7 +177,10 @@ function slugConceptId(raw: string): string {
  */
 export class CourseBrainStore {
   private domain: CourseBrainDomain | null = null
-  private profile: LearnerProfile = createDefaultLearnerProfile()
+  private boundFacility: unknown = null
+  private openingPromise: Promise<void> | null = null
+  private closingPromise: Promise<void> | null = null
+  private profile: LearnerProfile = createDefaultLearnerProfile(DEFAULT_PROFILE_EPOCH)
   private readonly masteryNodes = new Map<string, MasteryNode>()
   private readonly masteryEdges = new Map<string, MasteryEdge>()
   private readonly courseLibrary = new Map<string, CourseLibraryEntry>()
@@ -163,50 +196,180 @@ export class CourseBrainStore {
   }
 
   /**
-   * Bind to Host `ctx.storageDomain` when mounted, loading all persisted records.
-   * When `ctx.storageDomain` is unavailable, operates smoothly in memory.
+   * Bind to Host `ctx.storageDomain` when mounted, loading all persisted records
+   * and merging any pre-open in-memory writes. Safe to call repeatedly when the
+   * same `storageDomain` service is already attached.
    * @param ctx - Host Cordis context.
    */
   async open(ctx: Context): Promise<void> {
     this.logger = ctx.logger
     const facility = ctx.get('storageDomain')
     if (facility === undefined) return
+    if (this.closingPromise !== null) {
+      await this.closingPromise
+    }
+    if (this.domain !== null && this.boundFacility === facility) return
+    if (this.openingPromise !== null) {
+      await this.openingPromise
+      if (this.domain !== null && this.boundFacility === facility) return
+    }
+    const run = this.openInternal(ctx, facility)
+    this.openingPromise = run
+    try {
+      await run
+    } finally {
+      if (this.openingPromise === run) {
+        this.openingPromise = null
+      }
+    }
+  }
+
+  private async openInternal(
+    ctx: Context,
+    facility: DomainFacility,
+  ): Promise<void> {
     try {
       const opened = await facility.open(COURSE_BRAIN_DOMAIN_SPEC)
-      this.domain = opened
-      this.profile = opened.global.get()
+      const localProfile = this.profile
+      const localNodes = new Map(this.masteryNodes)
+      const localEdges = new Map(this.masteryEdges)
+      const localCourses = new Map(this.courseLibrary)
+      const localCards = new Map(this.fsrsCards)
+
+      const persistedProfile = opened.global.get()
+      const useLocalProfile = localProfile.updatedAt !== DEFAULT_PROFILE_EPOCH
+        && localProfile.updatedAt > persistedProfile.updatedAt
+      this.profile = useLocalProfile ? localProfile : persistedProfile
+
       this.masteryNodes.clear()
-      for (const [k, v] of opened.table('mastery_nodes').entries()) {
-        this.masteryNodes.set(k, v)
+      for (const [, v] of opened.table('mastery_nodes').entries()) {
+        this.masteryNodes.set(v.conceptId, v)
       }
+      const nodesToFlush: MasteryNode[] = []
+      for (const [key, node] of localNodes) {
+        const existing = this.masteryNodes.get(key)
+        if (existing === undefined || node.lastReviewedAt > existing.lastReviewedAt) {
+          this.masteryNodes.set(key, node)
+          nodesToFlush.push(node)
+        }
+      }
+
       this.masteryEdges.clear()
-      for (const [k, v] of opened.table('mastery_edges').entries()) {
-        this.masteryEdges.set(k, v)
+      for (const [, v] of opened.table('mastery_edges').entries()) {
+        this.masteryEdges.set(v.edgeId, v)
       }
+      const edgesToFlush: MasteryEdge[] = []
+      for (const [key, edge] of localEdges) {
+        if (!this.masteryEdges.has(key)) {
+          this.masteryEdges.set(key, edge)
+          edgesToFlush.push(edge)
+        }
+      }
+
       this.courseLibrary.clear()
-      for (const [k, v] of opened.table('course_library').entries()) {
-        this.courseLibrary.set(k, v)
+      for (const [, v] of opened.table('course_library').entries()) {
+        this.courseLibrary.set(courseLibraryKey(v.sessionId, v.courseId), v)
       }
+      const coursesToFlush: CourseLibraryEntry[] = []
+      for (const [key, entry] of localCourses) {
+        const existing = this.courseLibrary.get(key)
+        if (existing === undefined || entry.updatedAt > existing.updatedAt) {
+          this.courseLibrary.set(key, entry)
+          coursesToFlush.push(entry)
+        }
+      }
+
       this.fsrsCards.clear()
-      for (const [k, v] of opened.table('fsrs_cards').entries()) {
-        this.fsrsCards.set(k, v)
+      for (const [, v] of opened.table('fsrs_cards').entries()) {
+        this.fsrsCards.set(v.cardId, v)
       }
+      const cardsToFlush: FsrsCard[] = []
+      for (const [key, card] of localCards) {
+        const existing = this.fsrsCards.get(key)
+        if (
+          existing === undefined
+          || (card.lastReviewedAt ?? '') > (existing.lastReviewedAt ?? '')
+          || card.reps > existing.reps
+        ) {
+          this.fsrsCards.set(key, card)
+          cardsToFlush.push(card)
+        }
+      }
+
+      this.domain = opened
+      this.boundFacility = facility
       this.emit()
+
+      if (
+        useLocalProfile
+        || nodesToFlush.length > 0
+        || edgesToFlush.length > 0
+        || coursesToFlush.length > 0
+        || cardsToFlush.length > 0
+      ) {
+        void this.persist(async () => {
+          if (this.domain !== opened) return
+          if (useLocalProfile) {
+            await opened.global.set(localProfile)
+          }
+          for (const node of nodesToFlush) {
+            await opened.table('mastery_nodes').put(toStorageKey(node.conceptId), node)
+          }
+          for (const edge of edgesToFlush) {
+            await opened.table('mastery_edges').put(toStorageKey(edge.edgeId), edge)
+          }
+          for (const entry of coursesToFlush) {
+            await opened.table('course_library').put(
+              toStorageKey(courseLibraryKey(entry.sessionId, entry.courseId)),
+              entry,
+            )
+          }
+          for (const card of cardsToFlush) {
+            await opened.table('fsrs_cards').put(toStorageKey(card.cardId), card)
+          }
+        })
+      }
     } catch (error) {
-      ctx.logger.warn(`course: failed to open storage domain "course-brain"; falling back to in-memory brain: ${String(error)}`)
+      ctx.logger.error(`course: failed to open storage domain "course_brain"; falling back to in-memory brain: ${String(error)}`)
       this.domain = null
+      this.boundFacility = null
+    }
+  }
+
+  /** Detach the active storage domain without dropping subscribers (for dynamic service rebinds). */
+  async detachDomain(): Promise<void> {
+    if (this.closingPromise !== null) {
+      await this.closingPromise
+      return
+    }
+    const run = this.detachDomainInternal()
+    this.closingPromise = run
+    try {
+      await run
+    } finally {
+      if (this.closingPromise === run) {
+        this.closingPromise = null
+      }
+    }
+  }
+
+  private async detachDomainInternal(): Promise<void> {
+    if (this.openingPromise !== null) {
+      await this.openingPromise
+    }
+    await this.writeChain
+    const current = this.domain
+    this.domain = null
+    this.boundFacility = null
+    if (current !== null) {
+      await current.close()
     }
   }
 
   /** Close the underlying storage domain cleanly on service teardown. */
   async close(): Promise<void> {
-    await this.writeChain
-    const current = this.domain
-    this.domain = null
+    await this.detachDomain()
     this.listeners.clear()
-    if (current !== null) {
-      await current.close()
-    }
   }
 
   /** Subscribe to brain mutations (library, mastery, profile, or FSRS changes). */
@@ -244,7 +407,7 @@ export class CourseBrainStore {
       background: patch.background === undefined ? this.profile.background : patch.background.trim(),
       preferredLanguage: patch.preferredLanguage === undefined
         ? this.profile.preferredLanguage
-        : (patch.preferredLanguage.trim() || 'zh'),
+        : patch.preferredLanguage.trim(),
       defaultPedagogyMode: patch.defaultPedagogyMode ?? this.profile.defaultPedagogyMode,
       analogies,
       updatedAt: new Date().toISOString(),
@@ -284,7 +447,7 @@ export class CourseBrainStore {
     const node: MasteryNode = {
       conceptId,
       label,
-      domain: input.domain?.trim() || existing?.domain || 'general',
+      domain: input.domain?.trim() || existing?.domain || 'course',
       score: clampedScore,
       attempts: (existing?.attempts ?? 0) + 1,
       lastReviewedAt: new Date().toISOString(),
@@ -313,9 +476,9 @@ export class CourseBrainStore {
     this.emit()
     await this.persist(async () => {
       if (this.domain === null) return
-      await this.domain.table('mastery_nodes').put(conceptId, node)
+      await this.domain.table('mastery_nodes').put(toStorageKey(conceptId), node)
       for (const edge of newEdges) {
-        await this.domain.table('mastery_edges').put(edge.edgeId, edge)
+        await this.domain.table('mastery_edges').put(toStorageKey(edge.edgeId), edge)
       }
     })
     return node
@@ -326,7 +489,7 @@ export class CourseBrainStore {
     this.masteryEdges.set(edge.edgeId, edge)
     this.emit()
     await this.persist(async () => {
-      await this.domain?.table('mastery_edges').put(edge.edgeId, edge)
+      await this.domain?.table('mastery_edges').put(toStorageKey(edge.edgeId), edge)
     })
     return edge
   }
@@ -346,7 +509,7 @@ export class CourseBrainStore {
     this.fsrsCards.set(card.cardId, card)
     this.emit()
     await this.persist(async () => {
-      await this.domain?.table('fsrs_cards').put(card.cardId, card)
+      await this.domain?.table('fsrs_cards').put(toStorageKey(card.cardId), card)
     })
     return card
   }
@@ -361,16 +524,16 @@ export class CourseBrainStore {
     this.fsrsCards.set(cardId, outcome.card)
     this.emit()
     await this.persist(async () => {
-      await this.domain?.table('fsrs_cards').put(cardId, outcome.card)
+      await this.domain?.table('fsrs_cards').put(toStorageKey(cardId), outcome.card)
     })
     return outcome
   }
 
-  /** Record a stuck point / misconception note attached to a course session for future micro-reviews. */
+  /** Record a stuck point / misconception note attached to the latest course entry in a session. */
   async recordErrorNote(sessionId: SessionId | string, note: string): Promise<void> {
     const trimmed = note.trim()
     if (trimmed.length === 0) return
-    const existing = this.courseLibrary.get(sessionId)
+    const existing = this.latestLibraryEntryForSession(sessionId)
     if (existing === undefined) return
     const errorNotes = [...new Set([...existing.errorNotes, trimmed])].slice(-12)
     const updated: CourseLibraryEntry = {
@@ -378,16 +541,19 @@ export class CourseBrainStore {
       errorNotes,
       updatedAt: new Date().toISOString(),
     }
-    this.courseLibrary.set(sessionId, updated)
+    const libKey = courseLibraryKey(updated.sessionId, updated.courseId)
+    this.courseLibrary.set(libKey, updated)
     this.emit()
     await this.persist(async () => {
-      await this.domain?.table('course_library').put(sessionId, updated)
+      await this.domain?.table('course_library').put(toStorageKey(libKey), updated)
     })
   }
 
   /**
-   * Synchronize a Session's live {@link CourseState} into `course_library`, and on
-   * completion automatically extract flashcards into `fsrs_cards` and record a mastery node.
+   * Synchronize a Session's live {@link CourseState} into `course_library`, keying
+   * entries by `(sessionId, courseId)` so multiple courses inside one Session do not
+   * overwrite each other. Automatically extracts flashcards into `fsrs_cards` and
+   * records a mastery node on `COMPLETE_COURSE`.
    * @param sessionId - active Session identifier.
    * @param state - post-transition CourseState.
    * @param eventType - triggering state-machine event.
@@ -400,30 +566,55 @@ export class CourseBrainStore {
     if (title === null || title.trim().length === 0) return
     const topic = outline !== null ? outline.topic : title
 
-    const existing = this.courseLibrary.get(sessionId)
+    const sessionEntries = [...this.courseLibrary.entries()]
+      .filter(([, item]) => item.sessionId === sessionId)
+      .sort((a, b) => b[1].updatedAt.localeCompare(a[1].updatedAt))
+    const planningMatch = sessionEntries.find(([, item]) =>
+      item.phase === 'PLANNING'
+      && (sameTopicKey(item.topic, topic) || (planningTopic !== null && sameTopicKey(item.topic, planningTopic))),
+    )
+    const resolvedCourseId = outline?.courseId
+      ?? planningMatch?.[1].courseId
+      ?? `planning-${slugConceptId(topic)}`
+    const libKey = courseLibraryKey(sessionId, resolvedCourseId)
+    const sameCourseEntry = this.courseLibrary.get(libKey) ?? planningMatch?.[1]
+    const replacedPlanningKey = planningMatch !== undefined && planningMatch[0] !== libKey
+      ? planningMatch[0]
+      : undefined
+    if (replacedPlanningKey !== undefined) {
+      this.courseLibrary.delete(replacedPlanningKey)
+    }
+
     const nowIso = new Date().toISOString()
+    const totalBeats = state.phase === 'COMPLETED'
+      ? state.beats.length
+      : Math.max(outline?.beatsCount ?? state.planningBeatsCount ?? state.beats.length, state.beats.length)
+    const allowStateSummary = state.phase === 'COMPLETED' || eventType === 'COMPLETE_COURSE'
+    const summary = allowStateSummary && state.lastSummary !== null && state.lastSummary.trim().length > 0
+      ? state.lastSummary.trim()
+      : sameCourseEntry?.summary
     const entry: CourseLibraryEntry = {
       sessionId,
-      courseId: outline?.courseId ?? existing?.courseId ?? `course-${sessionId.slice(0, 8)}`,
+      courseId: resolvedCourseId,
       title: title.trim(),
       topic: topic.trim(),
       phase: state.phase,
       ...(state.pedagogyMode === undefined ? {} : { pedagogyMode: state.pedagogyMode }),
       beatsCompleted: state.beats.length,
-      totalBeats: outline?.beatsCount ?? state.planningBeatsCount ?? state.beats.length,
-      ...(state.lastSummary !== null && state.lastSummary.trim().length > 0
-        ? { summary: state.lastSummary.trim() }
-        : (existing?.summary === undefined ? {} : { summary: existing.summary })),
-      errorNotes: existing?.errorNotes ?? [],
+      totalBeats,
+      ...(summary === undefined ? {} : { summary }),
+      errorNotes: sameCourseEntry?.errorNotes ?? [],
       updatedAt: nowIso,
     }
-    this.courseLibrary.set(sessionId, entry)
+    this.courseLibrary.set(libKey, entry)
 
     const newCards: FsrsCard[] = []
     let completedConcept: MasteryNode | null = null
     if (eventType === 'COMPLETE_COURSE') {
-      const extracted = extractCourseFlashcards(state)
+      const sessionCards = this.getCardsForSession(sessionId)
+      const extracted = extractCourseFlashcards(state, sessionCards)
       for (const item of extracted) {
+        if (item.id.startsWith('mem-')) continue
         const cardId = `${entry.courseId}:${item.id}`
         if (!this.fsrsCards.has(cardId)) {
           const card = createFsrsCard({
@@ -445,7 +636,7 @@ export class CourseBrainStore {
       completedConcept = {
         conceptId,
         label: entry.title,
-        domain: state.pedagogyMode ?? prevNode?.domain ?? 'general',
+        domain: prevNode?.domain ?? 'course',
         score: completedScore,
         attempts: (prevNode?.attempts ?? 0) + 1,
         lastReviewedAt: nowIso,
@@ -458,12 +649,16 @@ export class CourseBrainStore {
     this.emit()
     void this.persist(async () => {
       if (this.domain === null) return
-      await this.domain.table('course_library').put(sessionId, entry)
+      const libraryTable = this.domain.table('course_library')
+      if (replacedPlanningKey !== undefined) {
+        await deleteStorageRecord(libraryTable, replacedPlanningKey)
+      }
+      await libraryTable.put(toStorageKey(libKey), entry)
       for (const card of newCards) {
-        await this.domain.table('fsrs_cards').put(card.cardId, card)
+        await this.domain.table('fsrs_cards').put(toStorageKey(card.cardId), card)
       }
       if (completedConcept !== null) {
-        await this.domain.table('mastery_nodes').put(completedConcept.conceptId, completedConcept)
+        await this.domain.table('mastery_nodes').put(toStorageKey(completedConcept.conceptId), completedConcept)
       }
     })
   }
@@ -505,6 +700,22 @@ export class CourseBrainStore {
     return ['[Learner Memory & Preferences]', ...lines].join('\n')
   }
 
+  /** Return study flashcards stored in `course-brain` associated with one Session. */
+  getCardsForSession(sessionId: string): readonly CourseStudyCard[] {
+    const cards: CourseStudyCard[] = []
+    for (const card of this.fsrsCards.values()) {
+      if (card.sourceSessionId !== sessionId) continue
+      cards.push({
+        id: card.cardId,
+        front: card.front,
+        back: card.back,
+        ...(card.reading === undefined ? {} : { reading: card.reading }),
+        tags: card.tags,
+      })
+    }
+    return cards
+  }
+
   /** Return all currently due FSRS cards sorted earliest-due first. */
   getDueCards(nowMs: number = Date.now()): readonly FsrsCard[] {
     return [...this.fsrsCards.values()]
@@ -514,16 +725,25 @@ export class CourseBrainStore {
 
   /** Return recent error/stuck notes across the learner's course library (or one session). */
   getErrorNotes(sessionId?: string): readonly string[] {
-    if (sessionId !== undefined) {
-      return this.courseLibrary.get(sessionId)?.errorNotes ?? []
-    }
     const notes: string[] = []
     for (const entry of this.courseLibrary.values()) {
+      if (sessionId !== undefined && entry.sessionId !== sessionId) continue
       for (const note of entry.errorNotes) {
-        notes.push(`${entry.title}: ${note}`)
+        notes.push(sessionId === undefined ? `${entry.title}: ${note}` : note)
       }
     }
     return notes.slice(-8)
+  }
+
+  private latestLibraryEntryForSession(sessionId: string): CourseLibraryEntry | undefined {
+    let latest: CourseLibraryEntry | undefined
+    for (const entry of this.courseLibrary.values()) {
+      if (entry.sessionId !== sessionId) continue
+      if (latest === undefined || entry.updatedAt > latest.updatedAt) {
+        latest = entry
+      }
+    }
+    return latest
   }
 
   /** Wait for all queued durable writes to flush (useful for tests). */

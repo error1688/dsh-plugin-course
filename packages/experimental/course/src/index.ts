@@ -206,6 +206,8 @@ export interface RaiseHandInput {
    */
   readonly qaSessionId?: SessionId
   readonly anchor: QaAnchor
+  /** Optional currently displayed beat id so resume cursor anchors to what the learner sees. */
+  readonly beatId?: string
   readonly question?: string
   readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>
   readonly audioOffsetMs: number
@@ -328,8 +330,18 @@ export class CourseService extends Service {
     this.ctx.fiber.assertActive()
     this.projectionHandle = handle
 
-    await this.brain.open(this.ownerCtx)
-    this.ctx.fiber.assertActive()
+    if (this.ownerCtx.get('storageDomain') !== undefined) {
+      await this.brain.open(this.ownerCtx)
+      this.ctx.fiber.assertActive()
+    }
+    this.ctx.inject(['storageDomain'], (scope) => {
+      scope.effect(() => {
+        void this.brain.open(scope)
+        return () => {
+          void this.brain.detachDomain()
+        }
+      }, 'course: brain domain binding')
+    })
 
     const disposeTools = registerCourseTools(this.ctx, this)
     this.ctx.inject(['systemPrompt'], (scope) => {
@@ -785,6 +797,7 @@ export class CourseService extends Service {
 
       const agent = this.ctx.get('agents')?.get(session.id)
       const passiveExploration = input.actionType === 'mindmap_select_node'
+        || (current.phase === 'COMPLETED' && input.actionType === 'practice_submit_result')
       if (agent !== undefined && !passiveExploration) {
         const payloadSection = input.payload === undefined || Object.keys(input.payload).length === 0
           ? ''
@@ -960,6 +973,7 @@ export class CourseService extends Service {
           type: 'RAISE_HAND',
           qaSessionId: resolvedQaSessionId,
           anchor: input.anchor,
+          ...(input.beatId === undefined ? {} : { beatId: input.beatId }),
           question: input.question ?? serialized.defaultQuestion,
           serializedContext: serialized.promptBlock,
           answerStatus: 'streaming',
@@ -1030,9 +1044,9 @@ export class CourseService extends Service {
       const agent = this.ctx.get('agents')?.get(session.id)
       if (agent !== undefined && result.nextPhase === 'TEACHING') {
         if (wasInterrupted) {
-          let text = '[Course QA resolved] Learner returned to class. Continue teaching from the paused beat.'
+          let text = '[Course QA resolved] Learner returned to class. If a stage_present call was interrupted when the learner raised their hand, re-present that module before calling speak_beat for it; otherwise continue teaching from the paused beat.'
           if (note !== undefined && note.length > 0) {
-            text = `[Course QA resolved] ${note} Continue teaching from the paused beat.`
+            text = `[Course QA resolved] ${note} If a stage_present call was interrupted when the learner raised their hand, re-present that module before calling speak_beat for it; otherwise continue teaching from the paused beat.`
           }
           agent.followup(createUserMessage({
             content: [{ type: 'text', text }],
@@ -1124,11 +1138,13 @@ export class CourseService extends Service {
    * Generate a take-away export artifact (`markdown`, `anki_csv`, or `offline_html`) from the Session's course state.
    * @param session - target Session.
    * @param format - desired export format.
+   * @param language - optional BCP-47 language tag for localized headings and chrome.
    * @returns downloadable filename, MIME type, and file content.
    */
-  exportCourse(session: Session, format: CourseExportFormat): CourseExportValue {
+  exportCourse(session: Session, format: CourseExportFormat, language?: string): CourseExportValue {
     const state = this.getState(session)
-    return buildCourseExportArtifact(state, format)
+    const extraCards = this.brain.getCardsForSession(session.id)
+    return buildCourseExportArtifact(state, format, language, extraCards)
   }
 
   /**
@@ -1237,12 +1253,13 @@ export class CourseService extends Service {
 
     const rawDaily = request.dailyTime?.trim() ?? ''
     const normalizedDaily = /^\d{2}:\d{2}$/.test(rawDaily) ? `${rawDaily}:00` : rawDaily
+    const resolvedTimeZone = request.timeZone?.trim() || 'UTC'
     const timing = normalizedDaily.length > 0
       ? {
         kind: 'daily' as const,
         daily: {
           time: normalizedDaily,
-          time_zone: request.timeZone?.trim() || 'UTC',
+          time_zone: resolvedTimeZone,
         },
       }
       : {
@@ -1250,6 +1267,52 @@ export class CourseService extends Service {
         at: request.scheduledAt?.trim()
           || new Date(Math.max(Date.now() + 60_000, Date.parse(dueCards[0]?.dueAt ?? '') || (Date.now() + 86_400_000))).toISOString(),
       }
+    if (normalizedDaily.length > 0 && typeof schedule.list === 'function') {
+      const existingList = await schedule.list({ active: true })
+      const matching = existingList.items.find(entry =>
+        entry.kind === 'daily'
+        && (entry.title === title || entry.prompt.startsWith('[Course Micro-Review · FSRS Spaced Repetition]')),
+      )
+      if (matching !== undefined && matching.kind === 'daily') {
+        if (matching.time.slice(0, 8) === normalizedDaily.slice(0, 8) && matching.timeZone === resolvedTimeZone) {
+          return {
+            scheduled: true,
+            scheduleId: matching.id,
+            scheduledAt: matching.scheduledAt,
+            title: matching.title,
+            dueCardCount: dueCards.length,
+            alreadyExists: true,
+          }
+        }
+        if (typeof schedule.edit === 'function') {
+          const updated = await schedule.edit(
+            {
+              id: matching.id,
+              action: 'update',
+              patch: {
+                title,
+                prompt,
+                timing,
+                ...(request.sourceSessionId === undefined
+                  ? {}
+                  : { target: { kind: 'session', sessionId: request.sourceSessionId } }),
+              },
+            },
+            request.sourceSessionId,
+            signal,
+          )
+          if ('scheduledAt' in updated) {
+            return {
+              scheduled: true,
+              scheduleId: updated.id,
+              scheduledAt: updated.scheduledAt,
+              title: updated.title,
+              dueCardCount: dueCards.length,
+            }
+          }
+        }
+      }
+    }
 
     const created = await schedule.create(
       {

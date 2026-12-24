@@ -114,6 +114,17 @@ export function SourceStage({
           <h3 className={css.title}>{module.title}</h3>
         </div>
         <div className={css.actions}>
+          {previewSrc !== undefined && (
+            <button
+              type="button"
+              className={css.actionBtn}
+              data-testid="course-source-zoom"
+              onClick={handleOpenLightbox}
+            >
+              <IconEyeOutlineRegular size={12} />
+              <span>{t('canvas.zoomImage')}</span>
+            </button>
+          )}
           {canOpenExternal && (
             <button
               type="button"

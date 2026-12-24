@@ -378,6 +378,7 @@ const activeCheckpointSchema = z.object({
 const settledCheckpointSchema = z.object({
   checkpointId: z.string(),
   beatId: z.string(),
+  question: z.string().optional(),
   status: z.enum(['submitted', 'skipped']),
   answer: z.string().optional(),
   elapsedMs: z.number().nonnegative().optional(),

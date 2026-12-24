@@ -786,9 +786,13 @@ export function SimStage({
     [mountDescriptor, postOverPort],
   )
 
-  const handleResetDefaults = useCallback(() => {
+  const handleResetPlayback = useCallback(() => {
+    sendControlAction('reset')
+  }, [sendControlAction])
+
+  const handleResetParams = useCallback(() => {
     const activeSim = simRef.current
-    /* v8 ignore next -- toolbar only renders when sim and mountDescriptor are non-null */
+    /* v8 ignore next -- control reset only renders when sim and mountDescriptor are non-null */
     if (mountDescriptor === null || activeSim === null) return
     const defaults: Record<string, SimParamValue> = {}
     for (const control of activeSim.controls) {
@@ -797,8 +801,12 @@ export function SimStage({
     syncedParamsRef.current = { ...defaults }
     onParamsChange(defaults)
     postOverPort(seq => createSimParamSetMessage(mountDescriptor, seq, defaults, 'reset'))
-    sendControlAction('reset')
-  }, [mountDescriptor, onParamsChange, postOverPort, sendControlAction])
+  }, [mountDescriptor, onParamsChange, postOverPort])
+
+  const paramsModified = useMemo(() => {
+    if (sim === null) return false
+    return sim.controls.some(control => (params[control.name] ?? control.default_value) !== control.default_value)
+  }, [sim, params])
 
   const handleReload = useCallback(() => {
     setReloadCount(count => count + 1)
@@ -856,7 +864,7 @@ export function SimStage({
                 className={css.iconBtn}
                 aria-label={t('sim.reset')}
                 disabled={status !== 'running'}
-                onClick={handleResetDefaults}
+                onClick={handleResetPlayback}
               >
                 <IconRefreshOutlineRegular size={14} />
               </button>
@@ -972,100 +980,116 @@ export function SimStage({
           )}
 
           {sim.controls.length > 0 && (
-            <div className={css.controlsGrid} aria-label={t('sim.controlsTitle')}>
-              {sim.controls.map((control) => {
-                const currentVal = params[control.name] ?? control.default_value
-                switch (control.kind) {
-                  case 'slider': {
-                    const numVal = typeof currentVal === 'number' ? currentVal : control.default_value
-                    return (
-                      <SimSliderControl
-                        key={control.name}
-                        control={control}
-                        value={numVal}
-                        onControlChange={handleControlChange}
-                      />
-                    )
+            <div className={css.controlsSection}>
+              {paramsModified && (
+                <div className={css.controlsHeader}>
+                  <span className={css.controlsSectionLabel}>{t('sim.controlsTitle')}</span>
+                  <button
+                    type="button"
+                    className={css.resetParamsBtn}
+                    disabled={status !== 'running'}
+                    data-testid="sim-reset-params"
+                    onClick={handleResetParams}
+                  >
+                    {t('sim.resetParams')}
+                  </button>
+                </div>
+              )}
+              <div className={css.controlsGrid} aria-label={t('sim.controlsTitle')}>
+                {sim.controls.map((control) => {
+                  const currentVal = params[control.name] ?? control.default_value
+                  switch (control.kind) {
+                    case 'slider': {
+                      const numVal = typeof currentVal === 'number' ? currentVal : control.default_value
+                      return (
+                        <SimSliderControl
+                          key={control.name}
+                          control={control}
+                          value={numVal}
+                          onControlChange={handleControlChange}
+                        />
+                      )
+                    }
+                    case 'toggle': {
+                      const boolVal = typeof currentVal === 'boolean' ? currentVal : control.default_value
+                      return (
+                        <SimToggleControl
+                          key={control.name}
+                          control={control}
+                          checked={boolVal}
+                          onControlChange={handleControlChange}
+                        />
+                      )
+                    }
+                    case 'select': {
+                      const strVal = typeof currentVal === 'string' ? currentVal : control.default_value
+                      return (
+                        <SimSelectControl
+                          key={control.name}
+                          control={control}
+                          value={strVal}
+                          onControlChange={handleControlChange}
+                        />
+                      )
+                    }
+                    case 'button': {
+                      const countVal = typeof currentVal === 'number' ? currentVal : control.default_value
+                      return (
+                        <SimButtonControl
+                          key={control.name}
+                          control={control}
+                          count={countVal}
+                          onControlChange={handleControlChange}
+                        />
+                      )
+                    }
+                    case 'preset': {
+                      const presetVal = typeof currentVal === 'string' ? currentVal : control.default_value
+                      return (
+                        <SimPresetControl
+                          key={control.name}
+                          control={control}
+                          activeId={presetVal}
+                          onApplyPreset={handleApplyPreset}
+                        />
+                      )
+                    }
+                    case 'xy_pad': {
+                      const xyVal = typeof currentVal === 'string' ? currentVal : control.default_value
+                      return (
+                        <SimXyPadControl
+                          key={control.name}
+                          control={control}
+                          value={xyVal}
+                          onControlChange={handleControlChange}
+                        />
+                      )
+                    }
+                    case 'text': {
+                      const textVal = typeof currentVal === 'string' ? currentVal : control.default_value
+                      return (
+                        <SimTextControl
+                          key={control.name}
+                          control={control}
+                          value={textVal}
+                          onControlChange={handleControlChange}
+                        />
+                      )
+                    }
+                    case 'color': {
+                      const colorVal = typeof currentVal === 'string' ? currentVal : control.default_value
+                      return (
+                        <SimColorControl
+                          key={control.name}
+                          control={control}
+                          value={colorVal}
+                          onControlChange={handleControlChange}
+                        />
+                      )
+                    }
                   }
-                  case 'toggle': {
-                    const boolVal = typeof currentVal === 'boolean' ? currentVal : control.default_value
-                    return (
-                      <SimToggleControl
-                        key={control.name}
-                        control={control}
-                        checked={boolVal}
-                        onControlChange={handleControlChange}
-                      />
-                    )
-                  }
-                  case 'select': {
-                    const strVal = typeof currentVal === 'string' ? currentVal : control.default_value
-                    return (
-                      <SimSelectControl
-                        key={control.name}
-                        control={control}
-                        value={strVal}
-                        onControlChange={handleControlChange}
-                      />
-                    )
-                  }
-                  case 'button': {
-                    const countVal = typeof currentVal === 'number' ? currentVal : control.default_value
-                    return (
-                      <SimButtonControl
-                        key={control.name}
-                        control={control}
-                        count={countVal}
-                        onControlChange={handleControlChange}
-                      />
-                    )
-                  }
-                  case 'preset': {
-                    const presetVal = typeof currentVal === 'string' ? currentVal : control.default_value
-                    return (
-                      <SimPresetControl
-                        key={control.name}
-                        control={control}
-                        activeId={presetVal}
-                        onApplyPreset={handleApplyPreset}
-                      />
-                    )
-                  }
-                  case 'xy_pad': {
-                    const xyVal = typeof currentVal === 'string' ? currentVal : control.default_value
-                    return (
-                      <SimXyPadControl
-                        key={control.name}
-                        control={control}
-                        value={xyVal}
-                        onControlChange={handleControlChange}
-                      />
-                    )
-                  }
-                  case 'text': {
-                    const textVal = typeof currentVal === 'string' ? currentVal : control.default_value
-                    return (
-                      <SimTextControl
-                        key={control.name}
-                        control={control}
-                        value={textVal}
-                        onControlChange={handleControlChange}
-                      />
-                    )
-                  }
-                  case 'color': {
-                    const colorVal = typeof currentVal === 'string' ? currentVal : control.default_value
-                    return (
-                      <SimColorControl
-                        key={control.name}
-                        control={control}
-                        value={colorVal}
-                        onControlChange={handleControlChange}
-                      />
-                    )
-                  }
-                }
-              })}
+                })}
+              </div>
             </div>
           )}
         </div>

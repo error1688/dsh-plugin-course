@@ -36,6 +36,7 @@ import {
 import type {
   CourseBrainSnapshot,
   CourseLibraryEntry,
+  CoursePhase,
   CourseReviewCardValue,
   CourseScheduleReviewRequest,
   CourseScheduleReviewValue,
@@ -43,9 +44,12 @@ import type {
   CourseUpsertMasteryRequest,
   MasteryEdge,
   MasteryNode,
+  PedagogyMode,
+  QaAnchor,
   WidgetStageModule,
 } from '../../types.ts'
 import type { CourseLocaleKey, NS } from '../locales.ts'
+import { PEDAGOGY_MODES, pedagogyModeLabelKey } from '../stage/stage-helpers.ts'
 import { WidgetRegistry } from '../widgets/WidgetRegistry.tsx'
 import css from './LearningHub.module.css'
 
@@ -68,6 +72,8 @@ export interface LearningHubPageInjected {
     readonly brain: ObservableSnapshot<CourseBrainSnapshot>
   }
   readonly onOpenCourseSession?: ((sessionId: string) => void) | undefined
+  readonly onOpenStage?: (() => void) | undefined
+  readonly onAskConcept?: ((label: string, sourceSessionId?: string) => void) | undefined
   readonly onReviewCard?: ((cardId: string, rating: FsrsRating) => Promise<CourseReviewCardValue>) | undefined
   readonly onScheduleReview?: ((request: CourseScheduleReviewRequest) => Promise<CourseScheduleReviewValue>) | undefined
   readonly onUpdateProfile?: ((patch: CourseUpdateProfileRequest) => Promise<void>) | undefined
@@ -196,6 +202,28 @@ function buildStarMapSpec(
   }
 }
 
+const PROFILE_LANGUAGE_OPTIONS: readonly { readonly value: string; readonly label: string }[] = [
+  { value: 'zh', label: '中文' },
+  { value: 'en', label: 'English' },
+  { value: 'ja', label: '日本語' },
+  { value: 'es', label: 'Español' },
+  { value: 'fr', label: 'Français' },
+  { value: 'de', label: 'Deutsch' },
+  { value: 'ru', label: 'Русский' },
+  { value: 'pt', label: 'Português' },
+]
+
+function phaseLocaleKey(phase: CoursePhase): CourseLocaleKey {
+  switch (phase) {
+    case 'IDLE': return 'stage.phaseIdle'
+    case 'PLANNING': return 'stage.phasePlanning'
+    case 'TEACHING': return 'stage.phaseTeaching'
+    case 'PAUSED_QA': return 'stage.phasePausedQa'
+    case 'CHECKPOINT': return 'stage.phaseCheckpoint'
+    case 'COMPLETED': return 'stage.phaseCompleted'
+  }
+}
+
 function CourseLibraryCard({
   entry,
   onOpen,
@@ -216,11 +244,11 @@ function CourseLibraryCard({
     <article className={css.courseCard} data-testid={`course-hub-item-${entry.courseId}`}>
       <div className={css.courseCardHead}>
         <h3 className={css.courseCardTitle}>{entry.title}</h3>
-        <Tag tone={entry.phase === 'COMPLETED' ? 'success' : 'info'}>{entry.phase}</Tag>
+        <Tag tone={entry.phase === 'COMPLETED' ? 'success' : 'info'}>{t(phaseLocaleKey(entry.phase))}</Tag>
       </div>
       <div className={css.courseCardMeta}>
         <Tag tone="quiet">{entry.topic}</Tag>
-        {entry.pedagogyMode !== undefined && <Tag tone="neutral">{entry.pedagogyMode}</Tag>}
+        {entry.pedagogyMode !== undefined && <Tag tone="neutral">{t(pedagogyModeLabelKey(entry.pedagogyMode))}</Tag>}
       </div>
       {entry.summary !== undefined && entry.summary.length > 0 && (
         <p className={css.courseSummary}>{entry.summary}</p>
@@ -313,9 +341,30 @@ function AnalogyChipItem({
  * @param props - reactive `course-brain` hook, review/schedule/profile/mastery mutations, and translator.
  * @returns Learning Hub workspace view.
  */
+const SCHEDULE_TIME_STORAGE_KEY = 'dsh-course:schedule-time'
+
+function readSavedScheduleTime(): string {
+  try {
+    const raw = globalThis.localStorage.getItem(SCHEDULE_TIME_STORAGE_KEY)
+    return raw !== null && /^\d{2}:\d{2}$/.test(raw) ? raw : '20:00'
+  } catch (_storageErr) {
+    return '20:00'
+  }
+}
+
+function saveScheduleTime(value: string): void {
+  try {
+    globalThis.localStorage.setItem(SCHEDULE_TIME_STORAGE_KEY, value)
+  } catch (_storageErr) {
+    // Storage may be unavailable in private browsing or test environments.
+  }
+}
+
 export function LearningHubPage({
   useBrain,
   onOpenCourseSession,
+  onOpenStage,
+  onAskConcept,
   onReviewCard,
   onScheduleReview,
   onUpdateProfile,
@@ -323,25 +372,41 @@ export function LearningHubPage({
   t,
 }: LearningHubPageProps): ReactNode {
   const brain = typeof useBrain === 'function' ? useBrain(s => s) : EMPTY_BRAIN
+  const uiLanguage = t('settings.sampleLanguage')
+  const isDefaultProfile =
+    brain.profile.preferredLanguage === ''
+    || brain.profile.updatedAt === ''
+    || brain.profile.updatedAt === '1970-01-01T00:00:00.000Z'
   const [activeTab, setActiveTab] = useState<LearningHubTab>('library')
   const [flipped, setFlipped] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [scheduleTime, setScheduleTime] = useState(readSavedScheduleTime)
   const [scheduleReceipt, setScheduleReceipt] = useState<string | null>(null)
   const [profileSaved, setProfileSaved] = useState(false)
+  const [profileDirty, setProfileDirty] = useState(false)
 
-  // Editable learner profile form state synced when stored profile updates
+  // Editable learner profile form state synced only when clean and stored profile changes.
   const [displayName, setDisplayName] = useState(brain.profile.displayName)
   const [background, setBackground] = useState(brain.profile.background)
+  const [preferredLanguage, setPreferredLanguage] = useState(
+    isDefaultProfile ? uiLanguage : brain.profile.preferredLanguage,
+  )
+  const [defaultPedagogyMode, setDefaultPedagogyMode] = useState<PedagogyMode>(
+    brain.profile.defaultPedagogyMode,
+  )
   const [analogies, setAnalogies] = useState<readonly string[]>(brain.profile.analogies)
   const [newAnalogy, setNewAnalogy] = useState('')
   const [newConceptLabel, setNewConceptLabel] = useState('')
   const [newConceptDomain, setNewConceptDomain] = useState('')
 
   useEffect(() => {
+    if (profileDirty) return
     setDisplayName(brain.profile.displayName)
     setBackground(brain.profile.background)
+    setPreferredLanguage(isDefaultProfile ? uiLanguage : brain.profile.preferredLanguage)
+    setDefaultPedagogyMode(brain.profile.defaultPedagogyMode)
     setAnalogies(brain.profile.analogies)
-  }, [brain.profile.updatedAt, brain.profile.displayName, brain.profile.background, brain.profile.analogies])
+  }, [brain.profile.updatedAt, profileDirty, isDefaultProfile, uiLanguage])
 
   const dueCards = useMemo(
     () => brain.cards.filter(card => isFsrsCardDue(card)),
@@ -364,7 +429,19 @@ export function LearningHubPage({
   const handleSelectStarMap = useCallback(() => { setActiveTab('star_map') }, [])
   const handleSelectProfile = useCallback(() => { setActiveTab('profile') }, [])
   const handleFlipCard = useCallback(() => { setFlipped(prev => !prev) }, [])
-  const handleNoopAskAnchor = useCallback(() => {}, [])
+  const handleEmptyStartClick = useCallback(() => {
+    if (onOpenStage !== undefined) {
+      onOpenStage()
+      return
+    }
+    onAskConcept?.('')
+  }, [onOpenStage, onAskConcept])
+  const handleAskStarMapAnchor = useCallback((anchor: QaAnchor, label: string) => {
+    const matchedNode = brain.masteryNodes.find(node =>
+      node.conceptId === anchor.refId || node.label === label,
+    )
+    onAskConcept?.(label, matchedNode?.sourceSessionId)
+  }, [brain.masteryNodes, onAskConcept])
 
   const handleRateCard = useCallback(async (rating: FsrsRating) => {
     /* v8 ignore next -- rating buttons only render for activeCard and disable when busy or callback absent */
@@ -384,26 +461,29 @@ export function LearningHubPage({
 
   const handleScheduleDaily = useCallback(async () => {
     /* v8 ignore next -- schedule button only renders when onScheduleReview is defined and disables while busy */
-    if (onScheduleReview === undefined || busy) return
+    if (onScheduleReview === undefined || busy || brain.cards.length === 0) return
     setBusy(true)
     try {
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+      const normalized = /^\d{2}:\d{2}$/.test(scheduleTime) ? `${scheduleTime}:00` : '20:00:00'
       const result = await onScheduleReview({
         title: t('hub.scheduleDefaultTitle'),
-        dailyTime: '20:00:00',
+        dailyTime: normalized,
         timeZone: tz,
       })
       setScheduleReceipt(
-        result.scheduled
-          ? t('hub.scheduleCreated', { count: String(result.dueCardCount) })
-          : t('hub.scheduleUnavailable'),
+        !result.scheduled
+          ? t('hub.scheduleUnavailable')
+          : result.alreadyExists
+            ? t('hub.scheduleAlreadyExists', { time: scheduleTime })
+            : t('hub.scheduleCreated', { time: scheduleTime, count: String(result.dueCardCount) }),
       )
     } catch {
       setScheduleReceipt(t('hub.scheduleUnavailable'))
     } finally {
       setBusy(false)
     }
-  }, [onScheduleReview, busy, t])
+  }, [onScheduleReview, busy, brain.cards.length, scheduleTime, t])
 
   const handleScheduleDailyClick = useCallback(() => {
     void handleScheduleDaily()
@@ -414,12 +494,16 @@ export function LearningHubPage({
     if (trimmed.length === 0) return
     if (!analogies.includes(trimmed)) {
       setAnalogies(prev => [...prev, trimmed])
+      setProfileDirty(true)
+      setProfileSaved(false)
     }
     setNewAnalogy('')
   }, [newAnalogy, analogies])
 
   const handleRemoveAnalogy = useCallback((item: string) => {
     setAnalogies(prev => prev.filter(x => x !== item))
+    setProfileDirty(true)
+    setProfileSaved(false)
   }, [])
 
   const handleSaveProfile = useCallback(async (event: SyntheticEvent<HTMLFormElement>) => {
@@ -432,13 +516,16 @@ export function LearningHubPage({
       await onUpdateProfile({
         displayName,
         background,
+        preferredLanguage,
+        defaultPedagogyMode,
         analogies,
       })
+      setProfileDirty(false)
       setProfileSaved(true)
     } finally {
       setBusy(false)
     }
-  }, [onUpdateProfile, busy, displayName, background, analogies])
+  }, [onUpdateProfile, busy, displayName, background, preferredLanguage, defaultPedagogyMode, analogies])
 
   const handleProfileSubmit = useCallback((event: SyntheticEvent<HTMLFormElement>) => {
     void handleSaveProfile(event)
@@ -448,19 +535,23 @@ export function LearningHubPage({
     event.preventDefault()
     const trimmed = newConceptLabel.trim()
     if (trimmed.length === 0 || onUpsertMastery === undefined || busy) return
+    const existing = brain.masteryNodes.find(
+      node => node.label.trim().toLowerCase() === trimmed.toLowerCase(),
+    )
     setBusy(true)
     try {
       await onUpsertMastery({
+        ...(existing === undefined ? {} : { conceptId: existing.conceptId }),
         label: trimmed,
-        domain: newConceptDomain.trim() || 'general',
-        score: 0.5,
+        domain: newConceptDomain.trim() || existing?.domain || 'general',
+        score: existing?.score ?? 0.5,
       })
       setNewConceptLabel('')
       setNewConceptDomain('')
     } finally {
       setBusy(false)
     }
-  }, [newConceptLabel, newConceptDomain, onUpsertMastery, busy])
+  }, [newConceptLabel, newConceptDomain, brain.masteryNodes, onUpsertMastery, busy])
 
   const handleAddConceptSubmit = useCallback((event: SyntheticEvent<HTMLFormElement>) => {
     void handleAddConcept(event)
@@ -477,8 +568,16 @@ export function LearningHubPage({
           <p className={css.subtitle}>{t('hub.panelSubtitle')}</p>
         </div>
         <div className={css.statsRow}>
-          <Tag tone="quiet">{t('hub.statCourses', { count: String(brain.courses.length) })}</Tag>
-          <Tag tone="info">{t('hub.statConcepts', { count: String(brain.masteryNodes.length) })}</Tag>
+          <Tag tone="quiet">
+            {t(brain.courses.length === 1 ? 'hub.statCoursesOne' : 'hub.statCourses', {
+              count: String(brain.courses.length),
+            })}
+          </Tag>
+          <Tag tone="info">
+            {t(brain.masteryNodes.length === 1 ? 'hub.statConceptsOne' : 'hub.statConcepts', {
+              count: String(brain.masteryNodes.length),
+            })}
+          </Tag>
           <Tag tone={brain.dueCount > 0 ? 'warning' : 'success'}>
             {t('hub.statDue', { count: String(brain.dueCount) })}
           </Tag>
@@ -536,13 +635,25 @@ export function LearningHubPage({
         {activeTab === 'library' && (
           brain.courses.length === 0 ? (
             <div className={css.emptyState} data-testid="course-hub-library-empty">
-              {t('hub.libraryEmpty')}
+              <span>{t('hub.libraryEmpty')}</span>
+              {(onOpenStage !== undefined || onAskConcept !== undefined) && (
+                <div className={css.emptyActionRow}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    data-testid="course-hub-empty-start"
+                    onClick={handleEmptyStartClick}
+                  >
+                    {t('hub.libraryEmptyAction')}
+                  </Button>
+                </div>
+              )}
             </div>
           ) : (
             <div className={css.libraryGrid} data-testid="course-hub-library-grid">
               {brain.courses.map(entry => (
                 <CourseLibraryCard
-                  key={entry.sessionId}
+                  key={`${entry.sessionId}:${entry.courseId}`}
                   entry={entry}
                   onOpen={onOpenCourseSession}
                   t={t}
@@ -557,18 +668,36 @@ export function LearningHubPage({
             <div className={css.scheduleBar}>
               <span className={css.scheduleInfo}>
                 <IconAlarmClockOutlineRegular size={15} />
-                <span>{t('hub.scheduleHint')}</span>
+                <span>{t('hub.scheduleHint', { time: scheduleTime })}</span>
               </span>
               {onScheduleReview !== undefined && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  data-testid="course-hub-schedule-btn"
-                  onClick={handleScheduleDailyClick}
-                >
-                  {t('hub.scheduleDailyBtn')}
-                </Button>
+                <div className={css.scheduleControls}>
+                  <label className={css.scheduleTimeWrap}>
+                    <span className={css.srOnly}>{t('hub.scheduleTimeLabel')}</span>
+                    <input
+                      type="time"
+                      className={css.timeInput}
+                      aria-label={t('hub.scheduleTimeLabel')}
+                      data-testid="course-hub-schedule-time"
+                      value={scheduleTime}
+                      disabled={busy}
+                      onChange={(e) => {
+                        const next = e.target.value
+                        setScheduleTime(next)
+                        if (/^\d{2}:\d{2}$/.test(next)) saveScheduleTime(next)
+                      }}
+                    />
+                  </label>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy || brain.cards.length === 0}
+                    data-testid="course-hub-schedule-btn"
+                    onClick={handleScheduleDailyClick}
+                  >
+                    {t('hub.scheduleDailyBtn')}
+                  </Button>
+                </div>
               )}
             </div>
             {scheduleReceipt !== null && (
@@ -577,7 +706,11 @@ export function LearningHubPage({
               </span>
             )}
 
-            {activeCard === null ? (
+            {brain.cards.length === 0 ? (
+              <div className={css.emptyState} data-testid="course-hub-reviews-no-cards">
+                {t('hub.reviewsNoCards')}
+              </div>
+            ) : activeCard === null ? (
               <div className={css.emptyState} data-testid="course-hub-reviews-empty">
                 {t('hub.reviewsAllDone')}
               </div>
@@ -653,13 +786,19 @@ export function LearningHubPage({
                 </Button>
               </form>
             )}
-            <div className={css.starMapCanvas}>
-              <WidgetRegistry
-                module={starMapModule}
-                onAskAnchor={handleNoopAskAnchor}
-                t={t}
-              />
-            </div>
+            {brain.masteryNodes.length === 0 ? (
+              <div className={css.emptyState} data-testid="course-hub-starmap-empty">
+                {t('hub.starMapEmpty')}
+              </div>
+            ) : (
+              <div className={css.starMapCanvas}>
+                <WidgetRegistry
+                  module={starMapModule}
+                  onAskAnchor={handleAskStarMapAnchor}
+                  t={t}
+                />
+              </div>
+            )}
           </div>
         )}
 
@@ -673,8 +812,51 @@ export function LearningHubPage({
                 className={css.textInput}
                 placeholder={t('hub.profileNamePlaceholder')}
                 value={displayName}
-                onChange={(e) => { setDisplayName(e.target.value) }}
+                onChange={(e) => {
+                  setDisplayName(e.target.value)
+                  setProfileDirty(true)
+                  setProfileSaved(false)
+                }}
               />
+            </div>
+
+            <div className={css.fieldGrid}>
+              <div className={css.fieldGroup}>
+                <label className={css.fieldLabel} htmlFor="course-hub-lang">{t('hub.profileLanguage')}</label>
+                <select
+                  id="course-hub-lang"
+                  className={css.textInput}
+                  data-testid="course-hub-language-select"
+                  value={preferredLanguage}
+                  onChange={(e) => {
+                    setPreferredLanguage(e.target.value)
+                    setProfileDirty(true)
+                    setProfileSaved(false)
+                  }}
+                >
+                  {PROFILE_LANGUAGE_OPTIONS.map(opt => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div className={css.fieldGroup}>
+                <label className={css.fieldLabel} htmlFor="course-hub-pedagogy">{t('hub.profilePedagogyMode')}</label>
+                <select
+                  id="course-hub-pedagogy"
+                  className={css.textInput}
+                  data-testid="course-hub-pedagogy-select"
+                  value={defaultPedagogyMode}
+                  onChange={(e) => {
+                    setDefaultPedagogyMode(e.target.value as PedagogyMode)
+                    setProfileDirty(true)
+                    setProfileSaved(false)
+                  }}
+                >
+                  {PEDAGOGY_MODES.map(mode => (
+                    <option key={mode.id} value={mode.id}>{t(mode.labelKey)}</option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div className={css.fieldGroup}>
@@ -684,7 +866,11 @@ export function LearningHubPage({
                 className={css.textareaInput}
                 placeholder={t('hub.profileBackgroundPlaceholder')}
                 value={background}
-                onChange={(e) => { setBackground(e.target.value) }}
+                onChange={(e) => {
+                  setBackground(e.target.value)
+                  setProfileDirty(true)
+                  setProfileSaved(false)
+                }}
               />
             </div>
 
@@ -708,6 +894,12 @@ export function LearningHubPage({
                   placeholder={t('hub.profileAnalogyPlaceholder')}
                   value={newAnalogy}
                   onChange={(e) => { setNewAnalogy(e.target.value) }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      handleAddAnalogy()
+                    }
+                  }}
                 />
                 <Button
                   type="button"

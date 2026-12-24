@@ -18,7 +18,7 @@ import type {
 import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { CourseError } from '../../errors.ts'
-import { buildCourseExportArtifact } from '../../export.ts'
+import { buildCourseExportArtifact, type CourseStudyCard } from '../../export.ts'
 import type {
   CodeRunOutput,
   CourseCoStudyShareInfo,
@@ -80,8 +80,10 @@ export function CourseStageTab({
   useTabInfo,
   SessionProvider,
   renderSlot,
+  sessionId,
   courseActions,
   retainQaSession,
+  brain,
   audioOutput,
   ttsStatus,
   sttStatus,
@@ -100,11 +102,25 @@ export function CourseStageTab({
   const activeTheme = typeof useTheme === 'function' ? useTheme(s => s.active) : undefined
   const tabInfo = typeof useTabInfo === 'function' ? useTabInfo() : undefined
   const [remoteError, setRemoteError] = useState<string | null>(null)
+  const brainSnapshot = useOptionalSnapshot(brain)
   const hostTtsStatus = useOptionalSnapshot(ttsStatus)
   const hostSttStatus = useOptionalSnapshot(sttStatus)
   const canOpenSignIn = useOptionalSnapshot(accountSignInAvailable) ?? false
   const [coStudyStatus, setCoStudyStatus] = useState<CourseCoStudyStatus | undefined>(undefined)
   const raiseHandAbortRef = useRef<AbortController | null>(null)
+
+  const extraFlashcards = useMemo<readonly CourseStudyCard[]>(() => {
+    if (brainSnapshot === undefined || (sessionId as string | undefined) === undefined) return []
+    return brainSnapshot.cards
+      .filter(card => card.sourceSessionId === sessionId)
+      .map(card => ({
+        id: card.cardId,
+        front: card.front,
+        back: card.back,
+        ...(card.reading === undefined ? {} : { reading: card.reading }),
+        tags: card.tags,
+      }))
+  }, [brainSnapshot, sessionId])
 
   useEffect(() => {
     const fetchCoStudy = courseActions?.getCoStudyStatus
@@ -263,6 +279,7 @@ export function CourseStageTab({
     async (
       anchor: QaAnchor,
       detail?: {
+        readonly beatId?: string | undefined
         readonly question?: string | undefined
         readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>
         readonly audioOffsetMs: number
@@ -278,6 +295,7 @@ export function CourseStageTab({
         const result = await courseActions.raiseHand(
           {
             anchor: toRemoteQaAnchor(anchor),
+            ...(detail?.beatId === undefined ? {} : { beatId: detail.beatId }),
             /* v8 ignore next -- CourseRaiseHandPopover always supplies a question */
             ...(detail?.question === undefined ? {} : { question: detail.question }),
             ...(detail?.simParamsSnapshot === undefined ? {} : { simParamsSnapshot: detail.simParamsSnapshot }),
@@ -349,21 +367,22 @@ export function CourseStageTab({
     [courseActions, runRemoteAction],
   )
 
+  const activeLanguage = t('settings.sampleLanguage')
   const handleExportCourse = useCallback(
     async (format: CourseExportFormat): Promise<CourseExportValue> => {
       if (courseActions?.exportCourse !== undefined) {
-        const result = await courseActions.exportCourse(format)
+        const result = await courseActions.exportCourse(format, activeLanguage)
         if (result.ok) return result.value
         setRemoteError(result.error.message)
       }
       /* v8 ignore next -- CourseStage only exposes export when a live projection exists */
       if (projection !== null && projection !== undefined) {
-        return buildCourseExportArtifact(projection, format)
+        return buildCourseExportArtifact(projection, format, activeLanguage, extraFlashcards)
       }
       /* v8 ignore next -- unreachable when CourseStage exposes export */
       throw new CourseError('No active course to export', 'COURSE_INVALID_INPUT')
     },
-    [courseActions, projection],
+    [courseActions, projection, activeLanguage, extraFlashcards],
   )
 
   const handleTranscribeVoice = useMemo<CourseVoiceTranscriber | undefined>(() => {
@@ -438,6 +457,7 @@ export function CourseStageTab({
   return (
     <CourseStageView
       projection={projection}
+      extraFlashcards={extraFlashcards}
       theme={activeTheme}
       ttsBackend={liveTtsBackend}
       audioOutput={audioOutput}

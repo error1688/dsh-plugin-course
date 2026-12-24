@@ -147,6 +147,7 @@ function DragSortView({
   readonly t: CourseWidgetComponentProps['t']
 }): ReactNode {
   const [order, setOrder] = useState<readonly string[]>(() => deterministicPairSwap(card.items.map(i => i.id)))
+  const [draggingId, setDraggingId] = useState<string | null>(null)
   const [checked, setChecked] = useState(false)
   const labelById = useMemo(() => new Map(card.items.map(i => [i.id, i.label])), [card.items])
 
@@ -161,6 +162,17 @@ function DragSortView({
     if (a === undefined || b === undefined) return
     copy[idx] = b
     copy[nextIdx] = a
+    setOrder(copy)
+    setChecked(false)
+  }
+
+  const moveItemToIndex = (sourceId: string, targetIdx: number) => {
+    const fromIdx = order.indexOf(sourceId)
+    if (fromIdx < 0 || fromIdx === targetIdx) return
+    const copy = [...order]
+    const [removed] = copy.splice(fromIdx, 1)
+    if (removed === undefined) return
+    copy.splice(targetIdx, 0, removed)
     setOrder(copy)
     setChecked(false)
   }
@@ -185,7 +197,31 @@ function DragSortView({
             <div
               key={id}
               data-drag-item={id}
-              className={clsx(css.sortRow, ok && css.stateCorrect, bad && css.stateWrong)}
+              draggable
+              onDragStart={(event) => {
+                setDraggingId(id)
+                event.dataTransfer.effectAllowed = 'move'
+                event.dataTransfer.setData('text/plain', id)
+              }}
+              onDragOver={(event) => {
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'move'
+              }}
+              onDrop={(event) => {
+                event.preventDefault()
+                const droppedId = event.dataTransfer.getData('text/plain') || draggingId
+                setDraggingId(null)
+                if (droppedId !== null && droppedId.length > 0) {
+                  moveItemToIndex(droppedId, idx)
+                }
+              }}
+              onDragEnd={() => { setDraggingId(null) }}
+              className={clsx(
+                css.sortRow,
+                draggingId === id && css.sortRowDragging,
+                ok && css.stateCorrect,
+                bad && css.stateWrong,
+              )}
             >
               <span>{`${idx + 1}. ${itemLabel}`}</span>
               <span className={css.navGroup}>
@@ -257,7 +293,7 @@ function MatchingView({
       <div className={css.hintBox}>{t('widget.practice.selectLeftFirst')}</div>
       <div className={css.matchGrid}>
         <div className={css.matchCol}>
-          {card.pairs.map((pair, idx) => {
+          {card.pairs.map((pair) => {
             const pairedRight = matches[pair.id]
             const ok = checked && pairedRight === pair.id
             const bad = checked && pairedRight !== pair.id
@@ -275,7 +311,7 @@ function MatchingView({
                 )}
                 onClick={() => { setSelectedLeft(prev => prev === pair.id ? null : pair.id) }}
               >
-                <span>{`${idx + 1}. ${pair.left}`}</span>
+                <span>{pair.left}</span>
                 {pairedRight !== undefined && <Tag tone="info"><IconCheckOutlineRegular size={11} /></Tag>}
               </button>
             )
@@ -478,18 +514,28 @@ function ClozeMatrixView({
             const ok = checked && isBlankCorrect(blankId)
             const bad = checked && !isBlankCorrect(blankId)
             return (
-              <input
-                key={`${blankId}-${idx}`}
-                type="text"
-                data-cloze-blank={blankId}
-                className={clsx(css.clozeInput, ok && css.stateCorrect, bad && css.stateWrong)}
-                placeholder={blankSpec?.placeholder ?? blankId}
-                value={blankValues[blankId] ?? ''}
-                onChange={(e) => {
-                  setBlankValues(prev => ({ ...prev, [blankId]: e.target.value }))
-                  setChecked(false)
-                }}
-              />
+              <span key={`${blankId}-${idx}`} className={css.clozeField}>
+                <input
+                  type="text"
+                  data-cloze-blank={blankId}
+                  aria-invalid={bad ? true : undefined}
+                  className={clsx(css.clozeInput, ok && css.stateCorrect, bad && css.stateWrong)}
+                  placeholder={blankSpec?.placeholder ?? blankId}
+                  value={blankValues[blankId] ?? ''}
+                  onChange={(e) => {
+                    setBlankValues(prev => ({ ...prev, [blankId]: e.target.value }))
+                    setChecked(false)
+                  }}
+                />
+                {checked && (
+                  <span
+                    className={clsx(css.clozeStatusIcon, ok ? css.clozeStatusOk : css.clozeStatusBad)}
+                    aria-hidden="true"
+                  >
+                    {ok ? '✓' : '✗'}
+                  </span>
+                )}
+              </span>
             )
           })}
         </div>
@@ -518,16 +564,27 @@ function ClozeMatrixView({
                     const bad = checked && !isMatrixCellCorrect(row.id, colIdx, cell)
                     return (
                       <td key={colIdx}>
-                        <input
-                          type="text"
-                          data-matrix-cell={key}
-                          className={clsx(css.clozeInput, ok && css.stateCorrect, bad && css.stateWrong)}
-                          value={matrixValues[key] ?? ''}
-                          onChange={(e) => {
-                            setMatrixValues(prev => ({ ...prev, [key]: e.target.value }))
-                            setChecked(false)
-                          }}
-                        />
+                        <span className={css.clozeField}>
+                          <input
+                            type="text"
+                            data-matrix-cell={key}
+                            aria-invalid={bad ? true : undefined}
+                            className={clsx(css.clozeInput, ok && css.stateCorrect, bad && css.stateWrong)}
+                            value={matrixValues[key] ?? ''}
+                            onChange={(e) => {
+                              setMatrixValues(prev => ({ ...prev, [key]: e.target.value }))
+                              setChecked(false)
+                            }}
+                          />
+                          {checked && (
+                            <span
+                              className={clsx(css.clozeStatusIcon, ok ? css.clozeStatusOk : css.clozeStatusBad)}
+                              aria-hidden="true"
+                            >
+                              {ok ? '✓' : '✗'}
+                            </span>
+                          )}
+                        </span>
                       </td>
                     )
                   })}
@@ -567,6 +624,7 @@ export default function PracticeCardsWidget({
   module,
   onAskAnchor,
   onWidgetAction,
+  isCompleted = false,
   t,
 }: CourseWidgetComponentProps): ReactNode {
   const spec = useMemo(() => parsePracticeCardsSpec(module.spec), [module.spec])
@@ -769,7 +827,9 @@ export default function PracticeCardsWidget({
           </button>
         </div>
         <div className={css.navGroup}>
-          {submittedNotice && <Tag tone="success">{t('widget.submitted')}</Tag>}
+          {submittedNotice && (
+            <Tag tone="success">{t(isCompleted ? 'widget.recorded' : 'widget.submitted')}</Tag>
+          )}
           <button
             type="button"
             className={css.primaryBtn}

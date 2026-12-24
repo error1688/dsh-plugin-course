@@ -624,14 +624,31 @@ export class LiveBeatBufferController {
           ? Math.max(0, totalFrames - 1 - this.state.displayIndex)
           : 0
       const isLatest = totalFrames > 0 && this.state.displayIndex === totalFrames - 1
+      const rawStage = this.rawProjection?.stage
+      const rawPrimaryId = rawStage?.activeModuleIds[0]
+      const holdStageForPlayingBeat =
+        isLatest
+        && !this.state.atTailIdle
+        && !this.state.paused
+        && rawStage !== undefined
+        && activeFrame?.moduleRevisions !== undefined
+        && rawPrimaryId !== undefined
+        && !(rawPrimaryId in activeFrame.moduleRevisions)
+        && rawStage.modules[rawPrimaryId]?.beatId !== activeFrame.beatId
+        && activeFrame.beatId !== this.rawProjection?.activeCheckpoint?.beatId
       const effectiveProjection = this.rawProjection === null
         ? null
-        : sliceProjectionToBeatFrame(this.rawProjection, activeFrame, isLatest, {
-          mathSteps: this.mathCache,
-          codeFiles: this.codeCache,
-          sims: this.simCache,
-          stageModules: this.stageModuleCache,
-        })
+        : sliceProjectionToBeatFrame(
+          this.rawProjection,
+          activeFrame,
+          isLatest && !holdStageForPlayingBeat,
+          {
+            mathSteps: this.mathCache,
+            codeFiles: this.codeCache,
+            sims: this.simCache,
+            stageModules: this.stageModuleCache,
+          },
+        )
       this.snapshotCache = {
         state: this.state,
         activeFrame,
@@ -778,6 +795,9 @@ export class LiveBeatBufferController {
       } else {
         this.ttsQueue.playFrom(idx)
       }
+    } else if (this.state.atTailIdle && this.state.displayIndex >= this.state.frames.length - 1) {
+      this.seekToBeat(0, { play: true })
+      return
     } else {
       this.state = pauseLiveBeatBuffer(this.state, 'manual')
       this.ttsQueue.pause()

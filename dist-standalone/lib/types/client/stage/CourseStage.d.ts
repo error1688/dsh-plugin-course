@@ -10,6 +10,7 @@
 import type { ReactNode } from 'react';
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client';
 import type { CourseCoStudyShareInfo, CourseCoStudyStatus, CourseExportFormat, CourseExportValue, CourseOutlineChapter, CourseState, CourseSteeringSignal, CourseSttStatus, CourseTtsStatus, PedagogyMode, QaAnchor, SimParamValue } from '../../types.ts';
+import { type CourseStudyCard } from '../../export.ts';
 import type { MockCourseScript } from '../beat-player.ts';
 import { type TtsPlaybackEngine } from '../audio/tts-backends.ts';
 import { CourseAudioOutput } from '../audio/pcm-stream-player.ts';
@@ -28,6 +29,8 @@ export { resolveDisplayedTtsBackend } from './stage-helpers.ts';
 export interface CourseStageViewProps extends PropsLocale<typeof NS>, CourseStageSurfaceCallbacks {
     /** Live backend projection from `useProjection('course')`; absent/null shows the Idle landing view. */
     readonly projection?: CourseState | null | undefined;
+    /** Optional session-scoped flashcards stored in `course-brain` (e.g. `learner_memory`). */
+    readonly extraFlashcards?: readonly CourseStudyCard[] | undefined;
     /** Initial data source preference (`'auto'` uses live projection when active, else Idle hero). */
     readonly initialSourcePreference?: StageSourcePreference | undefined;
     /** Mock course script played in Mock demo mode; defaults to {@link MOCK_PENDULUM_COURSE_SCRIPT}. */
@@ -77,6 +80,7 @@ export interface CourseStageViewProps extends PropsLocale<typeof NS>, CourseStag
     readonly onAbortCourse?: (() => void | Promise<void>) | undefined;
     /** Optional external hook invoked whenever the learner raises a hand on a math step, code line, sim, or dock. */
     readonly onRaiseHand?: ((anchor: QaAnchor, detail?: {
+        readonly beatId?: string | undefined;
         readonly question?: string | undefined;
         readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>;
         readonly audioOffsetMs: number;
@@ -115,4 +119,4 @@ export interface CourseStageViewProps extends PropsLocale<typeof NS>, CourseStag
  * @param props - optional backend projection, mock script, host theme, localized translator, and callbacks.
  * @returns interactive classroom stage shell.
  */
-export declare function CourseStageView({ projection, initialSourcePreference, script, theme, voiceEnabled: controlledVoiceEnabled, initialVoiceEnabled, onVoiceEnabledChange, ttsBackend, ttsPlayer, audioOutput, hostTtsStatus, hostSttStatus, onTranscribeVoice, audioPreferences, onSetPedagogyMode, onSteerCourse, onExportCourse, coStudyStatus, onShareCoStudy, onSignInForTts, skipHistoricalOnAttach, onStartCourse, onAbortCourse, onRaiseHand, onResumeFromQa, onSubmitCheckpoint, onSkipCheckpoint, onUpdateOutlineChapters, onRunLabCode, onSubmitLabWork, onOpenDocument, onOpenWeb, onOpenTerminal, onWidgetAction, liveQaHost, remoteError, onDismissRemoteError, isFullscreen, onToggleFullscreen, isFloating, onToggleFloat, navigationRequest, t, }: CourseStageViewProps): ReactNode;
+export declare function CourseStageView({ projection, extraFlashcards, initialSourcePreference, script, theme, voiceEnabled: controlledVoiceEnabled, initialVoiceEnabled, onVoiceEnabledChange, ttsBackend, ttsPlayer, audioOutput, hostTtsStatus, hostSttStatus, onTranscribeVoice, audioPreferences, onSetPedagogyMode, onSteerCourse, onExportCourse, coStudyStatus, onShareCoStudy, onSignInForTts, skipHistoricalOnAttach, onStartCourse, onAbortCourse, onRaiseHand, onResumeFromQa, onSubmitCheckpoint, onSkipCheckpoint, onUpdateOutlineChapters, onRunLabCode, onSubmitLabWork, onOpenDocument, onOpenWeb, onOpenTerminal, onWidgetAction, liveQaHost, remoteError, onDismissRemoteError, isFullscreen, onToggleFullscreen, isFloating, onToggleFloat, navigationRequest, t, }: CourseStageViewProps): ReactNode;

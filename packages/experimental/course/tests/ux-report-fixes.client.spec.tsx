@@ -265,7 +265,7 @@ describe('UX report fixes — Client UI components', () => {
         t={tEn}
       />,
     )
-    expect(screen.getByLabelText('Display name').value).toBe('NewName')
+    expect(screen.getByLabelText<HTMLInputElement>('Display name').value).toBe('NewName')
     fireEvent.click(screen.getByTestId('course-hub-save-profile'))
     await vi.waitFor(() => {
       expect(onUpdateProfile).toHaveBeenCalledWith(expect.objectContaining({
@@ -617,7 +617,7 @@ describe('UX report fixes — Client UI components', () => {
     })
 
     fireEvent.click(screen.getByTestId('course-hub-tab-profile'))
-    expect(screen.getByTestId('course-hub-language-select').value).toBe('en')
+    expect(screen.getByTestId<HTMLSelectElement>('course-hub-language-select').value).toBe('en')
   })
 
   it('caches primary TTS audio across replays, restarts at tail idle on first Play click, and holds future beat stage until beat advances', async () => {

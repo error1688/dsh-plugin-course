@@ -24,6 +24,7 @@ let _deepseek_ai_dsh_course_course_exportCourse_parameter_0$schema$value
 const _deepseek_ai_dsh_course_course_exportCourse_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_exportCourse_parameter_0$schema$value ??= z.object({
   'sessionId': z.string().readonly(),
   'format': z.union([z.literal("markdown"), z.literal("anki_csv"), z.literal("offline_html")]).readonly(),
+  'language': z.string().readonly().optional(),
 }))
 let _deepseek_ai_dsh_course_course_exportCourse_result$schema$value
 const _deepseek_ai_dsh_course_course_exportCourse_result$schema = () => (_deepseek_ai_dsh_course_course_exportCourse_result$schema$value ??= z.object({
@@ -187,6 +188,7 @@ const _deepseek_ai_dsh_course_course_raiseHand_parameter_0$schema = () => (_deep
   'moduleId': z.string().readonly().optional(),
   'moduleKind': z.union([z.literal("source"), z.literal("canvas"), z.literal("lab"), z.literal("studio"), z.literal("widget")]).readonly().optional(),
 }).readonly(),
+  'beatId': z.string().readonly().optional(),
   'question': z.string().readonly().optional(),
   'simParamsSnapshot': z.record(z.string(), z.union([z.string(), z.number(), z.literal(false), z.literal(true)])).readonly().readonly().optional(),
   'audioOffsetMs': z.number().readonly(),
@@ -269,6 +271,7 @@ const _deepseek_ai_dsh_course_course_scheduleReview_result$schema = () => (_deep
   'scheduledAt': z.string().readonly().optional(),
   'title': z.string().readonly(),
   'dueCardCount': z.number().readonly(),
+  'alreadyExists': z.boolean().readonly().optional(),
   'reason': z.literal("schedule-unavailable").readonly().optional(),
 }))
 let _deepseek_ai_dsh_course_course_setPedagogyMode_parameter_0$schema$value
@@ -499,6 +502,7 @@ let _deepseek_ai_dsh_course_course_exportCourse_parameter_0_strict$schema$value
 const _deepseek_ai_dsh_course_course_exportCourse_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_exportCourse_parameter_0_strict$schema$value ??= z.strictObject({
   'sessionId': z.string().readonly(),
   'format': z.union([z.literal("markdown"), z.literal("anki_csv"), z.literal("offline_html")]).readonly(),
+  'language': z.string().readonly().optional(),
 }))
 let _deepseek_ai_dsh_course_course_getCoStudyStatus_parameter_0_strict$schema$value
 const _deepseek_ai_dsh_course_course_getCoStudyStatus_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_getCoStudyStatus_parameter_0_strict$schema$value ??= z.strictObject({
@@ -515,6 +519,7 @@ const _deepseek_ai_dsh_course_course_raiseHand_parameter_0_strict$schema = () =>
   'moduleId': z.string().readonly().optional(),
   'moduleKind': z.union([z.literal("source"), z.literal("canvas"), z.literal("lab"), z.literal("studio"), z.literal("widget")]).readonly().optional(),
 }).readonly(),
+  'beatId': z.string().readonly().optional(),
   'question': z.string().readonly().optional(),
   'simParamsSnapshot': z.record(z.string(), z.union([z.string(), z.number(), z.literal(false), z.literal(true)])).readonly().readonly().optional(),
   'audioOffsetMs': z.number().readonly(),
@@ -733,7 +738,7 @@ const $remote = createTypertRemoteInfo({
         description: 'resolves once persisted.',
         jsonSchemaError: 'typert tool schema: unsupported void value',
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":477,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":478,"column":9},
     },
     'course/exportCourse': {
       service: 'courseRemote',
@@ -748,13 +753,13 @@ const $remote = createTypertRemoteInfo({
             mode: 'strict',
             typeSymbol: '@deepseek-ai/dsh-course/types#CourseExportRequest',
             create: _deepseek_ai_dsh_course_course_exportCourse_parameter_0$schema,
-            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"format":{"type":"string","enum":["markdown","anki_csv","offline_html"]}},"required":["sessionId","format"],"additionalProperties":true},
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"format":{"type":"string","enum":["markdown","anki_csv","offline_html"]},"language":{"type":"string"}},"required":["sessionId","format"],"additionalProperties":true},
           },
           strictCodec: {
             mode: 'strict',
             typeSymbol: '@deepseek-ai/dsh-course/types#CourseExportRequest',
             create: _deepseek_ai_dsh_course_course_exportCourse_parameter_0_strict$schema,
-            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"format":{"type":"string","enum":["markdown","anki_csv","offline_html"]}},"required":["sessionId","format"],"additionalProperties":false},
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"format":{"type":"string","enum":["markdown","anki_csv","offline_html"]},"language":{"type":"string"}},"required":["sessionId","format"],"additionalProperties":false},
           },
         },
       ],
@@ -765,7 +770,7 @@ const $remote = createTypertRemoteInfo({
         description: 'filename, MIME type, and file content.',
         jsonSchema: {"type":"object","properties":{"filename":{"type":"string"},"mimeType":{"type":"string"},"content":{"type":"string"}},"required":["filename","mimeType","content"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":449,"column":3},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":450,"column":3},
     },
     'course/followBrain': {
       service: 'courseRemote',
@@ -782,7 +787,7 @@ const $remote = createTypertRemoteInfo({
         description: 'initial snapshot followed by every mutation snapshot.',
         jsonSchema: {"type":"object","properties":{"profile":{"type":"object","properties":{"displayName":{"type":"string"},"background":{"type":"string"},"preferredLanguage":{"type":"string"},"defaultPedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"analogies":{"type":"array","items":{"type":"string"}},"updatedAt":{"type":"string"}},"required":["displayName","background","preferredLanguage","defaultPedagogyMode","analogies","updatedAt"],"additionalProperties":true},"masteryNodes":{"type":"array","items":{"type":"object","properties":{"conceptId":{"type":"string"},"label":{"type":"string"},"domain":{"type":"string"},"score":{"type":"number","description":"Estimated mastery score in `[0, 1]`."},"attempts":{"type":"number"},"lastReviewedAt":{"type":"string"},"notes":{"type":"string"},"sourceSessionId":{"type":"string"}},"required":["conceptId","label","domain","score","attempts","lastReviewedAt"],"additionalProperties":true}},"masteryEdges":{"type":"array","items":{"type":"object","properties":{"edgeId":{"type":"string"},"fromConceptId":{"type":"string"},"toConceptId":{"type":"string"},"relation":{"type":"string","enum":["prerequisite","related","part_of"]}},"required":["edgeId","fromConceptId","toConceptId","relation"],"additionalProperties":true}},"courses":{"type":"array","items":{"type":"object","properties":{"sessionId":{"type":"string"},"courseId":{"type":"string"},"title":{"type":"string"},"topic":{"type":"string"},"phase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"pedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"beatsCompleted":{"type":"number"},"totalBeats":{"type":"number"},"summary":{"type":"string"},"errorNotes":{"type":"array","items":{"type":"string"}},"updatedAt":{"type":"string"}},"required":["sessionId","courseId","title","topic","phase","beatsCompleted","totalBeats","errorNotes","updatedAt"],"additionalProperties":true}},"cards":{"type":"array","items":{"type":"object","properties":{"cardId":{"type":"string"},"front":{"type":"string"},"back":{"type":"string"},"reading":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},"sourceSessionId":{"type":"string"},"sourceCourseTitle":{"type":"string"},"state":{"type":"string","enum":["new","learning","review","relearning"]},"stability":{"type":"number","description":"Memory stability in days (time for retrievability to decay to 90%)."},"difficulty":{"type":"number","description":"Intrinsic card difficulty in `[1, 10]`."},"reps":{"type":"number"},"lapses":{"type":"number"},"dueAt":{"type":"string","description":"RFC 3339 UTC timestamp when this card is next due for review."},"lastReviewedAt":{"type":"string","description":"RFC 3339 UTC timestamp of the most recent review, if reviewed."}},"required":["cardId","front","back","tags","state","stability","difficulty","reps","lapses","dueAt"],"additionalProperties":true}},"dueCount":{"type":"number"}},"required":["profile","masteryNodes","masteryEdges","courses","cards","dueCount"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":555,"column":10},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":556,"column":10},
     },
     'course/followSttStatus': {
       service: 'courseRemote',
@@ -799,7 +804,7 @@ const $remote = createTypertRemoteInfo({
         description: 'current STT availability followed by distinct changes.',
         jsonSchema: {"type":"object","properties":{"available":{"type":"boolean"},"languages":{"type":"array","items":{"type":"string"}},"providerName":{"type":"string"}},"required":["available","languages"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":466,"column":10},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":467,"column":10},
     },
     'course/followTtsStatus': {
       service: 'courseRemote',
@@ -816,7 +821,7 @@ const $remote = createTypertRemoteInfo({
         description: 'current status followed by each distinct change.',
         jsonSchema: {"type":"object","properties":{"state":{"type":"string","enum":["unavailable","ready","sign-in-required"]},"synthesis":{"type":"object","properties":{"voices":{"type":"array","items":{"type":"string"}},"voice":{"type":"string"},"sampleRate":{"type":"number"}},"required":["voices","voice","sampleRate"],"additionalProperties":true}},"required":["state"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":683,"column":10},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":684,"column":10},
     },
     'course/getBrainSnapshot': {
       service: 'courseRemote',
@@ -831,7 +836,7 @@ const $remote = createTypertRemoteInfo({
         description: 'complete {@link CourseBrainSnapshot}.',
         jsonSchema: {"type":"object","properties":{"profile":{"type":"object","properties":{"displayName":{"type":"string"},"background":{"type":"string"},"preferredLanguage":{"type":"string"},"defaultPedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"analogies":{"type":"array","items":{"type":"string"}},"updatedAt":{"type":"string"}},"required":["displayName","background","preferredLanguage","defaultPedagogyMode","analogies","updatedAt"],"additionalProperties":true},"masteryNodes":{"type":"array","items":{"type":"object","properties":{"conceptId":{"type":"string"},"label":{"type":"string"},"domain":{"type":"string"},"score":{"type":"number","description":"Estimated mastery score in `[0, 1]`."},"attempts":{"type":"number"},"lastReviewedAt":{"type":"string"},"notes":{"type":"string"},"sourceSessionId":{"type":"string"}},"required":["conceptId","label","domain","score","attempts","lastReviewedAt"],"additionalProperties":true}},"masteryEdges":{"type":"array","items":{"type":"object","properties":{"edgeId":{"type":"string"},"fromConceptId":{"type":"string"},"toConceptId":{"type":"string"},"relation":{"type":"string","enum":["prerequisite","related","part_of"]}},"required":["edgeId","fromConceptId","toConceptId","relation"],"additionalProperties":true}},"courses":{"type":"array","items":{"type":"object","properties":{"sessionId":{"type":"string"},"courseId":{"type":"string"},"title":{"type":"string"},"topic":{"type":"string"},"phase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"pedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"beatsCompleted":{"type":"number"},"totalBeats":{"type":"number"},"summary":{"type":"string"},"errorNotes":{"type":"array","items":{"type":"string"}},"updatedAt":{"type":"string"}},"required":["sessionId","courseId","title","topic","phase","beatsCompleted","totalBeats","errorNotes","updatedAt"],"additionalProperties":true}},"cards":{"type":"array","items":{"type":"object","properties":{"cardId":{"type":"string"},"front":{"type":"string"},"back":{"type":"string"},"reading":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},"sourceSessionId":{"type":"string"},"sourceCourseTitle":{"type":"string"},"state":{"type":"string","enum":["new","learning","review","relearning"]},"stability":{"type":"number","description":"Memory stability in days (time for retrievability to decay to 90%)."},"difficulty":{"type":"number","description":"Intrinsic card difficulty in `[1, 10]`."},"reps":{"type":"number"},"lapses":{"type":"number"},"dueAt":{"type":"string","description":"RFC 3339 UTC timestamp when this card is next due for review."},"lastReviewedAt":{"type":"string","description":"RFC 3339 UTC timestamp of the most recent review, if reviewed."}},"required":["cardId","front","back","tags","state","stability","difficulty","reps","lapses","dueAt"],"additionalProperties":true}},"dueCount":{"type":"number"}},"required":["profile","masteryNodes","masteryEdges","courses","cards","dueCount"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":538,"column":3},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":539,"column":3},
     },
     'course/getCoStudyStatus': {
       service: 'courseRemote',
@@ -863,7 +868,7 @@ const $remote = createTypertRemoteInfo({
         description: 'co-study availability and active shares.',
         jsonSchema: {"type":"object","properties":{"available":{"type":"boolean"},"activeShares":{"type":"array","items":{"type":"object","properties":{"shareId":{"type":"string"},"link":{"type":"string"},"sessionId":{"type":"string"},"allowsFork":{"type":"boolean"},"sessionMode":{"type":"string","enum":["write","view"]},"online":{"type":"boolean"}},"required":["shareId","link","sessionId","allowsFork","sessionMode","online"],"additionalProperties":true}}},"required":["available","activeShares"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":649,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":650,"column":9},
     },
     'course/raiseHand': {
       service: 'courseRemote',
@@ -928,7 +933,7 @@ const $remote = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":398,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":399,"column":9},
     },
     'course/reviewFlashcard': {
       service: 'courseRemote',
@@ -960,7 +965,7 @@ const $remote = createTypertRemoteInfo({
         description: 'updated card, interval, retrievability, and remaining due count.',
         jsonSchema: {"type":"object","properties":{"card":{"type":"object","properties":{"cardId":{"type":"string"},"front":{"type":"string"},"back":{"type":"string"},"reading":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},"sourceSessionId":{"type":"string"},"sourceCourseTitle":{"type":"string"},"state":{"type":"string","enum":["new","learning","review","relearning"]},"stability":{"type":"number","description":"Memory stability in days (time for retrievability to decay to 90%)."},"difficulty":{"type":"number","description":"Intrinsic card difficulty in `[1, 10]`."},"reps":{"type":"number"},"lapses":{"type":"number"},"dueAt":{"type":"string","description":"RFC 3339 UTC timestamp when this card is next due for review."},"lastReviewedAt":{"type":"string","description":"RFC 3339 UTC timestamp of the most recent review, if reviewed."}},"required":["cardId","front","back","tags","state","stability","difficulty","reps","lapses","dueAt"],"additionalProperties":true},"intervalDays":{"type":"number"},"retrievability":{"type":"number"},"dueCount":{"type":"number"}},"required":["card","intervalDays","retrievability","dueCount"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":616,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":617,"column":9},
     },
     'course/runLabCode': {
       service: 'courseRemote',
@@ -1024,9 +1029,9 @@ const $remote = createTypertRemoteInfo({
         typeSymbol: '@deepseek-ai/dsh-course/types#CourseScheduleReviewValue',
         create: _deepseek_ai_dsh_course_course_scheduleReview_result$schema,
         description: 'schedule receipt or `schedule-unavailable`.',
-        jsonSchema: {"type":"object","properties":{"scheduled":{"type":"boolean"},"scheduleId":{"type":"string"},"scheduledAt":{"type":"string"},"title":{"type":"string"},"dueCardCount":{"type":"number"},"reason":{"type":"string","const":"schedule-unavailable"}},"required":["scheduled","title","dueCardCount"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"scheduled":{"type":"boolean"},"scheduleId":{"type":"string"},"scheduledAt":{"type":"string"},"title":{"type":"string"},"dueCardCount":{"type":"number"},"alreadyExists":{"type":"boolean"},"reason":{"type":"string","const":"schedule-unavailable"}},"required":["scheduled","title","dueCardCount"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":631,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":632,"column":9},
     },
     'course/setPedagogyMode': {
       service: 'courseRemote',
@@ -1058,7 +1063,7 @@ const $remote = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":417,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":418,"column":9},
     },
     'course/shareCoStudyClassroom': {
       service: 'courseRemote',
@@ -1090,7 +1095,7 @@ const $remote = createTypertRemoteInfo({
         description: 'created classroom share link metadata.',
         jsonSchema: {"type":"object","properties":{"shareId":{"type":"string"},"link":{"type":"string"},"sessionId":{"type":"string"},"allowsFork":{"type":"boolean"},"sessionMode":{"type":"string","enum":["write","view"]},"online":{"type":"boolean"}},"required":["shareId","link","sessionId","allowsFork","sessionMode","online"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":664,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":665,"column":9},
     },
     'course/skipCheckpoint': {
       service: 'courseRemote',
@@ -1186,7 +1191,7 @@ const $remote = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":433,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":434,"column":9},
     },
     'course/submitCheckpoint': {
       service: 'courseRemote',
@@ -1316,7 +1321,7 @@ const $remote = createTypertRemoteInfo({
         description: 'whole-sample PCM frames in playback order.',
         jsonSchema: {"type":"object","properties":{"pcm":{"type":"string","description":"Base64-encoded 16-bit signed little-endian mono PCM samples."},"sampleRate":{"type":"number","description":"Samples per second of the encoded PCM frame."}},"required":["pcm","sampleRate"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":697,"column":10},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":698,"column":10},
     },
     'course/synthesizeSample': {
       service: 'courseRemote',
@@ -1350,7 +1355,7 @@ const $remote = createTypertRemoteInfo({
         description: 'streamed 16-bit mono PCM audio frames.',
         jsonSchema: {"type":"object","properties":{"pcm":{"type":"string","description":"Base64-encoded 16-bit signed little-endian mono PCM samples."},"sampleRate":{"type":"number","description":"Samples per second of the encoded PCM frame."}},"required":["pcm","sampleRate"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":516,"column":10},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":517,"column":10},
     },
     'course/transcribeVoice': {
       service: 'courseRemote',
@@ -1383,7 +1388,7 @@ const $remote = createTypertRemoteInfo({
         description: 'transcribed text and timing metadata.',
         jsonSchema: {"type":"object","properties":{"text":{"type":"string"},"audioSeconds":{"type":"number"},"inferenceSeconds":{"type":"number"}},"required":["text","audioSeconds","inferenceSeconds"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":496,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":497,"column":9},
     },
     'course/updateLearnerProfile': {
       service: 'courseRemote',
@@ -1415,7 +1420,7 @@ const $remote = createTypertRemoteInfo({
         description: 'saved {@link LearnerProfile}.',
         jsonSchema: {"type":"object","properties":{"displayName":{"type":"string"},"background":{"type":"string"},"preferredLanguage":{"type":"string"},"defaultPedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"analogies":{"type":"array","items":{"type":"string"}},"updatedAt":{"type":"string"}},"required":["displayName","background","preferredLanguage","defaultPedagogyMode","analogies","updatedAt"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":588,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":589,"column":9},
     },
     'course/updateOutlineChapters': {
       service: 'courseRemote',
@@ -1479,7 +1484,7 @@ const $remote = createTypertRemoteInfo({
         description: 'saved {@link MasteryNode}.',
         jsonSchema: {"type":"object","properties":{"conceptId":{"type":"string"},"label":{"type":"string"},"domain":{"type":"string"},"score":{"type":"number","description":"Estimated mastery score in `[0, 1]`."},"attempts":{"type":"number"},"lastReviewedAt":{"type":"string"},"notes":{"type":"string"},"sourceSessionId":{"type":"string"}},"required":["conceptId","label","domain","score","attempts","lastReviewedAt"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":602,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":603,"column":9},
     },
   },
 }, z)
@@ -1713,9 +1718,9 @@ export const TYPERT = {
           {
             "kind": "method",
             "name": "exportCourse",
-            "signature": "exportCourse(session: Session, format: CourseExportFormat): CourseExportValue",
+            "signature": "exportCourse(session: Session, format: CourseExportFormat, language?: string): CourseExportValue",
             "summary": "Generate a take-away export artifact (`markdown`, `anki_csv`, or `offline_html`) from the Session's course state.",
-            "jsDoc": "/**\n * Generate a take-away export artifact (`markdown`, `anki_csv`, or `offline_html`) from the Session's course state.\n * @param session - target Session.\n * @param format - desired export format.\n * @returns downloadable filename, MIME type, and file content.\n */"
+            "jsDoc": "/**\n * Generate a take-away export artifact (`markdown`, `anki_csv`, or `offline_html`) from the Session's course state.\n * @param session - target Session.\n * @param format - desired export format.\n * @param language - optional BCP-47 language tag for localized headings and chrome.\n * @returns downloadable filename, MIME type, and file content.\n */"
           },
           {
             "kind": "method",
@@ -1990,7 +1995,7 @@ export const TYPERT = {
           },
           {
             "name": "CourseBrainStore",
-            "declaration": "export class CourseBrainStore {\n    getLastPersistError(): CourseError | null;\n    open(ctx: Context): Promise<void>;\n    close(): Promise<void>;\n    subscribe(listener: () => void): () => void;\n    getSnapshot(nowMs: number = Date.now()): CourseBrainSnapshot;\n    updateProfile(patch: Partial<Omit<LearnerProfile, 'updatedAt'>>): Promise<LearnerProfile>;\n    addAnalogy(analogy: string): Promise<LearnerProfile>;\n    upsertMasteryNode(input: { readonly conceptId?: string | undefined; readonly label: string; readonly domain?: string | undefined; readonly score: number; readonly notes?: string | undefined; readonly sourceSessionId?: string | undefined; readonly prerequisiteIds?: readonly string[] | undefined; }): Promise<MasteryNode>;\n    upsertMasteryEdge(edge: MasteryEdge): Promise<MasteryEdge>;\n    upsertCard(input: CreateFsrsCardInput, nowMs: number = Date.now()): Promise<FsrsCard>;\n    reviewCard(cardId: string, rating: FsrsRating, nowMs: number = Date.now()): Promise<FsrsReviewOutcome>;\n    recordErrorNote(sessionId: SessionId | string, note: string): Promise<void>;\n    syncCourseState(sessionId: SessionId | string, state: CourseState, eventType: string): void;\n    buildLearnerPromptContext(currentTopic?: string | null): string;\n    getDueCards(nowMs: number = Date.now()): readonly FsrsCard[];\n    getErrorNotes(sessionId?: string): readonly string[];\n    flush(): Promise<void>;\n}"
+            "declaration": "export class CourseBrainStore {\n    getLastPersistError(): CourseError | null;\n    open(ctx: Context): Promise<void>;\n    detachDomain(): Promise<void>;\n    close(): Promise<void>;\n    subscribe(listener: () => void): () => void;\n    getSnapshot(nowMs: number = Date.now()): CourseBrainSnapshot;\n    updateProfile(patch: Partial<Omit<LearnerProfile, 'updatedAt'>>): Promise<LearnerProfile>;\n    addAnalogy(analogy: string): Promise<LearnerProfile>;\n    upsertMasteryNode(input: { readonly conceptId?: string | undefined; readonly label: string; readonly domain?: string | undefined; readonly score: number; readonly notes?: string | undefined; readonly sourceSessionId?: string | undefined; readonly prerequisiteIds?: readonly string[] | undefined; }): Promise<MasteryNode>;\n    upsertMasteryEdge(edge: MasteryEdge): Promise<MasteryEdge>;\n    upsertCard(input: CreateFsrsCardInput, nowMs: number = Date.now()): Promise<FsrsCard>;\n    reviewCard(cardId: string, rating: FsrsRating, nowMs: number = Date.now()): Promise<FsrsReviewOutcome>;\n    recordErrorNote(sessionId: SessionId | string, note: string): Promise<void>;\n    syncCourseState(sessionId: SessionId | string, state: CourseState, eventType: string): void;\n    buildLearnerPromptContext(currentTopic?: string | null): string;\n    getCardsForSession(sessionId: string): readonly CourseStudyCard[];\n    getDueCards(nowMs: number = Date.now()): readonly FsrsCard[];\n    getErrorNotes(sessionId?: string): readonly string[];\n    flush(): Promise<void>;\n}"
           },
           {
             "name": "CourseConfig",
@@ -2014,7 +2019,7 @@ export const TYPERT = {
           },
           {
             "name": "CourseEvent",
-            "declaration": "export type CourseEvent = { readonly type: 'START_PLANNING'; readonly topic: string; readonly outlineGoal?: string; readonly targetLevel?: string; readonly plannedBeatsCount?: number; readonly chapters?: readonly CourseOutlineChapter[]; readonly pedagogyMode?: PedagogyMode; } | { readonly type: 'START_INSTANT_TEACHING'; readonly topic: string; readonly courseId?: string; readonly title?: string; readonly outlineGoal?: string; readonly targetLevel?: string; readonly plannedBeatsCount?: number; readonly pedagogyMode?: PedagogyMode; } | { readonly type: 'PROPOSE_OUTLINE_CHAPTERS'; readonly chapters: readonly CourseOutlineChapter[]; } | { readonly type: 'UPDATE_OUTLINE_CHAPTERS'; readonly chapters: readonly CourseOutlineChapter[]; } | { readonly type: 'REPORT_PLANNING_PROGRESS'; readonly artifact: VerifiedArtifact; } | { readonly type: 'COMMIT_OUTLINE'; readonly courseId: string; readonly title: string; readonly beatsCount: number; readonly verifiedArtifacts?: readonly VerifiedArtifact[]; readonly chapters?: readonly CourseOutlineChapter[]; readonly pedagogyMode?: PedagogyMode; } | StageMutationEvent | { readonly type: 'SPEAK_BEAT'; readonly beatId: string; readonly spokenScript: string; readonly syncTarget?: BeatSyncTarget; readonly speechRate?: number; readonly pauseAfterMs?: number; readonly prefetchHint?: string; readonly speaker?: BeatSpeaker; } | { readonly type: 'ENTER_CHECKPOINT'; readonly checkpointId: string; readonly beatId: string; readonly kind: CheckpointKind; readonly question: string; readonly spokenPrompt?: string; readonly options?: readonly CheckpointOption[]; readonly anchor?: CheckpointAnchor; readonly allowSkip?: boolean; readonly hints?: readonly string[]; } | { readonly type: 'SUBMIT_CHECKPOINT'; readonly checkpointId: string; readonly answer: string; readonly elapsedMs: number; } | { readonly type: 'SKIP_CHECKPOINT'; readonly checkpointId: string; readonly reason?: string; } | { readonly type: 'RAISE_HAND'; readonly qaSessionId: SessionId; readonly anchor: QaAnchor; readonly question?: string; readonly serializedContext?: string; readonly answerStatus?: QaAnswerStatus; readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>; readonly audioOffsetMs: number; } | { readonly type: 'UPDATE_QA_STATUS'; readonly qaSessionId: SessionId; readonly answerStatus: QaAnswerStatus; readonly answerText?: string; } | { readonly type: 'RESUME_FROM_QA'; readonly qaSessionId: SessionId; readonly summaryNote?: string; } | { readonly type: 'WIDGET_USER_ACTION'; readonly moduleId: string; readonly actionType: WidgetActionType; readonly summary: string; readonly specPatch?: Readonly<Record<string, JsonValue>>; } | { readonly type: 'SET_PEDAGOGY_MODE'; readonly mode: PedagogyMode; } | { readonly type: 'STEER_COURSE'; readonly signal: CourseSteeringSignal; readonly note?: string; } | { readonly type: 'COMPLETE_COURSE'; readonly summary?: string; } | { readonly type: 'ABORT_COURSE'; readonly reason: string; };"
+            "declaration": "export type CourseEvent = { readonly type: 'START_PLANNING'; readonly topic: string; readonly outlineGoal?: string; readonly targetLevel?: string; readonly plannedBeatsCount?: number; readonly chapters?: readonly CourseOutlineChapter[]; readonly pedagogyMode?: PedagogyMode; } | { readonly type: 'START_INSTANT_TEACHING'; readonly topic: string; readonly courseId?: string; readonly title?: string; readonly outlineGoal?: string; readonly targetLevel?: string; readonly plannedBeatsCount?: number; readonly pedagogyMode?: PedagogyMode; } | { readonly type: 'PROPOSE_OUTLINE_CHAPTERS'; readonly chapters: readonly CourseOutlineChapter[]; } | { readonly type: 'UPDATE_OUTLINE_CHAPTERS'; readonly chapters: readonly CourseOutlineChapter[]; } | { readonly type: 'REPORT_PLANNING_PROGRESS'; readonly artifact: VerifiedArtifact; } | { readonly type: 'COMMIT_OUTLINE'; readonly courseId: string; readonly title: string; readonly beatsCount: number; readonly verifiedArtifacts?: readonly VerifiedArtifact[]; readonly chapters?: readonly CourseOutlineChapter[]; readonly pedagogyMode?: PedagogyMode; } | StageMutationEvent | { readonly type: 'SPEAK_BEAT'; readonly beatId: string; readonly spokenScript: string; readonly syncTarget?: BeatSyncTarget; readonly speechRate?: number; readonly pauseAfterMs?: number; readonly prefetchHint?: string; readonly speaker?: BeatSpeaker; } | { readonly type: 'ENTER_CHECKPOINT'; readonly checkpointId: string; readonly beatId: string; readonly kind: CheckpointKind; readonly question: string; readonly spokenPrompt?: string; readonly options?: readonly CheckpointOption[]; readonly anchor?: CheckpointAnchor; readonly allowSkip?: boolean; readonly hints?: readonly string[]; } | { readonly type: 'SUBMIT_CHECKPOINT'; readonly checkpointId: string; readonly answer: string; readonly elapsedMs: number; } | { readonly type: 'SKIP_CHECKPOINT'; readonly checkpointId: string; readonly reason?: string; } | { readonly type: 'RAISE_HAND'; readonly qaSessionId: SessionId; readonly anchor: QaAnchor; readonly beatId?: string | undefined; readonly question?: string; readonly serializedContext?: string; readonly answerStatus?: QaAnswerStatus; readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>; readonly audioOffsetMs: number; } | { readonly type: 'UPDATE_QA_STATUS'; readonly qaSessionId: SessionId; readonly answerStatus: QaAnswerStatus; readonly answerText?: string; } | { readonly type: 'RESUME_FROM_QA'; readonly qaSessionId: SessionId; readonly summaryNote?: string; } | { readonly type: 'WIDGET_USER_ACTION'; readonly moduleId: string; readonly actionType: WidgetActionType; readonly summary: string; readonly specPatch?: Readonly<Record<string, JsonValue>>; } | { readonly type: 'SET_PEDAGOGY_MODE'; readonly mode: PedagogyMode; } | { readonly type: 'STEER_COURSE'; readonly signal: CourseSteeringSignal; readonly note?: string; } | { readonly type: 'COMPLETE_COURSE'; readonly summary?: string; } | { readonly type: 'ABORT_COURSE'; readonly reason: string; };"
           },
           {
             "name": "CourseExportFormat",
@@ -2062,7 +2067,7 @@ export const TYPERT = {
           },
           {
             "name": "CourseScheduleReviewValue",
-            "declaration": "export interface CourseScheduleReviewValue {\n    readonly scheduled: boolean;\n    readonly scheduleId?: string;\n    readonly scheduledAt?: string;\n    readonly title: string;\n    readonly dueCardCount: number;\n    readonly reason?: 'schedule-unavailable';\n}"
+            "declaration": "export interface CourseScheduleReviewValue {\n    readonly scheduled: boolean;\n    readonly scheduleId?: string;\n    readonly scheduledAt?: string;\n    readonly title: string;\n    readonly dueCardCount: number;\n    readonly alreadyExists?: boolean;\n    readonly reason?: 'schedule-unavailable';\n}"
           },
           {
             "name": "CourseShareCoStudyRequest",
@@ -2083,6 +2088,10 @@ export const TYPERT = {
           {
             "name": "CourseSteeringSignal",
             "declaration": "export type CourseSteeringSignal = 'slower' | 'faster' | 'analogy' | 'hands_on';"
+          },
+          {
+            "name": "CourseStudyCard",
+            "declaration": "export interface CourseStudyCard {\n    readonly id: string;\n    readonly front: string;\n    readonly back: string;\n    readonly reading?: string | undefined;\n    readonly tags: readonly string[];\n}"
           },
           {
             "name": "CourseSubmitWidgetActionValue",
@@ -2450,7 +2459,7 @@ export const TYPERT = {
           },
           {
             "name": "RaiseHandInput",
-            "declaration": "export interface RaiseHandInput {\n    readonly qaSessionId?: SessionId;\n    readonly anchor: QaAnchor;\n    readonly question?: string;\n    readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>;\n    readonly audioOffsetMs: number;\n    readonly forkSession?: boolean;\n    readonly signal?: AbortSignal;\n}"
+            "declaration": "export interface RaiseHandInput {\n    readonly qaSessionId?: SessionId;\n    readonly anchor: QaAnchor;\n    readonly beatId?: string;\n    readonly question?: string;\n    readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>;\n    readonly audioOffsetMs: number;\n    readonly forkSession?: boolean;\n    readonly signal?: AbortSignal;\n}"
           },
           {
             "name": "ReadonlySessionData",
@@ -2622,7 +2631,7 @@ export const TYPERT = {
           },
           {
             "name": "SettledCheckpoint",
-            "declaration": "export interface SettledCheckpoint {\n    readonly checkpointId: string;\n    readonly beatId: string;\n    readonly status: 'submitted' | 'skipped';\n    readonly answer?: string | undefined;\n    readonly elapsedMs?: number | undefined;\n    readonly skipReason?: string | undefined;\n}"
+            "declaration": "export interface SettledCheckpoint {\n    readonly checkpointId: string;\n    readonly beatId: string;\n    readonly question?: string | undefined;\n    readonly status: 'submitted' | 'skipped';\n    readonly answer?: string | undefined;\n    readonly elapsedMs?: number | undefined;\n    readonly skipReason?: string | undefined;\n}"
           },
           {
             "name": "ShareViewerPrincipal",

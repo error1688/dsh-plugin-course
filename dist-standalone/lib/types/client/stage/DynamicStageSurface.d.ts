@@ -22,6 +22,7 @@ export interface DynamicStageSurfaceProps extends PropsLocale<typeof NS>, Course
     readonly onAskAnchor: (anchor: QaAnchor, label: string) => void;
     readonly onTranscribeVoice?: CourseVoiceTranscriber | undefined;
     readonly hostSttAvailable?: boolean | undefined;
+    readonly isCompleted?: boolean | undefined;
 }
 /**
  * Resolve the effective dynamic stage layout shown to the learner, honoring an explicit
@@ -37,4 +38,4 @@ export declare function resolveDynamicStageLayout(sceneLayout: StageLayout, cont
  * @param props - scene state, responsive flags, theme, and interaction callbacks.
  * @returns dynamic stage layout surface.
  */
-export declare function DynamicStageSurface({ scene, containerNarrow, layoutOverride, activeModuleOverride, theme, onSelectModule, onAskAnchor, onRunLabCode, onSubmitLabWork, onOpenDocument, onOpenWeb, onOpenTerminal, onWidgetAction, onTranscribeVoice, hostSttAvailable, t, }: DynamicStageSurfaceProps): ReactNode;
+export declare function DynamicStageSurface({ scene, containerNarrow, layoutOverride, activeModuleOverride, theme, onSelectModule, onAskAnchor, onRunLabCode, onSubmitLabWork, onOpenDocument, onOpenWeb, onOpenTerminal, onWidgetAction, onTranscribeVoice, hostSttAvailable, isCompleted, t, }: DynamicStageSurfaceProps): ReactNode;

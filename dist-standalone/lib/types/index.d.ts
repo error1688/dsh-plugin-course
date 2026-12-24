@@ -118,6 +118,8 @@ export interface RaiseHandInput {
      */
     readonly qaSessionId?: SessionId;
     readonly anchor: QaAnchor;
+    /** Optional currently displayed beat id so resume cursor anchors to what the learner sees. */
+    readonly beatId?: string;
     readonly question?: string;
     readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>;
     readonly audioOffsetMs: number;
@@ -381,9 +383,10 @@ export declare class CourseService extends Service {
      * Generate a take-away export artifact (`markdown`, `anki_csv`, or `offline_html`) from the Session's course state.
      * @param session - target Session.
      * @param format - desired export format.
+     * @param language - optional BCP-47 language tag for localized headings and chrome.
      * @returns downloadable filename, MIME type, and file content.
      */
-    exportCourse(session: Session, format: CourseExportFormat): CourseExportValue;
+    exportCourse(session: Session, format: CourseExportFormat, language?: string): CourseExportValue;
     /**
      * Transcribe recorded learner speech via Host `ctx.speechToText`.
      * @param request - base64-encoded WAV audio and optional language hint.

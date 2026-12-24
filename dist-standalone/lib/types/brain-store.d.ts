@@ -10,17 +10,19 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import { z } from 'zod';
 import { CourseError } from './errors.ts';
+import { type CourseStudyCard } from './export.ts';
 import { type CreateFsrsCardInput, type FsrsCard, type FsrsRating, type FsrsReviewOutcome } from './fsrs.ts';
 import type { CourseBrainSnapshot, CourseLibraryEntry, CourseState, LearnerProfile, MasteryEdge, MasteryNode } from './types.ts';
 /** Default empty learner profile used before the first profile edit. */
 export declare function createDefaultLearnerProfile(nowIso?: string): LearnerProfile;
 /**
- * StorageDomain declaration (`course-brain` v1) validated by Zod at the durable boundary.
+ * StorageDomain declaration (`course_brain` v1) validated by Zod at the durable boundary.
  * Structurally satisfies `DomainSpec` from `@deepseek-ai/dsh-storage-domain` without
  * introducing a runtime dependency on `@deepseek-ai/dsh-storage-domain`.
+ * Domain name uses underscores to satisfy `UNIT_NAME_RE` (`/^[a-z][a-z0-9_]*$/`).
  */
 export declare const COURSE_BRAIN_DOMAIN_SPEC: {
-    readonly name: 'course-brain';
+    readonly name: 'course_brain';
     readonly version: 1;
     readonly layout: 'per-record';
     readonly invalidRecords: 'backup-and-skip';
@@ -49,6 +51,9 @@ export declare const COURSE_BRAIN_DOMAIN_SPEC: {
  */
 export declare class CourseBrainStore {
     private domain;
+    private boundFacility;
+    private openingPromise;
+    private closingPromise;
     private profile;
     private readonly masteryNodes;
     private readonly masteryEdges;
@@ -61,11 +66,16 @@ export declare class CourseBrainStore {
     /** Most recent durable write failure, or `null` when all writes succeeded. */
     getLastPersistError(): CourseError | null;
     /**
-     * Bind to Host `ctx.storageDomain` when mounted, loading all persisted records.
-     * When `ctx.storageDomain` is unavailable, operates smoothly in memory.
+     * Bind to Host `ctx.storageDomain` when mounted, loading all persisted records
+     * and merging any pre-open in-memory writes. Safe to call repeatedly when the
+     * same `storageDomain` service is already attached.
      * @param ctx - Host Cordis context.
      */
     open(ctx: Context): Promise<void>;
+    private openInternal;
+    /** Detach the active storage domain without dropping subscribers (for dynamic service rebinds). */
+    detachDomain(): Promise<void>;
+    private detachDomainInternal;
     /** Close the underlying storage domain cleanly on service teardown. */
     close(): Promise<void>;
     /** Subscribe to brain mutations (library, mastery, profile, or FSRS changes). */
@@ -92,11 +102,13 @@ export declare class CourseBrainStore {
     upsertCard(input: CreateFsrsCardInput, nowMs?: number): Promise<FsrsCard>;
     /** Apply an FSRS v4.5 review rating (`1..4`) to an existing flashcard and persist its next due date. */
     reviewCard(cardId: string, rating: FsrsRating, nowMs?: number): Promise<FsrsReviewOutcome>;
-    /** Record a stuck point / misconception note attached to a course session for future micro-reviews. */
+    /** Record a stuck point / misconception note attached to the latest course entry in a session. */
     recordErrorNote(sessionId: SessionId | string, note: string): Promise<void>;
     /**
-     * Synchronize a Session's live {@link CourseState} into `course_library`, and on
-     * completion automatically extract flashcards into `fsrs_cards` and record a mastery node.
+     * Synchronize a Session's live {@link CourseState} into `course_library`, keying
+     * entries by `(sessionId, courseId)` so multiple courses inside one Session do not
+     * overwrite each other. Automatically extracts flashcards into `fsrs_cards` and
+     * records a mastery node on `COMPLETE_COURSE`.
      * @param sessionId - active Session identifier.
      * @param state - post-transition CourseState.
      * @param eventType - triggering state-machine event.
@@ -110,10 +122,13 @@ export declare class CourseBrainStore {
      * @returns compact prompt snippet, or `''` if empty.
      */
     buildLearnerPromptContext(currentTopic?: string | null): string;
+    /** Return study flashcards stored in `course-brain` associated with one Session. */
+    getCardsForSession(sessionId: string): readonly CourseStudyCard[];
     /** Return all currently due FSRS cards sorted earliest-due first. */
     getDueCards(nowMs?: number): readonly FsrsCard[];
     /** Return recent error/stuck notes across the learner's course library (or one session). */
     getErrorNotes(sessionId?: string): readonly string[];
+    private latestLibraryEntryForSession;
     /** Wait for all queued durable writes to flush (useful for tests). */
     flush(): Promise<void>;
     private persist;

@@ -16,6 +16,7 @@ export interface CourseWidgetComponentProps extends PropsLocale<typeof NS> {
     readonly onWidgetAction?: ((event: WidgetActionEvent) => void | Promise<void>) | undefined;
     readonly onTranscribeVoice?: CourseVoiceTranscriber | undefined;
     readonly hostSttAvailable?: boolean | undefined;
+    readonly isCompleted?: boolean | undefined;
 }
 /**
  * Render one `WidgetStageModule` by dispatching to its lazy-loaded Wave 1 widget chunk
@@ -23,4 +24,4 @@ export interface CourseWidgetComponentProps extends PropsLocale<typeof NS> {
  * @param props - widget module state, Q&A anchor callback, interactive action sink, and locale translator.
  * @returns rendered micro-widget surface.
  */
-export declare function WidgetRegistry({ module, onAskAnchor, onWidgetAction, onTranscribeVoice, hostSttAvailable, t, }: CourseWidgetComponentProps): ReactNode;
+export declare function WidgetRegistry({ module, onAskAnchor, onWidgetAction, onTranscribeVoice, hostSttAvailable, isCompleted, t, }: CourseWidgetComponentProps): ReactNode;

@@ -12,13 +12,13 @@ import type { SessionProviderComponent } from '@deepseek-ai/dsh-client-ui-slots/
 import type { AssistantMessage } from '@deepseek-ai/dsh-llm/types';
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import type { RemoteResult, RemoteStreamHandle } from '@deepseek-ai/dsh-typert-protocol';
-import type { CourseBeatAudioFrame, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseExportFormat, CourseExportValue, CourseOutlineChapter, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseRunLabRequest, CourseRunLabValue, CourseStartRequest, CourseSteeringSignal, CourseSttStatus, CourseSubmitLabRequest, CourseSubmitWidgetActionRequest, CourseSubmitWidgetActionValue, CourseSynthesizeBeatRequest, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTtsStatus, PedagogyMode } from '../types.ts';
+import type { CourseBeatAudioFrame, CourseBrainSnapshot, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseExportFormat, CourseExportValue, CourseOutlineChapter, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseRunLabRequest, CourseRunLabValue, CourseStartRequest, CourseSteeringSignal, CourseSttStatus, CourseSubmitLabRequest, CourseSubmitWidgetActionRequest, CourseSubmitWidgetActionValue, CourseSynthesizeBeatRequest, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTtsStatus, PedagogyMode } from '../types.ts';
 import type { CourseAudioPreferencesStore } from './audio/audio-preferences.ts';
 import type { CourseAudioOutput } from './audio/pcm-stream-player.ts';
 /** Child slot name rendered inside `<SessionProvider>` to mount the native Conversation UI. */
 export declare const COURSE_QA_CONVERSATION_SLOT = "course.qa.conversation";
 /** Maximum character length of an auto-extracted Q&A takeaway candidate. */
-export declare const QA_SUMMARY_MAX_CHARS = 240;
+export declare const QA_SUMMARY_MAX_CHARS = 120;
 declare module '@deepseek-ai/dsh-api-session-controller/client' {
     interface SessionReferenceSourceMap {
         /** Isolated raised-hand Q&A child Session retained by the Course Stage overlay. */
@@ -49,7 +49,7 @@ export interface CourseStageRemoteActions {
     readonly synthesizeBeat?: (request: Omit<CourseSynthesizeBeatRequest, 'sessionId'>, signal?: AbortSignal) => RemoteStreamHandle<CourseBeatAudioFrame, never>;
     readonly setPedagogyMode?: (mode: PedagogyMode) => Promise<RemoteResult<CourseRemoteTransitionValue>>;
     readonly steerCourse?: (signal: CourseSteeringSignal, note?: string) => Promise<RemoteResult<CourseRemoteTransitionValue>>;
-    readonly exportCourse?: (format: CourseExportFormat) => Promise<RemoteResult<CourseExportValue>>;
+    readonly exportCourse?: (format: CourseExportFormat, language?: string) => Promise<RemoteResult<CourseExportValue>>;
     readonly transcribeVoice?: (request: CourseTranscribeVoiceRequest, signal?: AbortSignal) => Promise<RemoteResult<CourseTranscribeVoiceValue>>;
     readonly getCoStudyStatus?: () => Promise<RemoteResult<CourseCoStudyStatus>>;
     readonly shareCoStudyClassroom?: (title?: string) => Promise<RemoteResult<CourseCoStudyShareInfo>>;
@@ -65,8 +65,10 @@ export interface LiveQaHost {
 }
 /** Injected props supplied by `mountCourse` to `CourseStageTab`. */
 export interface CourseStageTabInjected {
+    readonly sessionId?: SessionId | undefined;
     readonly courseActions: CourseStageRemoteActions;
     readonly retainQaSession: (qaSessionId: SessionId, signal: AbortSignal) => Promise<SessionReference>;
+    readonly brain?: ObservableSnapshot<CourseBrainSnapshot> | undefined;
     readonly audioOutput?: CourseAudioOutput | undefined;
     /** Observable Host TTS availability & voice status mirrored from `course.followTtsStatus`. */
     readonly ttsStatus?: ObservableSnapshot<CourseTtsStatus> | undefined;

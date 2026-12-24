@@ -419,10 +419,10 @@ export declare const zh: {
     readonly 'hub.libraryEmpty': '还没有课程记录。在任意对话中输入 /course 开启你的第一节互动课吧。';
     readonly 'hub.beatsProgress': '已完成 {done} / {total} 拍';
     readonly 'hub.resumeCourse': '继续学习';
-    readonly 'hub.scheduleHint': '启用每日 20:00 FSRS 3 分钟微复习提醒，自动携带错题与卡点上下文';
+    readonly 'hub.scheduleHint': '启用每日 {time} FSRS 3 分钟微复习提醒，自动携带错题与卡点上下文';
     readonly 'hub.scheduleDailyBtn': '开启每日定时复习';
     readonly 'hub.scheduleDefaultTitle': '每日互动课程 FSRS 微复习';
-    readonly 'hub.scheduleCreated': '已创建每日复习计划（当前待复习 {count} 张）';
+    readonly 'hub.scheduleCreated': '已设置每日 {time} 复习计划（当前待复习 {count} 张）';
     readonly 'hub.scheduleUnavailable': '当前宿主未挂载定时任务服务，可在此直接开始复习';
     readonly 'hub.reviewsAllDone': '太棒了！当前所有到期复习卡片都已清空。';
     readonly 'hub.tapToReveal': '点击卡片或按空格查看答案';
@@ -453,6 +453,25 @@ export declare const zh: {
     readonly 'settings.guide': '语音合成指南';
     readonly 'settings.guideUrl': 'https://api-docs.deepseek.com/zh-cn/guides/tts';
     readonly 'settings.voiceFailed': '音色偏好未能保存到宿主，请稍后再试';
+    readonly 'stage.planningAwaitingConfirm': '大纲已就绪，等待确认';
+    readonly 'stage.checkpointRevealHintFinal': '查看最后提示 {next}/{total}（可能接近答案）';
+    readonly 'qa.yourQuestion': '你的提问';
+    readonly 'code.tsNoTypeCheck': '仅剥离类型运行，不做完整类型检查';
+    readonly 'sim.resetParams': '重置参数';
+    readonly 'hub.statCoursesOne': '{count} 门课程';
+    readonly 'hub.statConceptsOne': '{count} 个概念节点';
+    readonly 'hub.libraryEmptyAction': '打开课程舞台';
+    readonly 'hub.scheduleTimeLabel': '每日提醒时间';
+    readonly 'hub.scheduleAlreadyExists': '每日 {time} 复习计划已存在';
+    readonly 'hub.reviewsNoCards': '还没有可复习的卡片，完成一节课程后会自动生成闪卡';
+    readonly 'hub.starMapEmpty': '还没有概念节点，完成课程或在上方手动添加概念以点亮星图';
+    readonly 'hub.profileLanguage': '偏好语言';
+    readonly 'hub.profilePedagogyMode': '默认教学模式';
+    readonly 'stage.planningStepOutline': '规划课程结构与互动内容';
+    readonly 'stage.planningStepReady': '准备舞台与随堂检查点';
+    readonly 'stage.narrowCollapsedHint': '共 {count} 个模块，窄屏已收起为标签切换';
+    readonly 'stage.staleCaptionBadge': '上一拍旁白';
+    readonly 'widget.recorded': '已记录';
 };
 /** Complete key set of the `course` locale namespace. */
 export type CourseLocaleKey = keyof typeof zh;

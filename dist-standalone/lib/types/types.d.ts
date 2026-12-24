@@ -418,6 +418,7 @@ export interface ActiveCheckpoint {
 export interface SettledCheckpoint {
     readonly checkpointId: string;
     readonly beatId: string;
+    readonly question?: string | undefined;
     readonly status: 'submitted' | 'skipped';
     readonly answer?: string | undefined;
     readonly elapsedMs?: number | undefined;
@@ -702,6 +703,7 @@ export type CourseEvent = {
     readonly type: 'RAISE_HAND';
     readonly qaSessionId: SessionId;
     readonly anchor: QaAnchor;
+    readonly beatId?: string | undefined;
     readonly question?: string;
     readonly serializedContext?: string;
     readonly answerStatus?: QaAnswerStatus;
@@ -851,6 +853,7 @@ export interface CourseSteerRequest {
 export interface CourseExportRequest {
     readonly sessionId: SessionId;
     readonly format: CourseExportFormat;
+    readonly language?: string;
 }
 /** Wire response for `course.exportCourse`. */
 export interface CourseExportValue {
@@ -989,6 +992,7 @@ export interface CourseScheduleReviewValue {
     readonly scheduledAt?: string;
     readonly title: string;
     readonly dueCardCount: number;
+    readonly alreadyExists?: boolean;
     readonly reason?: 'schedule-unavailable';
 }
 /** One active LiveShare classroom share linked to a course Session. */
@@ -1083,6 +1087,7 @@ export interface CourseSkipCheckpointRequest {
 export interface CourseRaiseHandRequest {
     readonly sessionId: SessionId;
     readonly anchor: CourseRemoteQaAnchor;
+    readonly beatId?: string;
     readonly question?: string;
     readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>;
     readonly audioOffsetMs: number;

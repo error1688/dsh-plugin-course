@@ -12,4 +12,4 @@ import type { CourseWidgetComponentProps } from './WidgetRegistry.tsx';
  * @param props - standard micro-widget component inputs.
  * @returns roleplay theater stage surface.
  */
-export default function RoleplayStageWidget({ module, onAskAnchor, onWidgetAction, onTranscribeVoice, hostSttAvailable, t, }: CourseWidgetComponentProps): ReactNode;
+export default function RoleplayStageWidget({ module, onAskAnchor, onWidgetAction, onTranscribeVoice, hostSttAvailable, isCompleted, t, }: CourseWidgetComponentProps): ReactNode;

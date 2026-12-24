@@ -8,7 +8,7 @@ import { HarnessError as HarnessError$1 } from "@deepseek-ai/dsh-error";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { ToolContextUnavailableError, defineTool } from "@deepseek-ai/dsh-tools";
 import { addAbortListener, once } from "node:events";
 import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
@@ -1195,6 +1195,7 @@ const activeCheckpointSchema = z$1.object({
 const settledCheckpointSchema = z$1.object({
 	checkpointId: z$1.string(),
 	beatId: z$1.string(),
+	question: z$1.string().optional(),
 	status: z$1.enum(["submitted", "skipped"]),
 	answer: z$1.string().optional(),
 	elapsedMs: z$1.number().nonnegative().optional(),
@@ -3662,10 +3663,12 @@ function applyStageMutation(state, event, config) {
 			const keepExisting = payload.keepExisting ?? false;
 			let nextLayout = payload.layout ?? prevScene.layout;
 			let nextActiveIds;
-			if (keepExisting) {
+			if (keepExisting) if (payload.layout === "focus") nextActiveIds = [moduleId, ...prevScene.activeModuleIds.filter((id) => id !== moduleId)];
+			else {
 				nextActiveIds = prevScene.activeModuleIds.includes(moduleId) ? prevScene.activeModuleIds : [...prevScene.activeModuleIds, moduleId];
 				if (payload.layout === void 0 && nextActiveIds.length >= 2 && nextLayout === "focus") nextLayout = "split-horizontal";
-			} else if (nextLayout === "gallery") nextActiveIds = nextOrder;
+			}
+			else if (nextLayout === "gallery") nextActiveIds = nextOrder;
 			else if (nextLayout === "split-horizontal" || nextLayout === "split-vertical") {
 				const companion = prevScene.activeModuleIds.find((id) => id !== moduleId);
 				nextActiveIds = companion === void 0 ? [moduleId] : [companion, moduleId];
@@ -3773,11 +3776,12 @@ function applyStageMutation(state, event, config) {
 						runnable: nextRunnable,
 						...nextLocalPath === void 0 ? {} : { localPath: nextLocalPath }
 					};
+					const nextActiveFilePath = payload.filePath !== void 0 && existingFile === void 0 && existing.activeFilePath !== null ? existing.activeFilePath : targetFilePath;
 					nextModule = {
 						...existing,
 						beatId,
 						title: nextTitle,
-						activeFilePath: targetFilePath,
+						activeFilePath: nextActiveFilePath,
 						files: {
 							...existing.files,
 							[targetFilePath]: nextFile
@@ -4078,7 +4082,21 @@ function transitionCourseState(state, event, config = DEFAULT_COURSE_CONFIG) {
 							highlightedBlockId: normalizedSyncTarget.blockId
 						}
 					};
-					const updatedActive = nextStage.activeModuleIds.includes(targetMod.moduleId) ? nextStage.activeModuleIds : nextStage.layout === "focus" ? [targetMod.moduleId] : [...nextStage.activeModuleIds, targetMod.moduleId];
+					let updatedActive;
+					if (nextStage.layout === "focus") updatedActive = [targetMod.moduleId];
+					else if (nextStage.layout === "split-horizontal" || nextStage.layout === "split-vertical") {
+						const existingIndex = nextStage.activeModuleIds.indexOf(targetMod.moduleId);
+						if (existingIndex === 0 || existingIndex === 1) updatedActive = nextStage.activeModuleIds;
+						else if (nextStage.activeModuleIds.length < 2) updatedActive = [...nextStage.activeModuleIds, targetMod.moduleId];
+						else {
+							const firstActive = nextStage.activeModuleIds[0];
+							updatedActive = firstActive === void 0 ? [targetMod.moduleId] : [
+								firstActive,
+								targetMod.moduleId,
+								...nextStage.activeModuleIds.slice(1).filter((id) => id !== targetMod.moduleId)
+							];
+						}
+					} else updatedActive = nextStage.activeModuleIds.includes(targetMod.moduleId) ? nextStage.activeModuleIds : [...nextStage.activeModuleIds, targetMod.moduleId];
 					nextStage = {
 						...nextStage,
 						activeModuleIds: updatedActive,
@@ -4216,6 +4234,7 @@ function transitionCourseState(state, event, config = DEFAULT_COURSE_CONFIG) {
 				settledCheckpoints: [...state.settledCheckpoints, {
 					checkpointId: current.checkpointId,
 					beatId: current.beatId,
+					question: current.question,
 					status: "submitted",
 					answer,
 					elapsedMs
@@ -4262,9 +4281,11 @@ function transitionCourseState(state, event, config = DEFAULT_COURSE_CONFIG) {
 				...event.anchor.moduleKind === void 0 ? {} : { moduleKind: event.anchor.moduleKind }
 			};
 			const activeFile = state.code.activeFilePath === null ? void 0 : state.code.files[state.code.activeFilePath];
+			const requestedBeatId = event.beatId?.trim();
+			const resolvedBeatId = requestedBeatId !== void 0 && requestedBeatId.length > 0 && state.beats.some((beat) => beat.beatId === requestedBeatId) ? requestedBeatId : state.beats.at(-1)?.beatId ?? null;
 			const resumeCursor = {
 				returnState: state.phase,
-				beatId: state.beats.at(-1)?.beatId ?? null,
+				beatId: resolvedBeatId,
 				activePane: state.activePane,
 				mathStepId: state.math.highlightedStepId,
 				codeFilePath: state.code.activeFilePath,
@@ -4452,6 +4473,16 @@ function transitionCourseState(state, event, config = DEFAULT_COURSE_CONFIG) {
 */
 /** Stable plugin-namespaced identity for the Host `/course` command definition. */
 const COURSE_COMMAND_DEFINITION_ID = brandString("@deepseek-ai/dsh-course");
+function formatCoursePhaseLabel(phase, preferZh) {
+	switch (phase) {
+		case "IDLE": return preferZh ? "空闲" : "idle";
+		case "PLANNING": return preferZh ? "备课中" : "planning";
+		case "TEACHING": return preferZh ? "授课中" : "teaching";
+		case "PAUSED_QA": return preferZh ? "答疑中" : "paused for Q&A";
+		case "CHECKPOINT": return preferZh ? "检查点" : "checkpoint";
+		case "COMPLETED": return preferZh ? "已完成" : "completed";
+	}
+}
 /**
 * Register the Host `/course [topic]` slash command on `ctx.commands`.
 * Accepts optional composer attachments (`input.attachments: true`) so learners
@@ -4474,17 +4505,22 @@ function registerCourseCommand(ctx, service) {
 			const quickMatch = /^--(?:quick|instant)\b\s*/i.exec(trimmedInput);
 			const isInstant = quickMatch !== null;
 			const topic = (quickMatch !== null ? trimmedInput.slice(quickMatch[0].length) : trimmedInput).trim();
+			const current = service.getState(agent.session);
+			const existingText = `${current.outline?.title ?? ""} ${current.planningTopic ?? ""}`;
+			const preferZh = topic.length > 0 ? /[\u4e00-\u9fff]/.test(topic) : /[\u4e00-\u9fff]/.test(existingText);
 			if (topic.length === 0 && attachments.length === 0) return {
 				kind: "success",
-				text: "Opened interactive course stage."
+				text: existingText.trim().length > 0 ? preferZh ? "已打开互动课程舞台。" : "Opened interactive course stage." : "已打开互动课程舞台 / Opened interactive course stage."
 			};
-			const current = service.getState(agent.session);
-			if (current.phase !== "IDLE" && current.phase !== "COMPLETED") return {
-				kind: "error",
-				text: `A course is already active (phase: ${current.phase}). Finish or end it before starting a new topic.`
-			};
-			const effectiveTopic = topic.length > 0 ? topic : "Attached study material";
-			const outlineGoal = attachments.length > 0 ? `Teach interactively grounded in the ${attachments.length} attached study item(s).` : void 0;
+			if (current.phase !== "IDLE" && current.phase !== "COMPLETED") {
+				const phaseLabel = formatCoursePhaseLabel(current.phase, preferZh);
+				return {
+					kind: "success",
+					text: preferZh ? `当前已有进行中的课程（${phaseLabel}），请先完成或结束当前课程后再开启新主题` : `A course is already active (${phaseLabel}). Finish or end it before starting a new topic.`
+				};
+			}
+			const effectiveTopic = topic.length > 0 ? topic : preferZh ? "附件学习资料" : "Attached study material";
+			const outlineGoal = attachments.length > 0 ? preferZh ? `结合 ${attachments.length} 份附件学习资料进行互动精讲` : `Teach interactively grounded in the ${attachments.length} attached study item(s).` : void 0;
 			if (isInstant) service.startInstantTeaching(agent.session, {
 				topic: effectiveTopic,
 				...outlineGoal === void 0 ? {} : { outlineGoal }
@@ -4507,7 +4543,7 @@ function registerCourseCommand(ctx, service) {
 			}));
 			return {
 				kind: "success",
-				text: `Starting interactive course: ${effectiveTopic}`
+				text: preferZh ? `正在开启互动课程：${effectiveTopic}` : `Starting interactive course: ${effectiveTopic}`
 			};
 		}
 	});
@@ -4521,7 +4557,13 @@ const PYTHON_SQLITE_DRIVER = [
 	"conn = sqlite3.connect(\":memory:\")",
 	"cur = conn.cursor()",
 	"def run_stmt(stmt):",
-	"    cur.execute(stmt)",
+	"    try:",
+	"        cur.execute(stmt)",
+	"    except sqlite3.Error as exc:",
+	"        sys.stderr.write(f\"SQLite error: {exc}\\n\")",
+	"        if \"____\" in stmt:",
+	"            sys.stderr.write(\"Hint: replace the ____ blank placeholder before running.\\n\")",
+	"        sys.exit(1)",
 	"    if cur.description:",
 	"        cols = [d[0] for d in cur.description]",
 	"        print(\" | \".join(cols))",
@@ -7805,7 +7847,9 @@ function registerCourseTools(ctx, service) {
 					...args.speaker === void 0 ? {} : { speaker: args.speaker }
 				}, exec.callId);
 				const spokenText = args.spoken_script.trim();
-				const advisories = collectSpokenScriptAdvisories(spokenText);
+				const advisories = [...collectSpokenScriptAdvisories(spokenText)];
+				const requestedModuleId = args.sync_target?.module_id?.trim();
+				if (requestedModuleId !== void 0 && requestedModuleId.length > 0 && result.state.stage?.modules[requestedModuleId] === void 0) advisories.push(`sync_target.module_id "${requestedModuleId}" is not mounted on the stage; call stage_present first so visuals stay in sync with narration.`);
 				return Promise.resolve({
 					ok: true,
 					beat_id: args.beat_id.trim(),
@@ -10169,6 +10213,7 @@ let CourseRemoteController = (() => {
 			try {
 				const result = await this.requireCourse().raiseHand(session, {
 					anchor: request.anchor,
+					...request.beatId === void 0 ? {} : { beatId: request.beatId },
 					...request.question === void 0 ? {} : { question: request.question },
 					...request.simParamsSnapshot === void 0 ? {} : { simParamsSnapshot: request.simParamsSnapshot },
 					audioOffsetMs: request.audioOffsetMs,
@@ -10237,7 +10282,7 @@ let CourseRemoteController = (() => {
 			return Promise.resolve().then(() => {
 				const session = this.requireSession(request.sessionId);
 				try {
-					return this.requireCourse().exportCourse(session, request.format);
+					return this.requireCourse().exportCourse(session, request.format, request.language);
 				} catch (error) {
 					mapCourseFailure(error);
 				}
@@ -10498,28 +10543,757 @@ let CourseRemoteController = (() => {
 * Zero Node or DOM dependencies so Host exports and Client multi-view tabs share one truth.
 * @module @deepseek-ai/dsh-course/export
 */
+const EXPORT_COPY_ZH = {
+	lang: "zh",
+	defaultTitle: "互动课程笔记",
+	notesTitle: "互动课程",
+	pedagogyModeLabel: "教学模式",
+	summaryHeading: "课程总结",
+	outlineHeading: "课程大纲",
+	stageHeading: "课堂板书与资料",
+	mathHeading: "公式推导",
+	codeHeading: "代码实验",
+	transcriptHeading: "课程逐字稿",
+	translationFallback: "译文",
+	pageLabel: (page) => `第 ${page} 页`,
+	sourceLabel: (kind) => {
+		if (kind === "document") return "文档资料";
+		if (kind === "image") return "图片资料";
+		if (kind === "web") return "网页资料";
+		return kind;
+	},
+	deckLabel: (title, count) => `牌组：${title}（${count} 张）`,
+	widgetFallback: (widgetType) => `互动组件：\`${widgetType}\``,
+	moduleKindLabel: (kind) => {
+		switch (kind) {
+			case "canvas": return "板书";
+			case "lab": return "实验";
+			case "studio": return "互动演示";
+			case "source": return "资料";
+			case "widget": return "互动组件";
+		}
+	},
+	speakerLabel: (speaker) => {
+		switch (speaker) {
+			case "host": return "主讲";
+			case "cohost": return "搭档";
+			case "character_a": return "角色 A";
+			case "character_b": return "角色 B";
+			default: return speaker;
+		}
+	},
+	pedagogyModeValueLabel: (mode) => {
+		switch (mode) {
+			case "lecture": return "精讲模式";
+			case "socratic": return "苏格拉底追问";
+			case "workshop": return "动手实战";
+			case "feynman": return "费曼复述";
+			case "roleplay": return "情景角色扮演";
+			case "podcast": return "双人播客";
+			case "deep_read": return "文本精读";
+			case "drill": return "刷题特训";
+			default: return mode;
+		}
+	},
+	notesTab: "课程笔记",
+	transcriptTab: "逐字稿",
+	flashcardsTab: "互动闪卡",
+	emptyNotes: "本课程暂无板书笔记。",
+	emptyTranscript: "本课程暂无逐字稿记录。",
+	emptyFlashcards: "本课程未提取到复习闪卡。",
+	prev: "上一张",
+	flip: "翻转",
+	next: "下一张",
+	answerBadge: " · 答案",
+	promptBadge: " · 题目"
+};
+const EXPORT_COPY_EN = {
+	lang: "en",
+	defaultTitle: "Interactive Course Notes",
+	notesTitle: "Interactive Course",
+	pedagogyModeLabel: "Pedagogy mode",
+	summaryHeading: "Summary",
+	outlineHeading: "Outline",
+	stageHeading: "Stage Notes & Materials",
+	mathHeading: "Math Derivations",
+	codeHeading: "Code Stage",
+	transcriptHeading: "Spoken Transcript",
+	translationFallback: "Translation",
+	pageLabel: (page) => `Page ${page}`,
+	sourceLabel: (kind) => `Source (${kind})`,
+	deckLabel: (title, count) => `Deck: ${title} (${count} ${count === 1 ? "card" : "cards"})`,
+	widgetFallback: (widgetType) => `Interactive widget: \`${widgetType}\``,
+	moduleKindLabel: (kind) => kind,
+	speakerLabel: (speaker) => speaker,
+	pedagogyModeValueLabel: (mode) => {
+		switch (mode) {
+			case "lecture": return "Guided lecture";
+			case "socratic": return "Socratic";
+			case "workshop": return "Hands-on workshop";
+			case "feynman": return "Feynman teach-back";
+			case "roleplay": return "Roleplay theater";
+			case "podcast": return "Dual-host podcast";
+			case "deep_read": return "Close reading";
+			case "drill": return "Exam drill";
+			default: return mode;
+		}
+	},
+	notesTab: "Notes",
+	transcriptTab: "Transcript",
+	flashcardsTab: "Flashcards",
+	emptyNotes: "No stage notes recorded for this lesson.",
+	emptyTranscript: "No transcript beats recorded.",
+	emptyFlashcards: "No flashcards extracted for this lesson.",
+	prev: "Previous",
+	flip: "Flip",
+	next: "Next",
+	answerBadge: " · Answer",
+	promptBadge: " · Prompt"
+};
+function resolveExportCopy(state, language) {
+	const normalized = language?.trim().toLowerCase().split(/[-_]/)[0];
+	if (normalized === "zh") return EXPORT_COPY_ZH;
+	if (normalized !== void 0 && normalized.length > 0) return normalized === "en" ? EXPORT_COPY_EN : {
+		...EXPORT_COPY_EN,
+		lang: normalized
+	};
+	const sample = [
+		state.outline?.title ?? "",
+		state.planningTopic ?? "",
+		state.beats[0]?.spokenScript ?? ""
+	].join(" ");
+	return /[\u4e00-\u9fff]/.test(sample) ? EXPORT_COPY_ZH : EXPORT_COPY_EN;
+}
 function escapeHtml(text) {
 	return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;").replaceAll("'", "&#39;");
 }
+function isSafeImageSrc(url) {
+	if (url === void 0) return false;
+	const trimmed = url.trim();
+	if (trimmed.length === 0) return false;
+	return /^(?:https?:\/\/|data:image\/|blob:)/i.test(trimmed);
+}
+function resolveSourceImageUrl(mod) {
+	if (isSafeImageSrc(mod.previewImageUrl)) return mod.previewImageUrl.trim();
+	if ((mod.sourceKind === "image" || /^data:image\//i.test(mod.uri) || /^blob:/i.test(mod.uri)) && isSafeImageSrc(mod.uri)) return mod.uri.trim();
+}
+function convertDollarMathToMathJax(text) {
+	let out = "";
+	let i = 0;
+	while (i < text.length) {
+		if (text[i] === "\\" && text[i + 1] === "$") {
+			out += "$";
+			i += 2;
+			continue;
+		}
+		if (text[i] === "$" && text[i + 1] === "$") {
+			const end = text.indexOf("$$", i + 2);
+			if (end > i + 2) {
+				out += `\\[${text.slice(i + 2, end)}\\]`;
+				i = end + 2;
+				continue;
+			}
+		}
+		const cur = text[i] ?? "";
+		if (cur === "$" && i + 1 < text.length && !/\s/.test(text[i + 1] ?? " ")) {
+			let end = i + 1;
+			let found = -1;
+			while (end < text.length) {
+				if (text[end] === "\\" && end + 1 < text.length) {
+					end += 2;
+					continue;
+				}
+				if (text[end] === "$") {
+					const prev = text[end - 1] ?? " ";
+					const next = text[end + 1];
+					if (!/\s/.test(prev) && (next === void 0 || !/[0-9a-zA-Z]/.test(next))) {
+						const inner = text.slice(i + 1, end);
+						if (!(/^\d+(?:[.,]\d+)?$/.test(inner) && !/[\\^_{}]/.test(inner))) found = end;
+					}
+					break;
+				}
+				if (text[end] === "\n") break;
+				end += 1;
+			}
+			if (found > i + 1) {
+				out += `\\(${text.slice(i + 1, found)}\\)`;
+				i = found + 1;
+				continue;
+			}
+		}
+		out += cur;
+		i += 1;
+	}
+	return out;
+}
+function formatAnkiFieldHtml(text) {
+	let escaped = escapeHtml(convertDollarMathToMathJax(text.trim())).replace(/\r?\n/g, "<br>");
+	if (escaped.startsWith("=")) escaped = `&#61;${escaped.slice(1)}`;
+	else if (escaped.startsWith("+")) escaped = `&#43;${escaped.slice(1)}`;
+	else if (escaped.startsWith("-")) escaped = `&#45;${escaped.slice(1)}`;
+	else if (escaped.startsWith("@")) escaped = `&#64;${escaped.slice(1)}`;
+	return escaped;
+}
 function escapeCsvField(text) {
-	const normalized = text.replace(/\r?\n/g, " ");
-	if (/[",]/.test(normalized)) return `"${normalized.replaceAll("\"", "\"\"")}"`;
-	return normalized;
+	if (/[",\r\n]/.test(text)) return `"${text.replaceAll("\"", "\"\"")}"`;
+	return text;
+}
+function normalizeAnkiTags(tags) {
+	const normalized = /* @__PURE__ */ new Set();
+	for (const raw of tags) {
+		const clean = raw.trim().replace(/\s+/g, "_");
+		if (clean.length > 0) normalized.add(clean);
+	}
+	return [...normalized].join(" ");
 }
 function slugifyFilename(title) {
 	const clean = title.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
 	return clean.length > 0 ? clean : "interactive-course";
 }
+const LATEX_SYMBOLS = {
+	alpha: "α",
+	beta: "β",
+	gamma: "γ",
+	delta: "δ",
+	epsilon: "ε",
+	varepsilon: "ε",
+	zeta: "ζ",
+	eta: "η",
+	theta: "θ",
+	vartheta: "θ",
+	iota: "ι",
+	kappa: "κ",
+	lambda: "λ",
+	mu: "μ",
+	nu: "ν",
+	xi: "ξ",
+	pi: "π",
+	rho: "ρ",
+	sigma: "σ",
+	tau: "τ",
+	upsilon: "υ",
+	phi: "φ",
+	varphi: "ϕ",
+	chi: "χ",
+	psi: "ψ",
+	omega: "ω",
+	Gamma: "Γ",
+	Delta: "Δ",
+	Theta: "Θ",
+	Lambda: "Λ",
+	Xi: "Ξ",
+	Pi: "Π",
+	Sigma: "Σ",
+	Upsilon: "Υ",
+	Phi: "Φ",
+	Psi: "Ψ",
+	Omega: "Ω",
+	times: "×",
+	cdot: "·",
+	div: "÷",
+	pm: "±",
+	mp: "∓",
+	le: "≤",
+	leq: "≤",
+	ge: "≥",
+	geq: "≥",
+	ne: "≠",
+	neq: "≠",
+	approx: "≈",
+	equiv: "≡",
+	sim: "∼",
+	propto: "∝",
+	to: "→",
+	rightarrow: "→",
+	leftarrow: "←",
+	leftrightarrow: "↔",
+	Rightarrow: "⇒",
+	Leftarrow: "⇐",
+	Leftrightarrow: "⇔",
+	iff: "⟺",
+	in: "∈",
+	notin: "∉",
+	subset: "⊂",
+	subseteq: "⊆",
+	supset: "⊃",
+	cup: "∪",
+	cap: "∩",
+	forall: "∀",
+	exists: "∃",
+	infty: "∞",
+	partial: "∂",
+	nabla: "∇",
+	sum: "∑",
+	prod: "∏",
+	int: "∫",
+	oint: "∮",
+	dots: "…",
+	ldots: "…",
+	cdots: "⋯",
+	perp: "⊥",
+	parallel: "∥",
+	angle: "∠",
+	degree: "°",
+	prime: "′"
+};
+const LATEX_FUNCTIONS = new Set([
+	"sin",
+	"cos",
+	"tan",
+	"cot",
+	"sec",
+	"csc",
+	"arcsin",
+	"arccos",
+	"arctan",
+	"sinh",
+	"cosh",
+	"tanh",
+	"log",
+	"ln",
+	"exp",
+	"lim",
+	"min",
+	"max",
+	"sup",
+	"inf",
+	"arg",
+	"det",
+	"dim",
+	"ker",
+	"gcd",
+	"mod",
+	"rank",
+	"tr"
+]);
+const LATEX_OPS = new Set([
+	"+",
+	"-",
+	"=",
+	"<",
+	">",
+	",",
+	";",
+	":",
+	"/",
+	"(",
+	")",
+	"[",
+	"]",
+	"|",
+	"!"
+]);
+function readBalancedGroup(src, start) {
+	let i = start;
+	while (i < src.length && src[i] === " ") i += 1;
+	if (i >= src.length) return {
+		content: "",
+		nextIndex: i
+	};
+	if (src[i] === "{") {
+		let depth = 1;
+		let j = i + 1;
+		while (j < src.length && depth > 0) {
+			if (src[j] === "\\" && j + 1 < src.length) {
+				j += 2;
+				continue;
+			}
+			if (src[j] === "{") depth += 1;
+			else if (src[j] === "}") depth -= 1;
+			j += 1;
+		}
+		return {
+			content: src.slice(i + 1, Math.max(i + 1, j - 1)),
+			nextIndex: j
+		};
+	}
+	if (src[i] === "\\") {
+		const cmdMatch = /^\\[a-zA-Z]+/.exec(src.slice(i));
+		if (cmdMatch !== null) return {
+			content: cmdMatch[0],
+			nextIndex: i + cmdMatch[0].length
+		};
+		return {
+			content: src.slice(i, i + 2),
+			nextIndex: i + 2
+		};
+	}
+	return {
+		content: src[i] ?? "",
+		nextIndex: i + 1
+	};
+}
+function readOptionalBracket(src, start) {
+	let i = start;
+	while (i < src.length && src[i] === " ") i += 1;
+	if (src[i] !== "[") return {
+		content: null,
+		nextIndex: start
+	};
+	const end = src.indexOf("]", i + 1);
+	if (end < 0) return {
+		content: null,
+		nextIndex: start
+	};
+	return {
+		content: src.slice(i + 1, end),
+		nextIndex: end + 1
+	};
+}
+function latexToMathMlNodes(src) {
+	const tokens = [];
+	let i = 0;
+	const appendAtom = (node) => {
+		const atom = node;
+		let sub = null;
+		let sup = null;
+		while (i < src.length) {
+			let j = i;
+			while (j < src.length && src[j] === " ") j += 1;
+			const marker = src[j];
+			if (marker === "_" && sub === null) {
+				const grp = readBalancedGroup(src, j + 1);
+				sub = latexToMathMlNodes(grp.content);
+				i = grp.nextIndex;
+			} else if (marker === "^" && sup === null) {
+				const grp = readBalancedGroup(src, j + 1);
+				sup = latexToMathMlNodes(grp.content);
+				i = grp.nextIndex;
+			} else break;
+		}
+		if (sub !== null && sup !== null) tokens.push(`<msubsup>${atom}<mrow>${sub}</mrow><mrow>${sup}</mrow></msubsup>`);
+		else if (sub !== null) tokens.push(`<msub>${atom}<mrow>${sub}</mrow></msub>`);
+		else if (sup !== null) tokens.push(`<msup>${atom}<mrow>${sup}</mrow></msup>`);
+		else tokens.push(atom);
+	};
+	while (i < src.length) {
+		const ch = src[i];
+		if (ch === void 0) break;
+		if (/\s/.test(ch)) {
+			i += 1;
+			continue;
+		}
+		if (ch === "{") {
+			const grp = readBalancedGroup(src, i);
+			i = grp.nextIndex;
+			appendAtom(`<mrow>${latexToMathMlNodes(grp.content)}</mrow>`);
+			continue;
+		}
+		if (ch === "\\") {
+			const cmdMatch = /^\\([a-zA-Z]+)/.exec(src.slice(i));
+			const cmd = cmdMatch?.[1];
+			if (cmdMatch !== null && cmd !== void 0) {
+				i += cmdMatch[0].length;
+				if (cmd === "left" || cmd === "right") continue;
+				if (cmd === "frac" || cmd === "dfrac" || cmd === "tfrac") {
+					const num = readBalancedGroup(src, i);
+					const den = readBalancedGroup(src, num.nextIndex);
+					i = den.nextIndex;
+					appendAtom(`<mfrac><mrow>${latexToMathMlNodes(num.content)}</mrow><mrow>${latexToMathMlNodes(den.content)}</mrow></mfrac>`);
+					continue;
+				}
+				if (cmd === "sqrt") {
+					const opt = readOptionalBracket(src, i);
+					const rad = readBalancedGroup(src, opt.nextIndex);
+					i = rad.nextIndex;
+					if (opt.content !== null) appendAtom(`<mroot><mrow>${latexToMathMlNodes(rad.content)}</mrow><mrow>${latexToMathMlNodes(opt.content)}</mrow></mroot>`);
+					else appendAtom(`<msqrt><mrow>${latexToMathMlNodes(rad.content)}</mrow></msqrt>`);
+					continue;
+				}
+				if (cmd === "text" || cmd === "mathrm" || cmd === "operatorname") {
+					const grp = readBalancedGroup(src, i);
+					i = grp.nextIndex;
+					appendAtom(`<mtext>${escapeHtml(grp.content)}</mtext>`);
+					continue;
+				}
+				if (cmd === "mathbf" || cmd === "boldsymbol" || cmd === "mathbb") {
+					const grp = readBalancedGroup(src, i);
+					i = grp.nextIndex;
+					appendAtom(`<mi mathvariant="bold">${escapeHtml(grp.content)}</mi>`);
+					continue;
+				}
+				if (cmd === "hat" || cmd === "bar" || cmd === "vec" || cmd === "tilde") {
+					const grp = readBalancedGroup(src, i);
+					i = grp.nextIndex;
+					const accent = cmd === "hat" ? "^" : cmd === "bar" ? "¯" : cmd === "vec" ? "→" : "~";
+					appendAtom(`<mover accent="true"><mrow>${latexToMathMlNodes(grp.content)}</mrow><mo>${accent}</mo></mover>`);
+					continue;
+				}
+				if (cmd === "quad" || cmd === "qquad") {
+					tokens.push(`<mspace width="${cmd === "quad" ? "1em" : "2em"}"/>`);
+					continue;
+				}
+				const symbol = LATEX_SYMBOLS[cmd];
+				if (symbol !== void 0) {
+					const tag = /^[α-ωΑ-Ωϕ]$/.test(symbol) ? "mi" : "mo";
+					appendAtom(`<${tag}>${escapeHtml(symbol)}</${tag}>`);
+					continue;
+				}
+				if (LATEX_FUNCTIONS.has(cmd)) {
+					appendAtom(`<mi mathvariant="normal">${escapeHtml(cmd)}</mi>`);
+					continue;
+				}
+				appendAtom(`<mi>${escapeHtml(cmd)}</mi>`);
+				continue;
+			}
+			const next = src[i + 1];
+			if (next !== void 0) {
+				i += 2;
+				if (next === "," || next === ";" || next === " ") tokens.push("<mspace width=\"0.2em\"/>");
+				else if (next !== "!") appendAtom(`<mo>${escapeHtml(next)}</mo>`);
+				continue;
+			}
+			i += 1;
+			continue;
+		}
+		if (/[0-9]/.test(ch)) {
+			let j = i;
+			while (j < src.length && /[0-9.]/.test(src[j] ?? "")) j += 1;
+			const num = src.slice(i, j);
+			i = j;
+			appendAtom(`<mn>${escapeHtml(num)}</mn>`);
+			continue;
+		}
+		if (/[a-zA-Z]/.test(ch)) {
+			i += 1;
+			appendAtom(`<mi>${escapeHtml(ch)}</mi>`);
+			continue;
+		}
+		if (LATEX_OPS.has(ch) || ch === "^" || ch === "_") {
+			i += 1;
+			appendAtom(`<mo${ch === "(" || ch === ")" ? " stretchy=\"false\"" : ""}>${escapeHtml(ch)}</mo>`);
+			continue;
+		}
+		i += 1;
+		appendAtom(`<mtext>${escapeHtml(ch)}</mtext>`);
+	}
+	return tokens.join("");
+}
+/**
+* Render a LaTeX expression into self-contained, escaped native MathML markup.
+* @param latex - raw LaTeX expression.
+* @param displayMode - whether to emit block display math.
+* @returns XSS-safe `<math>` HTML string.
+*/
+function renderLatexToSafeMathMl(latex, displayMode) {
+	const inner = latexToMathMlNodes(latex.trim());
+	if (displayMode) return `<div class="math-block"><math class="math-display" display="block"><mrow>${inner}</mrow></math></div>`;
+	return `<math class="math-inline" display="inline"><mrow>${inner}</mrow></math>`;
+}
+function formatMathLatexForCard(latex) {
+	const trimmed = latex.trim();
+	if (trimmed.length === 0 || trimmed.startsWith("$") || trimmed.startsWith("\\(") || trimmed.startsWith("\\[")) return trimmed;
+	return `$${trimmed}$`;
+}
+function shiftMarkdownHeadings(markdown, minLevel) {
+	const lines = markdown.replace(/\r\n/g, "\n").split("\n");
+	let inFence = false;
+	let minFound = Infinity;
+	for (const line of lines) {
+		if (line.trim().startsWith("```")) {
+			inFence = !inFence;
+			continue;
+		}
+		if (inFence) continue;
+		const hashes = /^(#{1,6})\s+/.exec(line)?.[1];
+		if (hashes !== void 0 && hashes.length < minFound) minFound = hashes.length;
+	}
+	if (!Number.isFinite(minFound) || minFound >= minLevel) return markdown;
+	const delta = minLevel - minFound;
+	inFence = false;
+	return lines.map((line) => {
+		if (line.trim().startsWith("```")) {
+			inFence = !inFence;
+			return line;
+		}
+		if (inFence) return line;
+		const match = /^(#{1,6})(\s+.*)$/.exec(line);
+		const hashes = match?.[1];
+		const rest = match?.[2];
+		if (hashes === void 0 || rest === void 0) return line;
+		return `${"#".repeat(Math.min(6, hashes.length + delta))}${rest}`;
+	}).join("\n");
+}
+function renderInlineRichHtml(raw) {
+	const parts = [];
+	let i = 0;
+	while (i < raw.length) {
+		if (raw[i] === "`" && raw.indexOf("`", i + 1) > i + 1) {
+			const end = raw.indexOf("`", i + 1);
+			parts.push(`<code>${escapeHtml(raw.slice(i + 1, end))}</code>`);
+			i = end + 1;
+			continue;
+		}
+		if (raw[i] === "!" && raw[i + 1] === "[") {
+			const closeBracket = raw.indexOf("]", i + 2);
+			if (closeBracket > i + 1 && raw[closeBracket + 1] === "(") {
+				const closeParen = raw.indexOf(")", closeBracket + 2);
+				if (closeParen > closeBracket + 2) {
+					const alt = raw.slice(i + 2, closeBracket);
+					const src = raw.slice(closeBracket + 2, closeParen);
+					if (isSafeImageSrc(src)) parts.push(`<img class="note-img" src="${escapeHtml(src.trim())}" alt="${escapeHtml(alt)}">`);
+					else parts.push(escapeHtml(alt));
+					i = closeParen + 1;
+					continue;
+				}
+			}
+		}
+		if (raw[i] === "$" && raw[i + 1] === "$") {
+			const end = raw.indexOf("$$", i + 2);
+			if (end > i + 2) {
+				parts.push(renderLatexToSafeMathMl(raw.slice(i + 2, end), true));
+				i = end + 2;
+				continue;
+			}
+		}
+		const cur = raw[i] ?? "";
+		if (cur === "$" && i + 1 < raw.length && !/\s/.test(raw[i + 1] ?? " ")) {
+			let end = i + 1;
+			let found = -1;
+			while (end < raw.length) {
+				if (raw[end] === "\\" && end + 1 < raw.length) {
+					end += 2;
+					continue;
+				}
+				if (raw[end] === "$") {
+					const prev = raw[end - 1] ?? " ";
+					const next = raw[end + 1];
+					if (!/\s/.test(prev) && (next === void 0 || !/[0-9a-zA-Z]/.test(next))) {
+						const inner = raw.slice(i + 1, end);
+						if (!(/^\d+(?:[.,]\d+)?$/.test(inner) && !/[\\^_{}]/.test(inner))) found = end;
+					}
+					break;
+				}
+				if (raw[end] === "\n") break;
+				end += 1;
+			}
+			if (found > i + 1) {
+				const mathHtml = renderLatexToSafeMathMl(raw.slice(i + 1, found), false);
+				const trailing = raw[found + 1];
+				if (trailing !== void 0 && /^[。，；：、！？,.!?;:]$/.test(trailing)) {
+					parts.push(`<span class="math-nowrap">${mathHtml}${escapeHtml(trailing)}</span>`);
+					i = found + 2;
+				} else {
+					parts.push(mathHtml);
+					i = found + 1;
+				}
+				continue;
+			}
+		}
+		if (cur === "*" && raw[i + 1] === "*") {
+			const end = raw.indexOf("**", i + 2);
+			if (end > i + 2) {
+				parts.push(`<strong>${renderInlineRichHtml(raw.slice(i + 2, end))}</strong>`);
+				i = end + 2;
+				continue;
+			}
+		}
+		if (cur === "*") {
+			const end = raw.indexOf("*", i + 1);
+			if (end > i + 1 && !/\s/.test(raw[i + 1] ?? " ")) {
+				parts.push(`<em>${renderInlineRichHtml(raw.slice(i + 1, end))}</em>`);
+				i = end + 1;
+				continue;
+			}
+		}
+		if (cur === "\n") {
+			parts.push("<br>");
+			i += 1;
+			continue;
+		}
+		parts.push(escapeHtml(cur));
+		i += 1;
+	}
+	return parts.join("");
+}
+function renderRichMarkdownHtml(markdown) {
+	const lines = markdown.replace(/\r\n/g, "\n").split("\n");
+	const html = [];
+	let i = 0;
+	while (i < lines.length) {
+		const line = lines[i];
+		if (line === void 0) break;
+		if (line.trim().startsWith("```")) {
+			const codeLines = [];
+			i += 1;
+			while (i < lines.length) {
+				const curLine = lines[i];
+				if (curLine === void 0 || curLine.trim().startsWith("```")) break;
+				codeLines.push(curLine);
+				i += 1;
+			}
+			i += 1;
+			html.push(`<pre class="code-block"><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
+			continue;
+		}
+		if (line.trim().length === 0) {
+			i += 1;
+			continue;
+		}
+		const headingMatch = /^(#{1,4})\s+(.*)$/.exec(line);
+		const hashes = headingMatch?.[1];
+		const headingText = headingMatch?.[2];
+		if (hashes !== void 0 && headingText !== void 0) {
+			const level = Math.min(4, Math.max(2, hashes.length + 1));
+			html.push(`<h${level}>${renderInlineRichHtml(headingText)}</h${level}>`);
+			i += 1;
+			continue;
+		}
+		if (line.trimStart().startsWith("- ")) {
+			const items = [];
+			while (i < lines.length) {
+				const curLine = lines[i];
+				if (curLine === void 0 || !curLine.trimStart().startsWith("- ")) break;
+				items.push(`<li>${renderInlineRichHtml(curLine.trimStart().slice(2))}</li>`);
+				i += 1;
+			}
+			html.push(`<ul>${items.join("")}</ul>`);
+			continue;
+		}
+		if (line.trimStart().startsWith("> ")) {
+			const quoteLines = [];
+			while (i < lines.length) {
+				const curLine = lines[i];
+				if (curLine === void 0 || !curLine.trimStart().startsWith("> ")) break;
+				quoteLines.push(curLine.trimStart().slice(2));
+				i += 1;
+			}
+			html.push(`<blockquote>${renderInlineRichHtml(quoteLines.join("\n"))}</blockquote>`);
+			continue;
+		}
+		const paraLines = [];
+		while (i < lines.length) {
+			const curLine = lines[i];
+			if (curLine === void 0 || curLine.trim().length === 0 || curLine.trim().startsWith("```") || /^#{1,4}\s+/.test(curLine) || curLine.trimStart().startsWith("- ") || curLine.trimStart().startsWith("> ")) break;
+			paraLines.push(curLine);
+			i += 1;
+		}
+		const renderedPara = renderInlineRichHtml(paraLines.join("\n"));
+		const mathBlockPattern = /(<div class="math-block">[\s\S]*?<\/div>)/g;
+		if (mathBlockPattern.test(renderedPara)) {
+			const segments = renderedPara.split(mathBlockPattern);
+			for (const seg of segments) if (seg.startsWith("<div class=\"math-block\">")) html.push(seg);
+			else {
+				const trimmed = seg.replace(/^(?:<br>|\s)+|(?:<br>|\s)+$/g, "");
+				if (trimmed.length > 0) html.push(`<p>${trimmed}</p>`);
+			}
+		} else html.push(`<p>${renderedPara}</p>`);
+	}
+	return html.join("");
+}
 /**
 * Extract a deduplicated deck of review flashcards from all course state surfaces
 * (Annotated Canvas terms, Math steps, Practice Cards, Timeline milestones, Roleplay
-* phrasebooks, checkpoints, and beat takeaways).
+* phrasebooks, Mindmap concepts, checkpoints with question text, optional saved session
+* flashcards from `course-brain`, and beat takeaways as fallback).
 * @param state - projected course state.
+* @param extraCards - optional persisted session flashcards (e.g. from `learner_memory`).
 * @returns extracted flashcards ready for the Flashcards view, FSRS scheduling, or Anki export.
 */
-function extractCourseFlashcards(state) {
+function extractCourseFlashcards(state, extraCards) {
 	const cards = [];
 	const seen = /* @__PURE__ */ new Set();
+	const seenTerms = /* @__PURE__ */ new Set();
 	const pushCard = (card) => {
 		const key = `${card.front.trim().toLowerCase()}|${card.back.trim().toLowerCase()}`;
 		if (card.front.trim().length === 0 || card.back.trim().length === 0 || seen.has(key)) return;
@@ -10529,17 +11303,20 @@ function extractCourseFlashcards(state) {
 	if (state.stage !== void 0) for (const modId of state.stage.moduleOrder) {
 		const mod = state.stage.modules[modId];
 		if (mod === void 0) continue;
-		if (mod.kind === "canvas") for (const block of mod.blocks) for (const term of block.annotations ?? []) pushCard({
-			id: `term-${mod.moduleId}-${term.term}`,
-			front: term.term,
-			back: term.note,
-			...term.reading === void 0 ? {} : { reading: term.reading },
-			tags: [
-				"course",
-				"term",
-				...term.tag ? [term.tag] : []
-			]
-		});
+		if (mod.kind === "canvas") for (const block of mod.blocks) for (const term of block.annotations ?? []) {
+			seenTerms.add(term.term.trim().toLowerCase());
+			pushCard({
+				id: `term-${mod.moduleId}-${term.term}`,
+				front: term.term,
+				back: term.note,
+				...term.reading === void 0 ? {} : { reading: term.reading },
+				tags: [
+					"course",
+					"term",
+					...term.tag ? [term.tag] : []
+				]
+			});
+		}
 		else if (mod.kind === "widget") {
 			if (mod.widgetType === "practice_cards") {
 				const parsed = parsePracticeCardsSpec(mod.spec);
@@ -10575,7 +11352,7 @@ function extractCourseFlashcards(state) {
 				});
 			} else if (mod.widgetType === "mindmap") {
 				const parsed = parseMindmapSpec(mod.spec);
-				for (const node of parsed.nodes) if (node.summary !== void 0 && node.summary.trim().length > 0 && !node.missing) pushCard({
+				for (const node of parsed.nodes) if (node.summary !== void 0 && node.summary.trim().length > 0 && !node.missing && !seenTerms.has(node.label.trim().toLowerCase())) pushCard({
 					id: `mm-${node.id}`,
 					front: node.label,
 					back: node.summary,
@@ -10587,14 +11364,18 @@ function extractCourseFlashcards(state) {
 	for (const step of state.math.steps) if (step.label !== void 0 && step.label.trim().length > 0) pushCard({
 		id: `math-${step.stepId}`,
 		front: step.label,
-		back: step.latex,
+		back: formatMathLatexForCard(step.latex),
 		tags: ["course", "math"]
 	});
-	for (const cp of state.settledCheckpoints) if (cp.status === "submitted" && cp.answer !== void 0 && cp.answer.trim().length > 0) pushCard({
+	for (const cp of state.settledCheckpoints) if (cp.status === "submitted" && cp.question !== void 0 && cp.question.trim().length > 0 && cp.answer !== void 0 && cp.answer.trim().length > 0) pushCard({
 		id: `cp-${cp.checkpointId}`,
-		front: `Checkpoint (${cp.checkpointId})`,
+		front: cp.question.trim(),
 		back: cp.answer,
 		tags: ["course", "checkpoint"]
+	});
+	if (extraCards !== void 0) for (const extra of extraCards) pushCard({
+		...extra,
+		tags: extra.tags.includes("course") ? extra.tags : ["course", ...extra.tags]
 	});
 	if (cards.length === 0) for (const beat of state.beats.slice(0, 8)) pushCard({
 		id: `beat-${beat.beatId}`,
@@ -10607,33 +11388,36 @@ function extractCourseFlashcards(state) {
 /**
 * Render the entire course session as clean illustrated Markdown study notes.
 * @param state - projected course state.
+* @param language - optional BCP-47 language code for localized headings and labels.
 * @returns UTF-8 Markdown document.
 */
-function exportCourseMarkdown(state) {
-	const lines = [`# ${state.outline?.title ?? state.planningTopic ?? "Interactive Course Notes"}`, ""];
+function exportCourseMarkdown(state, language) {
+	const copy = resolveExportCopy(state, language);
+	const lines = [`# ${state.outline?.title ?? state.planningTopic ?? copy.defaultTitle}`, ""];
 	if (state.pedagogyMode !== void 0) {
-		lines.push(`> Pedagogy mode: \`${state.pedagogyMode}\``);
+		lines.push(`> ${copy.pedagogyModeLabel}: ${copy.pedagogyModeValueLabel(state.pedagogyMode)}`);
 		lines.push("");
 	}
-	if (state.lastSummary !== null) lines.push("## Summary", "", state.lastSummary, "");
+	if (state.lastSummary !== null) lines.push(`## ${copy.summaryHeading}`, "", state.lastSummary, "");
 	const chapters = state.outline?.chapters ?? state.planningChapters ?? [];
 	if (chapters.length > 0) {
-		lines.push("## Outline", "");
+		lines.push(`## ${copy.outlineHeading}`, "");
 		for (const ch of chapters) lines.push(`- [${ch.included ? "x" : " "}] **${ch.title}**${ch.summary ? ` — ${ch.summary}` : ""}`);
 		lines.push("");
 	}
 	if (state.stage !== void 0 && state.stage.moduleOrder.length > 0) {
-		lines.push("## Stage Notes & Materials", "");
+		lines.push(`## ${copy.stageHeading}`, "");
 		for (const modId of state.stage.moduleOrder) {
 			const mod = state.stage.modules[modId];
 			if (mod === void 0) continue;
-			lines.push(`### ${mod.title} (${mod.kind})`, "");
+			lines.push(`### ${mod.title} (${copy.moduleKindLabel(mod.kind)})`, "");
 			if (mod.kind === "canvas") {
-				if (mod.markdown) lines.push(mod.markdown, "");
+				if (mod.markdown) lines.push(shiftMarkdownHeadings(mod.markdown, 4), "");
 				for (const block of mod.blocks) {
 					if (block.title) lines.push(`#### ${block.title}`, "");
-					lines.push(block.content, "");
-					if (block.parallelContent) lines.push(`> **${block.parallelLabel ?? "Translation"}:** ${block.parallelContent}`, "");
+					if (isSafeImageSrc(block.imageUrl)) lines.push(`![${block.imageAlt ?? block.title ?? mod.title}](${block.imageUrl.trim()})`, "");
+					if (block.content.trim().length > 0) lines.push(block.content, "");
+					if (block.parallelContent) lines.push(`> **${block.parallelLabel ?? copy.translationFallback}:** ${block.parallelContent}`, "");
 					if (block.annotations && block.annotations.length > 0) {
 						for (const ann of block.annotations) lines.push(`- **${ann.term}**${ann.reading ? ` (${ann.reading})` : ""}: ${ann.note}`);
 						lines.push("");
@@ -10644,7 +11428,10 @@ function exportCourseMarkdown(state) {
 				if (file.runOutput && file.runOutput.stdout.trim().length > 0) lines.push("```text", file.runOutput.stdout.trim(), "```", "");
 			}
 			else if (mod.kind === "source") {
-				lines.push(`- Source (${mod.sourceKind}): \`${mod.uri}\`${mod.page ? ` · Page ${mod.page}` : ""}`);
+				const pageSuffix = mod.page ? ` · ${copy.pageLabel(mod.page)}` : "";
+				lines.push(`- ${copy.sourceLabel(mod.sourceKind)}: \`${mod.uri}\`${pageSuffix}`);
+				const sourceImg = resolveSourceImageUrl(mod);
+				if (sourceImg !== void 0) lines.push("", `![${mod.title}](${sourceImg})`);
 				if (mod.excerpt) lines.push("", `> ${mod.excerpt}`);
 				if (mod.caption) lines.push("", mod.caption);
 				lines.push("");
@@ -10670,24 +11457,24 @@ function exportCourseMarkdown(state) {
 			} else if (mod.widgetType === "practice_cards") {
 				const pc = parsePracticeCardsSpec(mod.spec);
 				if (pc.prompt !== void 0 && pc.prompt.length > 0) lines.push(`> ${pc.prompt}`, "");
-				lines.push(`- Deck: ${pc.deckTitle ?? mod.title} (${pc.cards.length} cards)`, "");
-			} else lines.push(`Interactive widget: \`${mod.widgetType}\``, "");
+				lines.push(`- ${copy.deckLabel(pc.deckTitle ?? mod.title, pc.cards.length)}`, "");
+			} else lines.push(copy.widgetFallback(mod.widgetType), "");
 		}
 	}
 	if (state.math.steps.length > 0) {
-		lines.push("## Math Derivations", "");
+		lines.push(`## ${copy.mathHeading}`, "");
 		for (const step of state.math.steps) lines.push(`- ${step.label ? `**${step.label}**: ` : ""}$$${step.latex}$$`);
 		lines.push("");
 	}
 	const legacyFiles = Object.values(state.code.files);
 	if (legacyFiles.length > 0) {
-		lines.push("## Code Stage", "");
+		lines.push(`## ${copy.codeHeading}`, "");
 		for (const file of legacyFiles) lines.push(`### ${file.filePath}`, "", `\`\`\`${file.language}`, file.content, "```", "");
 	}
 	if (state.beats.length > 0) {
-		lines.push("## Spoken Transcript", "");
+		lines.push(`## ${copy.transcriptHeading}`, "");
 		for (const beat of state.beats) {
-			const speakerPrefix = beat.speaker ? `[${beat.speaker}] ` : "";
+			const speakerPrefix = beat.speaker ? `[${copy.speakerLabel(beat.speaker)}] ` : "";
 			lines.push(`${beat.beatSeq}. ${speakerPrefix}${beat.spokenScript}`);
 		}
 		lines.push("");
@@ -10695,82 +11482,124 @@ function exportCourseMarkdown(state) {
 	return `${lines.join("\n").trim()}\n`;
 }
 /**
-* Render extracted course flashcards as an Anki-importable CSV file.
+* Render extracted course flashcards as an Anki-importable UTF-8 CSV file with
+* BOM, import directives (`#separator`, `#html`, `#tags column`), MathJax math
+* delimiters, HTML escaping, `<br>` line breaks, and formula-injection protection.
 * @param state - projected course state.
-* @returns RFC 4180 CSV text with header `Front,Back,Tags`.
+* @param extraCards - optional persisted session flashcards (e.g. from `learner_memory`).
+* @returns Anki-compatible CSV text.
 */
-function exportCourseAnkiCsv(state) {
-	const cards = extractCourseFlashcards(state);
-	const rows = ["Front,Back,Tags"];
+function exportCourseAnkiCsv(state, extraCards) {
+	const cards = extractCourseFlashcards(state, extraCards);
+	const rows = [
+		"#separator:comma",
+		"#html:true",
+		"#tags column:3"
+	];
 	for (const card of cards) {
 		const front = card.reading ? `${card.front} (${card.reading})` : card.front;
 		rows.push([
-			escapeCsvField(front),
-			escapeCsvField(card.back),
-			escapeCsvField(card.tags.join(" "))
+			escapeCsvField(formatAnkiFieldHtml(front)),
+			escapeCsvField(formatAnkiFieldHtml(card.back)),
+			escapeCsvField(normalizeAnkiTags(card.tags))
 		].join(","));
 	}
-	return `${rows.join("\n")}\n`;
+	return `\uFEFF${rows.join("\n")}\n`;
 }
-const OFFLINE_HTML_COPY_ZH = {
-	lang: "zh",
-	notesTab: "课程笔记",
-	transcriptTab: "逐字稿",
-	flashcardsTab: "互动闪卡",
-	emptyTranscript: "本课程暂无逐字稿记录。",
-	emptyFlashcards: "本课程未提取到复习闪卡。",
-	prev: "上一张",
-	flip: "翻转",
-	next: "下一张",
-	answerBadge: " · 答案",
-	promptBadge: " · 题目"
-};
-const OFFLINE_HTML_COPY_EN = {
-	lang: "en",
-	notesTab: "Notes",
-	transcriptTab: "Transcript",
-	flashcardsTab: "Flashcards",
-	emptyTranscript: "No transcript beats recorded.",
-	emptyFlashcards: "No flashcards extracted for this lesson.",
-	prev: "Previous",
-	flip: "Flip",
-	next: "Next",
-	answerBadge: " · Answer",
-	promptBadge: " · Prompt"
-};
-function resolveOfflineHtmlCopy(state, language) {
-	const normalized = language?.trim().toLowerCase().split(/[-_]/)[0];
-	if (normalized === "zh") return OFFLINE_HTML_COPY_ZH;
-	if (normalized !== void 0 && normalized.length > 0) return normalized === "en" ? OFFLINE_HTML_COPY_EN : {
-		...OFFLINE_HTML_COPY_EN,
-		lang: normalized
-	};
-	const sample = [
-		state.outline?.title ?? "",
-		state.planningTopic ?? "",
-		state.beats[0]?.spokenScript ?? ""
-	].join(" ");
-	return /[\u4e00-\u9fff]/.test(sample) ? OFFLINE_HTML_COPY_ZH : OFFLINE_HTML_COPY_EN;
+function buildOfflineNotesHtml(state, copy) {
+	const sections = [];
+	if (state.lastSummary !== null && state.lastSummary.trim().length > 0) sections.push(`<article class="card"><h2>${escapeHtml(copy.summaryHeading)}</h2>${renderRichMarkdownHtml(state.lastSummary)}</article>`);
+	const chapters = state.outline?.chapters ?? state.planningChapters ?? [];
+	if (chapters.length > 0) {
+		const items = chapters.map((ch) => `<li>${ch.included ? "☑" : "☐"} <strong>${escapeHtml(ch.title)}</strong>${ch.summary ? ` — ${renderInlineRichHtml(ch.summary)}` : ""}</li>`).join("");
+		sections.push(`<article class="card"><h2>${escapeHtml(copy.outlineHeading)}</h2><ul class="checklist">${items}</ul></article>`);
+	}
+	if (state.stage !== void 0 && state.stage.moduleOrder.length > 0) for (const modId of state.stage.moduleOrder) {
+		const mod = state.stage.modules[modId];
+		if (mod === void 0) continue;
+		const inner = [`<div class="mod-head"><h2>${escapeHtml(mod.title)}</h2><span class="pill">${escapeHtml(copy.moduleKindLabel(mod.kind))}</span></div>`];
+		if (mod.kind === "canvas") {
+			if (mod.markdown) inner.push(renderRichMarkdownHtml(shiftMarkdownHeadings(mod.markdown, 2)));
+			for (const block of mod.blocks) {
+				const blockParts = [];
+				if (block.title) blockParts.push(`<h3>${renderInlineRichHtml(block.title)}</h3>`);
+				if (isSafeImageSrc(block.imageUrl)) blockParts.push(`<figure class="media"><img class="note-img" src="${escapeHtml(block.imageUrl.trim())}" alt="${escapeHtml(block.imageAlt ?? block.title ?? mod.title)}"></figure>`);
+				if (block.content.trim().length > 0) blockParts.push(renderRichMarkdownHtml(block.content));
+				if (block.parallelContent) blockParts.push(`<blockquote><strong>${escapeHtml(block.parallelLabel ?? copy.translationFallback)}:</strong> ${renderInlineRichHtml(block.parallelContent)}</blockquote>`);
+				if (block.annotations && block.annotations.length > 0) {
+					const notes = block.annotations.map((ann) => `<li><strong>${escapeHtml(ann.term)}</strong>${ann.reading ? ` <em>(${escapeHtml(ann.reading)})</em>` : ""}: ${renderInlineRichHtml(ann.note)}</li>`).join("");
+					blockParts.push(`<ul class="terms">${notes}</ul>`);
+				}
+				inner.push(`<div class="subblock">${blockParts.join("")}</div>`);
+			}
+		} else if (mod.kind === "lab") for (const file of Object.values(mod.files)) {
+			inner.push(`<h3>${escapeHtml(file.filePath)}</h3><pre class="code-block"><code>${escapeHtml(file.content)}</code></pre>`);
+			if (file.runOutput && file.runOutput.stdout.trim().length > 0) inner.push(`<pre class="code-out">${escapeHtml(file.runOutput.stdout.trim())}</pre>`);
+		}
+		else if (mod.kind === "source") {
+			const pageSuffix = mod.page ? ` · ${copy.pageLabel(mod.page)}` : "";
+			inner.push(`<p class="muted">${escapeHtml(copy.sourceLabel(mod.sourceKind))}: <code>${escapeHtml(mod.uri)}</code>${escapeHtml(pageSuffix)}</p>`);
+			const sourceImg = resolveSourceImageUrl(mod);
+			if (sourceImg !== void 0) inner.push(`<figure class="media"><img class="note-img" src="${escapeHtml(sourceImg)}" alt="${escapeHtml(mod.title)}"></figure>`);
+			if (mod.excerpt) inner.push(`<blockquote>${renderInlineRichHtml(mod.excerpt)}</blockquote>`);
+			if (mod.caption) inner.push(`<p>${renderInlineRichHtml(mod.caption)}</p>`);
+		} else if (mod.kind === "widget") if (mod.widgetType === "mindmap") {
+			const items = parseMindmapSpec(mod.spec).nodes.filter((n) => n.summary).slice(0, 12).map((n) => `<li><strong>${escapeHtml(n.label)}</strong>: ${renderInlineRichHtml(n.summary ?? "")}</li>`).join("");
+			if (items.length > 0) inner.push(`<ul>${items}</ul>`);
+		} else if (mod.widgetType === "timeline") {
+			const items = parseTimelineSpec(mod.spec).events.slice(0, 12).map((ev) => `<li><strong>${escapeHtml(ev.date)} · ${escapeHtml(ev.title)}</strong> — ${renderInlineRichHtml(ev.summary)}</li>`).join("");
+			if (items.length > 0) inner.push(`<ul>${items}</ul>`);
+		} else if (mod.widgetType === "roleplay_stage") {
+			const rp = parseRoleplaySpec(mod.spec);
+			if (rp.setting.length > 0) inner.push(`<blockquote>${renderInlineRichHtml(rp.setting)}</blockquote>`);
+			const items = rp.phrasebook.slice(0, 8).map((entry) => `<li><strong>${escapeHtml(entry.phrase)}</strong>${entry.reading ? ` <em>(${escapeHtml(entry.reading)})</em>` : ""} — ${renderInlineRichHtml(entry.meaning)}</li>`).join("");
+			if (items.length > 0) inner.push(`<ul>${items}</ul>`);
+		} else if (mod.widgetType === "practice_cards") {
+			const pc = parsePracticeCardsSpec(mod.spec);
+			if (pc.prompt) inner.push(`<blockquote>${renderInlineRichHtml(pc.prompt)}</blockquote>`);
+			inner.push(`<p>${escapeHtml(copy.deckLabel(pc.deckTitle ?? mod.title, pc.cards.length))}</p>`);
+		} else if (mod.widgetType === "whiteboard") {
+			const wb = parseWhiteboardSpec(mod.spec);
+			if (wb.prompt) inner.push(`<blockquote>${renderInlineRichHtml(wb.prompt)}</blockquote>`);
+		} else inner.push(`<p>${renderInlineRichHtml(copy.widgetFallback(mod.widgetType))}</p>`);
+		sections.push(`<article class="card">${inner.join("")}</article>`);
+	}
+	if (state.math.steps.length > 0) {
+		const stepsHtml = state.math.steps.map((step) => `<div class="math-step">${step.label ? `<div class="step-label">${escapeHtml(step.label)}</div>` : ""}${renderLatexToSafeMathMl(step.latex, true)}</div>`).join("");
+		sections.push(`<article class="card"><h2>${escapeHtml(copy.mathHeading)}</h2>${stepsHtml}</article>`);
+	}
+	const legacyFiles = Object.values(state.code.files);
+	if (legacyFiles.length > 0) {
+		const blocks = legacyFiles.map((file) => `<h3>${escapeHtml(file.filePath)}</h3><pre class="code-block"><code>${escapeHtml(file.content)}</code></pre>`).join("");
+		sections.push(`<article class="card"><h2>${escapeHtml(copy.codeHeading)}</h2>${blocks}</article>`);
+	}
+	return sections.length > 0 ? sections.join("") : `<article class="card"><p>${escapeHtml(copy.emptyNotes)}</p></article>`;
 }
 /**
 * Render a 100% self-contained single-file offline interactive HTML courseware bundle
-* (zero network dependencies, tabbed Notes / Timeline & Outline / Interactive Flip Flashcards).
+* (zero network dependencies, structured notes with inline images and native MathML,
+* transcript, and interactive flip flashcards).
 * @param state - projected course state.
 * @param language - optional BCP-47 language code; auto-detects Chinese vs English from content when omitted.
+* @param extraCards - optional persisted session flashcards (e.g. from `learner_memory`).
 * @returns complete HTML5 document string.
 */
-function exportCourseOfflineHtml(state, language) {
-	const copy = resolveOfflineHtmlCopy(state, language);
-	const title = state.outline?.title ?? state.planningTopic ?? "Interactive Course";
-	const cards = extractCourseFlashcards(state);
-	const markdownNotes = exportCourseMarkdown(state);
+function exportCourseOfflineHtml(state, language, extraCards) {
+	const copy = resolveExportCopy(state, language);
+	const title = state.outline?.title ?? state.planningTopic ?? copy.notesTitle;
+	const cards = extractCourseFlashcards(state, extraCards).map((card) => ({
+		frontHtml: renderInlineRichHtml(card.front),
+		backHtml: renderInlineRichHtml(card.back),
+		...card.reading === void 0 ? {} : { reading: card.reading }
+	}));
 	const safeCardsJson = JSON.stringify(cards).replace(/</g, "\\u003c");
 	const safeCopyJson = JSON.stringify({
 		emptyFlashcards: copy.emptyFlashcards,
 		answerBadge: copy.answerBadge,
 		promptBadge: copy.promptBadge
 	}).replace(/</g, "\\u003c");
-	const safeBeatsHtml = state.beats.map((beat) => `<div class="beat"><span class="badge">#${beat.beatSeq}${beat.speaker ? ` · ${escapeHtml(beat.speaker)}` : ""}</span><p>${escapeHtml(beat.spokenScript)}</p></div>`).join("");
+	const notesHtml = buildOfflineNotesHtml(state, copy);
+	const safeBeatsHtml = state.beats.map((beat) => `<div class="beat"><span class="badge">#${beat.beatSeq}${beat.speaker ? ` · ${escapeHtml(copy.speakerLabel(beat.speaker))}` : ""}</span><p>${escapeHtml(beat.spokenScript)}</p></div>`).join("");
 	return `<!DOCTYPE html>
 <html lang="${escapeHtml(copy.lang)}">
 <head>
@@ -10778,18 +11607,31 @@ function exportCourseOfflineHtml(state, language) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(title)}</title>
 <style>
-:root{--bg:#f8fafc;--card:#ffffff;--ink:#0f172a;--muted:#475569;--border:#cbd5e1;--accent:#2563eb}
-@media(prefers-color-scheme:dark){:root{--bg:#0f172a;--card:#1e293b;--ink:#f1f5f9;--muted:#94a3b8;--border:#334155;--accent:#60a5fa}}
-*{box-sizing:border-box}body{margin:0;font:15px/1.6 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink)}
+:root{--bg:#f8fafc;--card:#ffffff;--ink:#0f172a;--muted:#475569;--border:#cbd5e1;--accent:#2563eb;--soft:#eff6ff}
+@media(prefers-color-scheme:dark){:root{--bg:#0f172a;--card:#1e293b;--ink:#f1f5f9;--muted:#94a3b8;--border:#334155;--accent:#60a5fa;--soft:#172554}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.65 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink)}
 header{padding:20px 24px;border-bottom:1px solid var(--border);background:var(--card);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
-h1{margin:0;font-size:20px;font-weight:500}.tabs{display:flex;gap:8px}.tab{padding:6px 14px;border-radius:999px;border:1px solid var(--border);background:var(--bg);color:var(--ink);cursor:pointer;font-size:13px}
+h1{margin:0;font-size:20px;font-weight:500}h2{margin:0 0 10px;font-size:17px;font-weight:500}h3{margin:12px 0 6px;font-size:15px;font-weight:500}
+p{margin:6px 0}ul{margin:6px 0;padding-left:20px}blockquote{margin:8px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:6px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px}.tab{padding:6px 14px;border-radius:999px;border:1px solid var(--border);background:var(--bg);color:var(--ink);cursor:pointer;font-size:13px}
 .tab.active{background:var(--accent);border-color:var(--accent);color:#fff}
-main{max-width:900px;margin:20px auto;padding:0 16px 40px}.panel{display:none}.panel.active{display:block}
+main{max-width:920px;margin:20px auto;padding:0 16px 40px}.panel{display:none}.panel.active{display:block}
 .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:18px;margin-bottom:14px}
-pre{white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,monospace;font-size:13px;margin:0}
+.mod-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}.mod-head h2{margin:0}
+.pill{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--soft);color:var(--accent)}
+.subblock{padding-top:10px;margin-top:10px;border-top:1px solid var(--border)}
+.checklist{list-style:none;padding-left:0}.checklist li{margin:4px 0}
+.muted{color:var(--muted);font-size:13px}
+.media{margin:10px 0}.note-img{max-width:100%;height:auto;border-radius:8px;border:1px solid var(--border);display:block}
+.code-block,.code-out{white-space:pre-wrap;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,monospace;font-size:13px;margin:8px 0;padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border)}
+.math-step{padding:8px 0;border-top:1px solid var(--border)}.math-step:first-of-type{border-top:none}.step-label{font-size:13px;color:var(--muted);margin-bottom:4px}
+.math-block{display:flex;justify-content:center;margin:10px 0;overflow-x:auto}
+math.math-display{display:block;font-size:1.12em;margin:0}
+math.math-inline{font-size:1.03em}
+.math-nowrap{white-space:nowrap}
 .beat{padding:10px 14px;border-left:3px solid var(--accent);background:var(--card);border-radius:8px;margin-bottom:10px}
 .badge{display:inline-block;font-size:12px;color:var(--accent);font-weight:500;margin-bottom:4px}
-.flashcard{min-height:180px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;cursor:pointer;font-size:18px}
+.flashcard{min-height:180px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;cursor:pointer;font-size:18px;gap:8px}
 .fc-controls{display:flex;gap:8px;justify-content:center;margin-top:12px}
 </style>
 </head>
@@ -10803,7 +11645,7 @@ pre{white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,monospace;font-
   </nav>
 </header>
 <main>
-  <section id="panel-notes" class="panel active"><div class="card"><pre>${escapeHtml(markdownNotes)}</pre></div></section>
+  <section id="panel-notes" class="panel active">${notesHtml}</section>
   <section id="panel-transcript" class="panel">${safeBeatsHtml || `<div class="card">${escapeHtml(copy.emptyTranscript)}</div>`}</section>
   <section id="panel-flashcards" class="panel">
     <div id="fc-card" class="card flashcard"></div>
@@ -10835,7 +11677,7 @@ pre{white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,monospace;font-
     badge.className='badge';
     badge.textContent=(idx+1)+' / '+cards.length+(flipped?copy.answerBadge:copy.promptBadge);
     var body=document.createElement('div');
-    body.textContent=flipped?c.back:c.front;
+    body.innerHTML=flipped?c.backHtml:c.frontHtml;
     el.appendChild(badge);
     el.appendChild(body);
     if(c.reading){
@@ -10860,26 +11702,27 @@ pre{white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,monospace;font-
 * Build a complete take-away export artifact in the requested format (`markdown`, `anki_csv`, or `offline_html`).
 * @param state - projected course state.
 * @param format - target export format.
-* @param language - optional BCP-47 language code for localized offline HTML chrome.
+* @param language - optional BCP-47 language code for localized notes and offline HTML chrome.
+* @param extraCards - optional persisted session flashcards (e.g. from `learner_memory`).
 * @returns filename, MIME type, and serialized file contents.
 */
-function buildCourseExportArtifact(state, format, language) {
+function buildCourseExportArtifact(state, format, language, extraCards) {
 	const slug = slugifyFilename(state.outline?.title ?? state.planningTopic ?? "interactive-course");
 	switch (format) {
 		case "markdown": return {
 			filename: `${slug}-notes.md`,
 			mimeType: "text/markdown;charset=utf-8",
-			content: exportCourseMarkdown(state)
+			content: exportCourseMarkdown(state, language)
 		};
 		case "anki_csv": return {
 			filename: `${slug}-anki.csv`,
 			mimeType: "text/csv;charset=utf-8",
-			content: exportCourseAnkiCsv(state)
+			content: exportCourseAnkiCsv(state, extraCards)
 		};
 		case "offline_html": return {
 			filename: `${slug}-courseware.html`,
 			mimeType: "text/html;charset=utf-8",
-			content: exportCourseOfflineHtml(state, language)
+			content: exportCourseOfflineHtml(state, language, extraCards)
 		};
 	}
 }
@@ -11120,19 +11963,20 @@ function createDefaultLearnerProfile(nowIso = (/* @__PURE__ */ new Date()).toISO
 	return {
 		displayName: "",
 		background: "",
-		preferredLanguage: "zh",
+		preferredLanguage: "",
 		defaultPedagogyMode: "lecture",
 		analogies: [],
 		updatedAt: nowIso
 	};
 }
 /**
-* StorageDomain declaration (`course-brain` v1) validated by Zod at the durable boundary.
+* StorageDomain declaration (`course_brain` v1) validated by Zod at the durable boundary.
 * Structurally satisfies `DomainSpec` from `@deepseek-ai/dsh-storage-domain` without
 * introducing a runtime dependency on `@deepseek-ai/dsh-storage-domain`.
+* Domain name uses underscores to satisfy `UNIT_NAME_RE` (`/^[a-z][a-z0-9_]*$/`).
 */
 const COURSE_BRAIN_DOMAIN_SPEC = {
-	name: "course-brain",
+	name: "course_brain",
 	version: 1,
 	layout: "per-record",
 	invalidRecords: "backup-and-skip",
@@ -11147,9 +11991,29 @@ const COURSE_BRAIN_DOMAIN_SPEC = {
 		fsrs_cards: { valueSchema: fsrsCardSchema }
 	}
 };
+const DEFAULT_PROFILE_EPOCH = "1970-01-01T00:00:00.000Z";
+const SAFE_STORAGE_KEY_RE = /^[a-zA-Z0-9_-]{1,120}$/;
+/**
+* Encode any logical identifier into a `per-record` storage key compatible with
+* `@deepseek-ai/dsh-storage-json` (`/^[a-zA-Z0-9_-]+$/`).
+*/
+function toStorageKey(logicalKey) {
+	if (SAFE_STORAGE_KEY_RE.test(logicalKey)) return logicalKey;
+	return `k_${createHash("sha256").update(logicalKey).digest("hex").slice(0, 48)}`;
+}
+function courseLibraryKey(sessionId, courseId) {
+	return `${sessionId}::${courseId}`;
+}
 function slugConceptId(raw) {
 	const cleaned = raw.trim().toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/gu, "-").replace(/^-+|-+$/gu, "");
 	return cleaned.length > 0 ? cleaned.slice(0, 64) : `concept-${Date.now()}`;
+}
+function sameTopicKey(left, right) {
+	return left.trim().toLowerCase() === right.trim().toLowerCase();
+}
+async function deleteStorageRecord(table, logicalKey) {
+	if (typeof table.delete !== "function") return;
+	await table.delete(toStorageKey(logicalKey));
 }
 /**
 * Cross-session Personal Learning Brain store managing learner profile, mastery
@@ -11157,7 +12021,10 @@ function slugConceptId(raw) {
 */
 var CourseBrainStore = class {
 	domain = null;
-	profile = createDefaultLearnerProfile();
+	boundFacility = null;
+	openingPromise = null;
+	closingPromise = null;
+	profile = createDefaultLearnerProfile(DEFAULT_PROFILE_EPOCH);
 	masteryNodes = /* @__PURE__ */ new Map();
 	masteryEdges = /* @__PURE__ */ new Map();
 	courseLibrary = /* @__PURE__ */ new Map();
@@ -11171,39 +12038,120 @@ var CourseBrainStore = class {
 		return this.lastPersistError;
 	}
 	/**
-	* Bind to Host `ctx.storageDomain` when mounted, loading all persisted records.
-	* When `ctx.storageDomain` is unavailable, operates smoothly in memory.
+	* Bind to Host `ctx.storageDomain` when mounted, loading all persisted records
+	* and merging any pre-open in-memory writes. Safe to call repeatedly when the
+	* same `storageDomain` service is already attached.
 	* @param ctx - Host Cordis context.
 	*/
 	async open(ctx) {
 		this.logger = ctx.logger;
 		const facility = ctx.get("storageDomain");
 		if (facility === void 0) return;
+		if (this.closingPromise !== null) await this.closingPromise;
+		if (this.domain !== null && this.boundFacility === facility) return;
+		if (this.openingPromise !== null) {
+			await this.openingPromise;
+			if (this.domain !== null && this.boundFacility === facility) return;
+		}
+		const run = this.openInternal(ctx, facility);
+		this.openingPromise = run;
 		try {
-			const opened = await facility.open(COURSE_BRAIN_DOMAIN_SPEC);
-			this.domain = opened;
-			this.profile = opened.global.get();
-			this.masteryNodes.clear();
-			for (const [k, v] of opened.table("mastery_nodes").entries()) this.masteryNodes.set(k, v);
-			this.masteryEdges.clear();
-			for (const [k, v] of opened.table("mastery_edges").entries()) this.masteryEdges.set(k, v);
-			this.courseLibrary.clear();
-			for (const [k, v] of opened.table("course_library").entries()) this.courseLibrary.set(k, v);
-			this.fsrsCards.clear();
-			for (const [k, v] of opened.table("fsrs_cards").entries()) this.fsrsCards.set(k, v);
-			this.emit();
-		} catch (error) {
-			ctx.logger.warn(`course: failed to open storage domain "course-brain"; falling back to in-memory brain: ${String(error)}`);
-			this.domain = null;
+			await run;
+		} finally {
+			if (this.openingPromise === run) this.openingPromise = null;
 		}
 	}
-	/** Close the underlying storage domain cleanly on service teardown. */
-	async close() {
+	async openInternal(ctx, facility) {
+		try {
+			const opened = await facility.open(COURSE_BRAIN_DOMAIN_SPEC);
+			const localProfile = this.profile;
+			const localNodes = new Map(this.masteryNodes);
+			const localEdges = new Map(this.masteryEdges);
+			const localCourses = new Map(this.courseLibrary);
+			const localCards = new Map(this.fsrsCards);
+			const persistedProfile = opened.global.get();
+			const useLocalProfile = localProfile.updatedAt !== DEFAULT_PROFILE_EPOCH && localProfile.updatedAt > persistedProfile.updatedAt;
+			this.profile = useLocalProfile ? localProfile : persistedProfile;
+			this.masteryNodes.clear();
+			for (const [, v] of opened.table("mastery_nodes").entries()) this.masteryNodes.set(v.conceptId, v);
+			const nodesToFlush = [];
+			for (const [key, node] of localNodes) {
+				const existing = this.masteryNodes.get(key);
+				if (existing === void 0 || node.lastReviewedAt > existing.lastReviewedAt) {
+					this.masteryNodes.set(key, node);
+					nodesToFlush.push(node);
+				}
+			}
+			this.masteryEdges.clear();
+			for (const [, v] of opened.table("mastery_edges").entries()) this.masteryEdges.set(v.edgeId, v);
+			const edgesToFlush = [];
+			for (const [key, edge] of localEdges) if (!this.masteryEdges.has(key)) {
+				this.masteryEdges.set(key, edge);
+				edgesToFlush.push(edge);
+			}
+			this.courseLibrary.clear();
+			for (const [, v] of opened.table("course_library").entries()) this.courseLibrary.set(courseLibraryKey(v.sessionId, v.courseId), v);
+			const coursesToFlush = [];
+			for (const [key, entry] of localCourses) {
+				const existing = this.courseLibrary.get(key);
+				if (existing === void 0 || entry.updatedAt > existing.updatedAt) {
+					this.courseLibrary.set(key, entry);
+					coursesToFlush.push(entry);
+				}
+			}
+			this.fsrsCards.clear();
+			for (const [, v] of opened.table("fsrs_cards").entries()) this.fsrsCards.set(v.cardId, v);
+			const cardsToFlush = [];
+			for (const [key, card] of localCards) {
+				const existing = this.fsrsCards.get(key);
+				if (existing === void 0 || (card.lastReviewedAt ?? "") > (existing.lastReviewedAt ?? "") || card.reps > existing.reps) {
+					this.fsrsCards.set(key, card);
+					cardsToFlush.push(card);
+				}
+			}
+			this.domain = opened;
+			this.boundFacility = facility;
+			this.emit();
+			if (useLocalProfile || nodesToFlush.length > 0 || edgesToFlush.length > 0 || coursesToFlush.length > 0 || cardsToFlush.length > 0) this.persist(async () => {
+				if (this.domain !== opened) return;
+				if (useLocalProfile) await opened.global.set(localProfile);
+				for (const node of nodesToFlush) await opened.table("mastery_nodes").put(toStorageKey(node.conceptId), node);
+				for (const edge of edgesToFlush) await opened.table("mastery_edges").put(toStorageKey(edge.edgeId), edge);
+				for (const entry of coursesToFlush) await opened.table("course_library").put(toStorageKey(courseLibraryKey(entry.sessionId, entry.courseId)), entry);
+				for (const card of cardsToFlush) await opened.table("fsrs_cards").put(toStorageKey(card.cardId), card);
+			});
+		} catch (error) {
+			ctx.logger.error(`course: failed to open storage domain "course_brain"; falling back to in-memory brain: ${String(error)}`);
+			this.domain = null;
+			this.boundFacility = null;
+		}
+	}
+	/** Detach the active storage domain without dropping subscribers (for dynamic service rebinds). */
+	async detachDomain() {
+		if (this.closingPromise !== null) {
+			await this.closingPromise;
+			return;
+		}
+		const run = this.detachDomainInternal();
+		this.closingPromise = run;
+		try {
+			await run;
+		} finally {
+			if (this.closingPromise === run) this.closingPromise = null;
+		}
+	}
+	async detachDomainInternal() {
+		if (this.openingPromise !== null) await this.openingPromise;
 		await this.writeChain;
 		const current = this.domain;
 		this.domain = null;
-		this.listeners.clear();
+		this.boundFacility = null;
 		if (current !== null) await current.close();
+	}
+	/** Close the underlying storage domain cleanly on service teardown. */
+	async close() {
+		await this.detachDomain();
+		this.listeners.clear();
 	}
 	/** Subscribe to brain mutations (library, mastery, profile, or FSRS changes). */
 	subscribe(listener) {
@@ -11234,7 +12182,7 @@ var CourseBrainStore = class {
 		const next = {
 			displayName: patch.displayName === void 0 ? this.profile.displayName : patch.displayName.trim(),
 			background: patch.background === void 0 ? this.profile.background : patch.background.trim(),
-			preferredLanguage: patch.preferredLanguage === void 0 ? this.profile.preferredLanguage : patch.preferredLanguage.trim() || "zh",
+			preferredLanguage: patch.preferredLanguage === void 0 ? this.profile.preferredLanguage : patch.preferredLanguage.trim(),
 			defaultPedagogyMode: patch.defaultPedagogyMode ?? this.profile.defaultPedagogyMode,
 			analogies,
 			updatedAt: (/* @__PURE__ */ new Date()).toISOString()
@@ -11262,7 +12210,7 @@ var CourseBrainStore = class {
 		const node = {
 			conceptId,
 			label,
-			domain: input.domain?.trim() || existing?.domain || "general",
+			domain: input.domain?.trim() || existing?.domain || "course",
 			score: clampedScore,
 			attempts: (existing?.attempts ?? 0) + 1,
 			lastReviewedAt: (/* @__PURE__ */ new Date()).toISOString(),
@@ -11287,8 +12235,8 @@ var CourseBrainStore = class {
 		this.emit();
 		await this.persist(async () => {
 			if (this.domain === null) return;
-			await this.domain.table("mastery_nodes").put(conceptId, node);
-			for (const edge of newEdges) await this.domain.table("mastery_edges").put(edge.edgeId, edge);
+			await this.domain.table("mastery_nodes").put(toStorageKey(conceptId), node);
+			for (const edge of newEdges) await this.domain.table("mastery_edges").put(toStorageKey(edge.edgeId), edge);
 		});
 		return node;
 	}
@@ -11297,7 +12245,7 @@ var CourseBrainStore = class {
 		this.masteryEdges.set(edge.edgeId, edge);
 		this.emit();
 		await this.persist(async () => {
-			await this.domain?.table("mastery_edges").put(edge.edgeId, edge);
+			await this.domain?.table("mastery_edges").put(toStorageKey(edge.edgeId), edge);
 		});
 		return edge;
 	}
@@ -11314,7 +12262,7 @@ var CourseBrainStore = class {
 		this.fsrsCards.set(card.cardId, card);
 		this.emit();
 		await this.persist(async () => {
-			await this.domain?.table("fsrs_cards").put(card.cardId, card);
+			await this.domain?.table("fsrs_cards").put(toStorageKey(card.cardId), card);
 		});
 		return card;
 	}
@@ -11326,15 +12274,15 @@ var CourseBrainStore = class {
 		this.fsrsCards.set(cardId, outcome.card);
 		this.emit();
 		await this.persist(async () => {
-			await this.domain?.table("fsrs_cards").put(cardId, outcome.card);
+			await this.domain?.table("fsrs_cards").put(toStorageKey(cardId), outcome.card);
 		});
 		return outcome;
 	}
-	/** Record a stuck point / misconception note attached to a course session for future micro-reviews. */
+	/** Record a stuck point / misconception note attached to the latest course entry in a session. */
 	async recordErrorNote(sessionId, note) {
 		const trimmed = note.trim();
 		if (trimmed.length === 0) return;
-		const existing = this.courseLibrary.get(sessionId);
+		const existing = this.latestLibraryEntryForSession(sessionId);
 		if (existing === void 0) return;
 		const errorNotes = [...new Set([...existing.errorNotes, trimmed])].slice(-12);
 		const updated = {
@@ -11342,15 +12290,18 @@ var CourseBrainStore = class {
 			errorNotes,
 			updatedAt: (/* @__PURE__ */ new Date()).toISOString()
 		};
-		this.courseLibrary.set(sessionId, updated);
+		const libKey = courseLibraryKey(updated.sessionId, updated.courseId);
+		this.courseLibrary.set(libKey, updated);
 		this.emit();
 		await this.persist(async () => {
-			await this.domain?.table("course_library").put(sessionId, updated);
+			await this.domain?.table("course_library").put(toStorageKey(libKey), updated);
 		});
 	}
 	/**
-	* Synchronize a Session's live {@link CourseState} into `course_library`, and on
-	* completion automatically extract flashcards into `fsrs_cards` and record a mastery node.
+	* Synchronize a Session's live {@link CourseState} into `course_library`, keying
+	* entries by `(sessionId, courseId)` so multiple courses inside one Session do not
+	* overwrite each other. Automatically extracts flashcards into `fsrs_cards` and
+	* records a mastery node on `COMPLETE_COURSE`.
 	* @param sessionId - active Session identifier.
 	* @param state - post-transition CourseState.
 	* @param eventType - triggering state-machine event.
@@ -11362,27 +12313,35 @@ var CourseBrainStore = class {
 		const title = outline !== null ? outline.title : planningTopic;
 		if (title === null || title.trim().length === 0) return;
 		const topic = outline !== null ? outline.topic : title;
-		const existing = this.courseLibrary.get(sessionId);
+		const planningMatch = [...this.courseLibrary.entries()].filter(([, item]) => item.sessionId === sessionId).sort((a, b) => b[1].updatedAt.localeCompare(a[1].updatedAt)).find(([, item]) => item.phase === "PLANNING" && (sameTopicKey(item.topic, topic) || planningTopic !== null && sameTopicKey(item.topic, planningTopic)));
+		const resolvedCourseId = outline?.courseId ?? planningMatch?.[1].courseId ?? `planning-${slugConceptId(topic)}`;
+		const libKey = courseLibraryKey(sessionId, resolvedCourseId);
+		const sameCourseEntry = this.courseLibrary.get(libKey) ?? planningMatch?.[1];
+		const replacedPlanningKey = planningMatch !== void 0 && planningMatch[0] !== libKey ? planningMatch[0] : void 0;
+		if (replacedPlanningKey !== void 0) this.courseLibrary.delete(replacedPlanningKey);
 		const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+		const totalBeats = state.phase === "COMPLETED" ? state.beats.length : Math.max(outline?.beatsCount ?? state.planningBeatsCount ?? state.beats.length, state.beats.length);
+		const summary = (state.phase === "COMPLETED" || eventType === "COMPLETE_COURSE") && state.lastSummary !== null && state.lastSummary.trim().length > 0 ? state.lastSummary.trim() : sameCourseEntry?.summary;
 		const entry = {
 			sessionId,
-			courseId: outline?.courseId ?? existing?.courseId ?? `course-${sessionId.slice(0, 8)}`,
+			courseId: resolvedCourseId,
 			title: title.trim(),
 			topic: topic.trim(),
 			phase: state.phase,
 			...state.pedagogyMode === void 0 ? {} : { pedagogyMode: state.pedagogyMode },
 			beatsCompleted: state.beats.length,
-			totalBeats: outline?.beatsCount ?? state.planningBeatsCount ?? state.beats.length,
-			...state.lastSummary !== null && state.lastSummary.trim().length > 0 ? { summary: state.lastSummary.trim() } : existing?.summary === void 0 ? {} : { summary: existing.summary },
-			errorNotes: existing?.errorNotes ?? [],
+			totalBeats,
+			...summary === void 0 ? {} : { summary },
+			errorNotes: sameCourseEntry?.errorNotes ?? [],
 			updatedAt: nowIso
 		};
-		this.courseLibrary.set(sessionId, entry);
+		this.courseLibrary.set(libKey, entry);
 		const newCards = [];
 		let completedConcept = null;
 		if (eventType === "COMPLETE_COURSE") {
-			const extracted = extractCourseFlashcards(state);
+			const extracted = extractCourseFlashcards(state, this.getCardsForSession(sessionId));
 			for (const item of extracted) {
+				if (item.id.startsWith("mem-")) continue;
 				const cardId = `${entry.courseId}:${item.id}`;
 				if (!this.fsrsCards.has(cardId)) {
 					const card = createFsrsCard({
@@ -11404,7 +12363,7 @@ var CourseBrainStore = class {
 			completedConcept = {
 				conceptId,
 				label: entry.title,
-				domain: state.pedagogyMode ?? prevNode?.domain ?? "general",
+				domain: prevNode?.domain ?? "course",
 				score: completedScore,
 				attempts: (prevNode?.attempts ?? 0) + 1,
 				lastReviewedAt: nowIso,
@@ -11416,9 +12375,11 @@ var CourseBrainStore = class {
 		this.emit();
 		this.persist(async () => {
 			if (this.domain === null) return;
-			await this.domain.table("course_library").put(sessionId, entry);
-			for (const card of newCards) await this.domain.table("fsrs_cards").put(card.cardId, card);
-			if (completedConcept !== null) await this.domain.table("mastery_nodes").put(completedConcept.conceptId, completedConcept);
+			const libraryTable = this.domain.table("course_library");
+			if (replacedPlanningKey !== void 0) await deleteStorageRecord(libraryTable, replacedPlanningKey);
+			await libraryTable.put(toStorageKey(libKey), entry);
+			for (const card of newCards) await this.domain.table("fsrs_cards").put(toStorageKey(card.cardId), card);
+			if (completedConcept !== null) await this.domain.table("mastery_nodes").put(toStorageKey(completedConcept.conceptId), completedConcept);
 		});
 	}
 	/**
@@ -11448,16 +12409,41 @@ var CourseBrainStore = class {
 		if (lines.length === 0) return "";
 		return ["[Learner Memory & Preferences]", ...lines].join("\n");
 	}
+	/** Return study flashcards stored in `course-brain` associated with one Session. */
+	getCardsForSession(sessionId) {
+		const cards = [];
+		for (const card of this.fsrsCards.values()) {
+			if (card.sourceSessionId !== sessionId) continue;
+			cards.push({
+				id: card.cardId,
+				front: card.front,
+				back: card.back,
+				...card.reading === void 0 ? {} : { reading: card.reading },
+				tags: card.tags
+			});
+		}
+		return cards;
+	}
 	/** Return all currently due FSRS cards sorted earliest-due first. */
 	getDueCards(nowMs = Date.now()) {
 		return [...this.fsrsCards.values()].filter((card) => isFsrsCardDue(card, nowMs)).sort((a, b) => a.dueAt.localeCompare(b.dueAt));
 	}
 	/** Return recent error/stuck notes across the learner's course library (or one session). */
 	getErrorNotes(sessionId) {
-		if (sessionId !== void 0) return this.courseLibrary.get(sessionId)?.errorNotes ?? [];
 		const notes = [];
-		for (const entry of this.courseLibrary.values()) for (const note of entry.errorNotes) notes.push(`${entry.title}: ${note}`);
+		for (const entry of this.courseLibrary.values()) {
+			if (sessionId !== void 0 && entry.sessionId !== sessionId) continue;
+			for (const note of entry.errorNotes) notes.push(sessionId === void 0 ? `${entry.title}: ${note}` : note);
+		}
 		return notes.slice(-8);
+	}
+	latestLibraryEntryForSession(sessionId) {
+		let latest;
+		for (const entry of this.courseLibrary.values()) {
+			if (entry.sessionId !== sessionId) continue;
+			if (latest === void 0 || entry.updatedAt > latest.updatedAt) latest = entry;
+		}
+		return latest;
 	}
 	/** Wait for all queued durable writes to flush (useful for tests). */
 	flush() {
@@ -11648,8 +12634,18 @@ var CourseService = class extends Service {
 		await projectionOwner;
 		this.ctx.fiber.assertActive();
 		this.projectionHandle = handle;
-		await this.brain.open(this.ownerCtx);
-		this.ctx.fiber.assertActive();
+		if (this.ownerCtx.get("storageDomain") !== void 0) {
+			await this.brain.open(this.ownerCtx);
+			this.ctx.fiber.assertActive();
+		}
+		this.ctx.inject(["storageDomain"], (scope) => {
+			scope.effect(() => {
+				this.brain.open(scope);
+				return () => {
+					this.brain.detachDomain();
+				};
+			}, "course: brain domain binding");
+		});
 		const disposeTools = registerCourseTools(this.ctx, this);
 		this.ctx.inject(["systemPrompt"], (scope) => {
 			registerCoursePrompts(scope, this);
@@ -12030,7 +13026,7 @@ var CourseService = class extends Service {
 				...specPatch === void 0 ? {} : { specPatch }
 			});
 			const agent = this.ctx.get("agents")?.get(session.id);
-			const passiveExploration = input.actionType === "mindmap_select_node";
+			const passiveExploration = input.actionType === "mindmap_select_node" || current.phase === "COMPLETED" && input.actionType === "practice_submit_result";
 			if (agent !== void 0 && !passiveExploration) {
 				const payloadSection = input.payload === void 0 || Object.keys(input.payload).length === 0 ? "" : `\nPayload: ${JSON.stringify(input.payload)}`;
 				const textBlock = {
@@ -12188,6 +13184,7 @@ var CourseService = class extends Service {
 					type: "RAISE_HAND",
 					qaSessionId: resolvedQaSessionId,
 					anchor: input.anchor,
+					...input.beatId === void 0 ? {} : { beatId: input.beatId },
 					question: input.question ?? serialized.defaultQuestion,
 					serializedContext: serialized.promptBlock,
 					answerStatus: "streaming",
@@ -12256,8 +13253,8 @@ var CourseService = class extends Service {
 			const agent = this.ctx.get("agents")?.get(session.id);
 			if (agent !== void 0 && result.nextPhase === "TEACHING") {
 				if (wasInterrupted) {
-					let text = "[Course QA resolved] Learner returned to class. Continue teaching from the paused beat.";
-					if (note !== void 0 && note.length > 0) text = `[Course QA resolved] ${note} Continue teaching from the paused beat.`;
+					let text = "[Course QA resolved] Learner returned to class. If a stage_present call was interrupted when the learner raised their hand, re-present that module before calling speak_beat for it; otherwise continue teaching from the paused beat.";
+					if (note !== void 0 && note.length > 0) text = `[Course QA resolved] ${note} If a stage_present call was interrupted when the learner raised their hand, re-present that module before calling speak_beat for it; otherwise continue teaching from the paused beat.`;
 					agent.followup(createUserMessage({
 						content: [{
 							type: "text",
@@ -12350,10 +13347,11 @@ var CourseService = class extends Service {
 	* Generate a take-away export artifact (`markdown`, `anki_csv`, or `offline_html`) from the Session's course state.
 	* @param session - target Session.
 	* @param format - desired export format.
+	* @param language - optional BCP-47 language tag for localized headings and chrome.
 	* @returns downloadable filename, MIME type, and file content.
 	*/
-	exportCourse(session, format) {
-		return buildCourseExportArtifact(this.getState(session), format);
+	exportCourse(session, format, language) {
+		return buildCourseExportArtifact(this.getState(session), format, language, this.brain.getCardsForSession(session.id));
 	}
 	/**
 	* Transcribe recorded learner speech via Host `ctx.speechToText`.
@@ -12442,16 +13440,52 @@ var CourseService = class extends Service {
 		].join("\n");
 		const rawDaily = request.dailyTime?.trim() ?? "";
 		const normalizedDaily = /^\d{2}:\d{2}$/.test(rawDaily) ? `${rawDaily}:00` : rawDaily;
+		const resolvedTimeZone = request.timeZone?.trim() || "UTC";
 		const timing = normalizedDaily.length > 0 ? {
 			kind: "daily",
 			daily: {
 				time: normalizedDaily,
-				time_zone: request.timeZone?.trim() || "UTC"
+				time_zone: resolvedTimeZone
 			}
 		} : {
 			kind: "at",
 			at: request.scheduledAt?.trim() || new Date(Math.max(Date.now() + 6e4, Date.parse(dueCards[0]?.dueAt ?? "") || Date.now() + 864e5)).toISOString()
 		};
+		if (normalizedDaily.length > 0 && typeof schedule.list === "function") {
+			const matching = (await schedule.list({ active: true })).items.find((entry) => entry.kind === "daily" && (entry.title === title || entry.prompt.startsWith("[Course Micro-Review · FSRS Spaced Repetition]")));
+			if (matching !== void 0 && matching.kind === "daily") {
+				if (matching.time.slice(0, 8) === normalizedDaily.slice(0, 8) && matching.timeZone === resolvedTimeZone) return {
+					scheduled: true,
+					scheduleId: matching.id,
+					scheduledAt: matching.scheduledAt,
+					title: matching.title,
+					dueCardCount: dueCards.length,
+					alreadyExists: true
+				};
+				if (typeof schedule.edit === "function") {
+					const updated = await schedule.edit({
+						id: matching.id,
+						action: "update",
+						patch: {
+							title,
+							prompt,
+							timing,
+							...request.sourceSessionId === void 0 ? {} : { target: {
+								kind: "session",
+								sessionId: request.sourceSessionId
+							} }
+						}
+					}, request.sourceSessionId, signal);
+					if ("scheduledAt" in updated) return {
+						scheduled: true,
+						scheduleId: updated.id,
+						scheduledAt: updated.scheduledAt,
+						title: updated.title,
+						dueCardCount: dueCards.length
+					};
+				}
+			}
+		}
 		const created = await schedule.create({
 			title,
 			prompt,

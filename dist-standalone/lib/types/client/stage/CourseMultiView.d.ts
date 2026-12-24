@@ -9,6 +9,7 @@
  */
 import type { ReactNode } from 'react';
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client';
+import { type CourseStudyCard } from '../../export.ts';
 import type { CourseExportFormat, CourseStageViewMode, CourseState, QaAnchor } from '../../types.ts';
 import type { WidgetActionEvent } from '../../widget-protocol.ts';
 import type { NS } from '../locales.ts';
@@ -16,6 +17,7 @@ import type { NS } from '../locales.ts';
 export interface CourseMultiViewProps extends PropsLocale<typeof NS> {
     readonly viewMode: Exclude<CourseStageViewMode, 'theater'>;
     readonly courseState: CourseState;
+    readonly extraFlashcards?: readonly CourseStudyCard[] | undefined;
     readonly activeBeatIndex: number;
     readonly isPlaying: boolean;
     readonly playbackRate: number;
@@ -31,4 +33,4 @@ export interface CourseMultiViewProps extends PropsLocale<typeof NS> {
  * @param props - view mode, course state, playback controls, export callback, and translator.
  * @returns projected multi-view panel.
  */
-export declare function CourseMultiView({ viewMode, courseState, activeBeatIndex, isPlaying, playbackRate, onSelectBeat, onTogglePlay, onAskAnchor, onWidgetAction, onExport, t, }: CourseMultiViewProps): ReactNode;
+export declare function CourseMultiView({ viewMode, courseState, extraFlashcards, activeBeatIndex, isPlaying, playbackRate, onSelectBeat, onTogglePlay, onAskAnchor, onWidgetAction, onExport, t, }: CourseMultiViewProps): ReactNode;

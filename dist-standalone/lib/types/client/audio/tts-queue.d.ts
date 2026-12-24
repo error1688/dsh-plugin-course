@@ -77,6 +77,7 @@ export declare class TtsQueue {
     private readonly maxSpokenChars;
     private beats;
     private readonly prefetches;
+    private readonly audioCache;
     private readonly listeners;
     private status;
     private voiceEnabled;

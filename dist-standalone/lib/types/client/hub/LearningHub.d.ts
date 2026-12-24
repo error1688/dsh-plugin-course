@@ -30,6 +30,8 @@ export interface LearningHubPageInjected {
         readonly brain: ObservableSnapshot<CourseBrainSnapshot>;
     };
     readonly onOpenCourseSession?: ((sessionId: string) => void) | undefined;
+    readonly onOpenStage?: (() => void) | undefined;
+    readonly onAskConcept?: ((label: string, sourceSessionId?: string) => void) | undefined;
     readonly onReviewCard?: ((cardId: string, rating: FsrsRating) => Promise<CourseReviewCardValue>) | undefined;
     readonly onScheduleReview?: ((request: CourseScheduleReviewRequest) => Promise<CourseScheduleReviewValue>) | undefined;
     readonly onUpdateProfile?: ((patch: CourseUpdateProfileRequest) => Promise<void>) | undefined;
@@ -43,9 +45,4 @@ export type LearningHubPageProps = Partial<InjectFace<LearningHubPageInjected>> 
 export declare function LearningHubIcon({ size }: PropsRuntime<'sidebar.panellist'>): ReactNode;
 /** Trailing due-review badge registered into `'sidebar.panellist.trailing'`. */
 export declare function LearningHubDueBadge({ wide, useBrain, t, }: LearningHubDueBadgeProps): ReactNode;
-/**
- * Full-page Learning Hub registered in DSH's `'main'` panel slot under `'course-hub'`.
- * @param props - reactive `course-brain` hook, review/schedule/profile/mastery mutations, and translator.
- * @returns Learning Hub workspace view.
- */
-export declare function LearningHubPage({ useBrain, onOpenCourseSession, onReviewCard, onScheduleReview, onUpdateProfile, onUpsertMastery, t, }: LearningHubPageProps): ReactNode;
+export declare function LearningHubPage({ useBrain, onOpenCourseSession, onOpenStage, onAskConcept, onReviewCard, onScheduleReview, onUpdateProfile, onUpsertMastery, t, }: LearningHubPageProps): ReactNode;

@@ -18,4 +18,4 @@ export type CourseStageTabProps = PropsRuntime<'sidebar.right.pane.tab'> & Props
  * @param props - composed slot runtime, Session projection hook, theme hook, remote actions, and locale props.
  * @returns three-in-one course stage tab body.
  */
-export declare function CourseStageTab({ useProjection, useTheme, useTabInfo, SessionProvider, renderSlot, courseActions, retainQaSession, audioOutput, ttsStatus, sttStatus, audioPreferences, accountSignInAvailable, openAccountSignIn, toggleFullscreen, toggleFloat, onStageVisibilityChange, openDocumentResource, openWebInBrowser, openTerminal, t, }: CourseStageTabProps): ReactNode;
+export declare function CourseStageTab({ useProjection, useTheme, useTabInfo, SessionProvider, renderSlot, sessionId, courseActions, retainQaSession, brain, audioOutput, ttsStatus, sttStatus, audioPreferences, accountSignInAvailable, openAccountSignIn, toggleFullscreen, toggleFloat, onStageVisibilityChange, openDocumentResource, openWebInBrowser, openTerminal, t, }: CourseStageTabProps): ReactNode;

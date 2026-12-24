@@ -11,4 +11,4 @@ import type { CourseWidgetComponentProps } from './WidgetRegistry.tsx';
  * @param props - standard micro-widget component inputs.
  * @returns practice cards deck surface.
  */
-export default function PracticeCardsWidget({ module, onAskAnchor, onWidgetAction, t, }: CourseWidgetComponentProps): ReactNode;
+export default function PracticeCardsWidget({ module, onAskAnchor, onWidgetAction, isCompleted, t, }: CourseWidgetComponentProps): ReactNode;

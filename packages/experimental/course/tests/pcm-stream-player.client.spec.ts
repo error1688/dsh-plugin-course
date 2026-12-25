@@ -734,7 +734,7 @@ describe('CourseAudioOutput seamless PCM streaming and Autoplay unlock state mac
       course: courseRemote,
       $mount: () => Promise.resolve(async () => {}),
     } as never)
-    ctx.provide('remote.course' as never, courseRemote as never)
+    ctx.provide('remote:course' as never, courseRemote as never)
 
     const observed = observeCourseTtsStatus(ctx)
     await waitFor(() => {

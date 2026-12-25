@@ -74,7 +74,7 @@
   padding: 12px 14px;
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-card-fill);
-  font: var(--dsw-font-sm-14);
+  font: var(--dsw-font-s-14);
 }
 
 .blockList {

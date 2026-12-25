@@ -33,7 +33,7 @@ import {
 } from './state-machine.ts'
 import { CourseError } from './errors.ts'
 import { registerCourseCommand } from './command.ts'
-import { executeCourseLabCode } from './lab-runner.ts'
+import { canonicalLabLanguage, executeCourseLabCode } from './lab-runner.ts'
 import { registerCoursePrompts, registerCourseSkills } from './prompts.ts'
 import { forkCourseQaSession, serializeHostQaContext } from './qa-fork.ts'
 import { CourseRemoteController } from './remote.ts'
@@ -652,14 +652,76 @@ export class CourseService extends Service {
 
   /**
    * Execute a learner's edited hands-on lab buffer through Host `ctx.shell` when available.
+   * Verifies that the Session is in an active lab-runnable phase (`TEACHING`, `CHECKPOINT`,
+   * or `COMPLETED`), that the target file belongs to a mounted runnable lab (or legacy code
+   * buffer), and that the requested language matches the mounted file's canonical language.
    * @param session - active course Session.
    * @param input - file path, language, code buffer, optional module id, and abort signal.
    * @returns captured stdout/stderr/exit code and runner classification.
    */
   runLabCode(session: Session, input: RunLabCodeInput): Promise<CourseRunLabValue> {
+    this.assertActive('runLabCode')
+    const current = this.getState(session)
+    if (current.phase !== 'TEACHING' && current.phase !== 'CHECKPOINT' && current.phase !== 'COMPLETED') {
+      throw new CourseError(
+        `lab execution is not allowed in phase "${current.phase}"`,
+        'COURSE_INVALID_TRANSITION',
+      )
+    }
+    const requestedLang = canonicalLabLanguage(input.language)
+    if (requestedLang === null) {
+      throw new CourseError(
+        `live host execution is not permitted for language "${input.language}"`,
+        'COURSE_INVALID_INPUT',
+      )
+    }
+
+    let matchedFileLanguage: string | undefined
+    if (input.moduleId !== undefined) {
+      const mod = current.stage?.modules[input.moduleId]
+      if (mod === undefined || mod.kind !== 'lab' || !mod.runnable) {
+        throw new CourseError(
+          `module "${input.moduleId}" is not a mounted runnable lab on the course stage`,
+          'COURSE_INVALID_INPUT',
+        )
+      }
+      const mountedFile = mod.files[input.filePath]
+      if (mountedFile === undefined) {
+        throw new CourseError(
+          `file "${input.filePath}" is not mounted in lab module "${input.moduleId}"`,
+          'COURSE_INVALID_INPUT',
+        )
+      }
+      matchedFileLanguage = mountedFile.language
+    } else {
+      const modules = Object.values(current.stage?.modules ?? {})
+      for (const mod of modules) {
+        if (mod.kind === 'lab' && mod.runnable && mod.files[input.filePath] !== undefined) {
+          matchedFileLanguage = mod.files[input.filePath]?.language
+          break
+        }
+      }
+      if (matchedFileLanguage === undefined) {
+        matchedFileLanguage = current.code.files[input.filePath]?.language
+      }
+      if (matchedFileLanguage === undefined) {
+        throw new CourseError(
+          `file "${input.filePath}" is not mounted in any runnable course lab`,
+          'COURSE_INVALID_INPUT',
+        )
+      }
+    }
+
+    if (canonicalLabLanguage(matchedFileLanguage) !== requestedLang) {
+      throw new CourseError(
+        `requested lab language "${input.language}" does not match mounted file language "${matchedFileLanguage}"`,
+        'COURSE_INVALID_INPUT',
+      )
+    }
+
     return executeCourseLabCode(this.ownerCtx, {
       session,
-      language: input.language,
+      language: requestedLang,
       content: input.content,
       maxCodeBytes: this.config.maxCodeBytes,
       timeoutMs: this.config.labRunTimeoutMs,
@@ -988,9 +1050,18 @@ export class CourseService extends Service {
           this.activeQaHandles.set(session.id, { qaSessionId: resolvedQaSessionId, handle: forkedHandle })
         }
         const agent = this.ctx.get('agents')?.get(session.id)
-        if (agent !== undefined && agent.status === 'running') {
-          agent.cancel({ kind: 'hook', reason: 'course-paused-qa' }, { keepInbox: true })
-          this.qaInterruptedSessions.add(session)
+        if (agent !== undefined) {
+          if (agent.status === 'running') {
+            agent.cancel({ kind: 'hook', reason: 'course-paused-qa' }, { keepInbox: true })
+            this.qaInterruptedSessions.add(session)
+          }
+          // Remove queued course-generated followups while preserving learner-typed messages
+          // so DSH 0.4.0's idle "Resume queue" control cannot wake the paused lesson early.
+          for (const queued of [...agent.inbox.nextTurn, ...agent.inbox.nextStep]) {
+            if (queued.source.kind === 'course') {
+              agent.inbox.remove(queued.id)
+            }
+          }
         }
         return result
       } catch (error) {

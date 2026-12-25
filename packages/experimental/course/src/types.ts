@@ -1318,6 +1318,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'course/fork-failed': { readonly reason: string }
     /** Speech synthesis failed or no synthesis provider is available on the Host. */
     'course/synthesis-failed': { readonly reason: string; readonly code?: SynthesisFailureCode }
+    /** A privileged or owner-scoped course Remote method was invoked by a non-owner principal. */
+    'course/owner-only': { readonly method: string }
   }
 }
 

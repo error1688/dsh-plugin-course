@@ -2,7 +2,7 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import type { Agent, AgentFactory, AgentHandle, CreateAgentFromDataOptions, ModelSelection } from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentFactory, AgentHandle, AgentStartOptions, ModelSelection } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import { buildSessionHeader, SessionId } from '@deepseek-ai/dsh-session'
@@ -387,21 +387,22 @@ describe('Phase 7 Round 1: lifecycle tools, phase prompts, skill, sim check, and
     const createdChildren: {
       readonly agent: Agent
       readonly childCtx: Context
-      readonly options: CreateAgentFromDataOptions
+      readonly options: AgentStartOptions
     }[] = []
 
     const testFactory: AgentFactory = {
-      async createAgent() { throw new Error('unexpected createAgent') },
-      async resume() { throw new Error('unexpected resume') },
-      async createFromData(ownerCtx, data, options): Promise<AgentHandle> {
-        const childSession = (ctx.sessions as SessionStore).prepare(data, { mode: options.mode })
+      async start(ownerCtx, request): Promise<AgentHandle> {
+        if (request.kind !== 'data') {
+          throw new Error(`unexpected AgentFactory.start kind: ${request.kind}`)
+        }
+        const childSession = (ctx.sessions as SessionStore).prepare(request.data, { mode: 'create' })
         const leaveSession = ctx.sessions.enter(childSession)
         ctx.sessions.announce(childSession)
         const childCtx = ownerCtx.extend()
         const child = makeStubAgent(childCtx, childSession)
-        await options.setup?.(childCtx, child.agent)
+        await request.setup?.(childCtx, child.agent)
         const leaveAgent = ctx.agents.enter(child.agent)
-        createdChildren.push({ agent: child.agent, childCtx, options })
+        createdChildren.push({ agent: child.agent, childCtx, options: request })
         return {
           agent: child.agent,
           async dispose() {

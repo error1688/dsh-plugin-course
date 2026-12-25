@@ -62,7 +62,7 @@ function installMountingRemote(ctx: Context, namespaces: Record<string, object>)
   }
   ctx.provide('remote', remoteObj as never)
   for (const [name, ns] of Object.entries(namespaces)) {
-    ctx.provide(`remote.${name}` as never, ns as never)
+    ctx.provide(`remote:${name}` as never, ns as never)
   }
   return { mounted, unmounted }
 }

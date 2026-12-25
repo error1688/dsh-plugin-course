@@ -13,6 +13,13 @@ import type { SynthesisAvailability, SynthesisProvider, SynthesisProviderId } fr
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
+import type { PeerId, Principal, RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
+
+declare module '@deepseek-ai/dsh-typert-protocol' {
+  interface PrincipalMap {
+    'course-test-viewer': { readonly kind: 'course-test-viewer'; readonly viewer: string }
+  }
+}
 import CourseService from '../src/index.ts'
 import { CourseRemoteController } from '../src/remote.ts'
 import { courseStateSchema } from '../src/projection.ts'
@@ -38,14 +45,15 @@ async function setupRemoteHost(options: { withTts?: boolean } = {}) {
 
   const createdChildren: { readonly session: Session; readonly followup: ReturnType<typeof vi.fn> }[] = []
   const factory: AgentFactory = {
-    async createAgent() { throw new Error('unexpected createAgent') },
-    async resume() { throw new Error('unexpected resume') },
-    async createFromData(ownerCtx, data, opts): Promise<AgentHandle> {
-      const childSession = (ctx.sessions as SessionStore).prepare(data, { mode: opts.mode })
+    async start(ownerCtx, request): Promise<AgentHandle> {
+      if (request.kind !== 'data') {
+        throw new Error(`unexpected AgentFactory.start kind: ${request.kind}`)
+      }
+      const childSession = (ctx.sessions as SessionStore).prepare(request.data, { mode: 'create' })
       const leaveSession = ctx.sessions.enter(childSession)
       ctx.sessions.announce(childSession)
       const child = makeStubAgent(ownerCtx, childSession, 'idle')
-      await opts.setup?.(ownerCtx, child.agent)
+      await request.setup?.(ownerCtx, child.agent)
       const leaveAgent = ctx.agents.enter(child.agent)
       createdChildren.push({ session: childSession, followup: child.followup })
       return {
@@ -575,5 +583,50 @@ describe('Phase 5 Round 1: CourseRemoteController & ordered beatFrames projectio
     expect(frames).toHaveLength(1)
     expect(frames[0]?.sampleRate).toBe(24_000)
     expect(Buffer.from(frames[0]?.pcm ?? '', 'base64').byteLength).toBe(9_600)
+  })
+
+  it('rejects non-owner principals on privileged course Remote methods', async () => {
+    const { ctx, mainId } = await setupRemoteHost()
+    const signal = new AbortController().signal
+    const asPrincipal = (principal: Principal) => ctx.extend({
+      invocation: {
+        request: { namespace: 'course', method: 'runLabCode', args: {} },
+        service: 'courseRemote',
+        peer: {
+          id: 'course-viewer-peer' as PeerId,
+          ctx,
+          principal,
+          interactions: 'answer',
+          signal,
+          dispose: async () => {},
+        },
+        signal,
+        uplink: <In>(): AsyncIterable<In> => ({
+          [Symbol.asyncIterator]: () => ({ next: async () => ({ done: true, value: undefined }) }),
+        }),
+      } satisfies RemoteInvocation,
+    }).courseRemote
+    const ownerRemote = asPrincipal({ kind: 'owner' })
+    expect(await ownerRemote.getBrainSnapshot()).toBeDefined()
+    const viewerRemote = asPrincipal({ kind: 'course-test-viewer', viewer: 'student-2' })
+    await expectRemoteError(
+      viewerRemote.runLabCode(
+        { sessionId: mainId, filePath: 'a.py', language: 'python', content: 'print(1)' },
+        signal,
+      ),
+      'course/owner-only',
+    )
+    await expectRemoteError(
+      viewerRemote.scheduleReview({ dailyTime: '20:00' }, signal),
+      'course/owner-only',
+    )
+    await expectRemoteError(
+      viewerRemote.getBrainSnapshot(),
+      'course/owner-only',
+    )
+    await expectRemoteError(
+      viewerRemote.startCourse({ sessionId: mainId, topic: 'Bypass' }),
+      'course/owner-only',
+    )
   })
 })

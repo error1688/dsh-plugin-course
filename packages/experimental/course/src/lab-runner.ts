@@ -61,46 +61,75 @@ const PYTHON_SQLITE_DRIVER = [
 ].join('\n')
 
 /**
+ * Normalize a lab language alias into its canonical host-runner key.
+ * Shell languages (`bash`, `sh`, `shell`) are intentionally excluded so the
+ * interactive lab runner never acts as an unapproved host shell primitive.
+ * @param language - logical language name or alias.
+ * @returns canonical language identifier, or `null` when unsupported for host execution.
+ */
+export function canonicalLabLanguage(language: string): string | null {
+  switch (language.trim().toLowerCase()) {
+    case 'python':
+    case 'py':
+      return 'python'
+    case 'javascript':
+    case 'js':
+    case 'mjs':
+    case 'jsx':
+      return 'javascript'
+    case 'typescript':
+    case 'ts':
+    case 'tsx':
+      return 'typescript'
+    case 'sql':
+    case 'sqlite':
+      return 'sql'
+    case 'rust':
+    case 'rs':
+      return 'rust'
+    case 'go':
+    case 'golang':
+      return 'go'
+    case 'c':
+      return 'c'
+    case 'cpp':
+    case 'c++':
+    case 'cc':
+    case 'cxx':
+      return 'cpp'
+    default:
+      return null
+  }
+}
+
+/**
  * Resolve a fixed, stdin-driven sandbox command for the requested language.
  * @param language - logical language name (e.g. `python`, `sql`, `rust`, `typescript`).
  * @returns fixed command template, or `null` when the language is unsupported.
  */
 export function resolveLabCommand(language: string): LabCommandSpec | null {
-  const normalized = language.trim().toLowerCase()
-  switch (normalized) {
+  const canonical = canonicalLabLanguage(language)
+  switch (canonical) {
     case 'python':
-    case 'py':
       return { command: 'python3 -', displayCommand: 'python3' }
     case 'javascript':
-    case 'js':
-    case 'mjs':
-    case 'jsx':
       return { command: 'node --input-type=module', displayCommand: 'node' }
     case 'typescript':
-    case 'ts':
-    case 'tsx':
       return {
         command: 'node --experimental-strip-types --input-type=module-typescript',
         displayCommand: 'node --experimental-strip-types',
       }
     case 'sql':
-    case 'sqlite':
       return {
         command: `python3 -c ${shellSingleQuote(PYTHON_SQLITE_DRIVER)}`,
         displayCommand: 'sqlite3 (in-memory)',
       }
-    case 'bash':
-    case 'sh':
-    case 'shell':
-      return { command: 'bash -s', displayCommand: 'bash' }
     case 'rust':
-    case 'rs':
       return {
         command: 'd=$(mktemp -d) && trap "rm -rf \\"$d\\"" EXIT && cat > "$d/main.rs" && rustc "$d/main.rs" -o "$d/main" && "$d/main"',
         displayCommand: 'rustc && ./main',
       }
     case 'go':
-    case 'golang':
       return {
         command: 'd=$(mktemp -d) && trap "rm -rf \\"$d\\"" EXIT && cat > "$d/main.go" && go run "$d/main.go"',
         displayCommand: 'go run main.go',
@@ -111,9 +140,6 @@ export function resolveLabCommand(language: string): LabCommandSpec | null {
         displayCommand: 'cc && ./main',
       }
     case 'cpp':
-    case 'c++':
-    case 'cc':
-    case 'cxx':
       return {
         command: 'd=$(mktemp -d) && trap "rm -rf \\"$d\\"" EXIT && cat > "$d/main.cpp" && c++ -std=c++17 "$d/main.cpp" -o "$d/main" && "$d/main"',
         displayCommand: 'c++ && ./main',
@@ -121,6 +147,12 @@ export function resolveLabCommand(language: string): LabCommandSpec | null {
     default:
       return null
   }
+}
+
+function truncateUtf8ToBytes(text: string, maxBytes: number): string {
+  if (utf8ByteLength(text) <= maxBytes) return text
+  const truncated = Buffer.from(text, 'utf8').subarray(0, maxBytes).toString('utf8')
+  return `${truncated}\n[output truncated to ${maxBytes} bytes]`
 }
 
 /**
@@ -183,24 +215,34 @@ export async function executeCourseLabCode(
     ?? (input.session === undefined
       ? undefined
       : (ctx.get('workingDirectory')?.get(input.session) ?? input.session.header.cwd))
-  const sandboxPolicy = input.sandboxPolicy
+  const resolvedSandboxPolicy = input.sandboxPolicy
     ?? (input.session === undefined
       ? undefined
       : ctx.get('sandboxPolicy')?.resolve({ session: input.session }))
+  // Clamp workspace-write to read-only so interactive lab runs cannot mutate workspace files
+  // while still honoring an explicit session-level danger-full-access grant when configured.
+  const sandboxPolicy = resolvedSandboxPolicy?.mode === 'workspace-write'
+    ? { ...resolvedSandboxPolicy, mode: 'read-only' as const }
+    : resolvedSandboxPolicy
+  const outputBudget = input.maxOutputBytes ?? LAB_RUN_MAX_OUTPUT_BYTES
+
+  ctx.logger.info(
+    `course: executing host lab (${commandSpec.displayCommand}, mode=${sandboxPolicy?.mode ?? 'default'}, session=${input.session?.id ?? 'unbound'})`,
+  )
 
   const spec = shell.resolve({
     command: commandSpec.command,
     stdin: input.content,
     timeoutMs: input.timeoutMs ?? LAB_RUN_TIMEOUT_MS,
     onExpiry: 'kill',
-    stdoutMaxBytes: input.maxOutputBytes ?? LAB_RUN_MAX_OUTPUT_BYTES,
+    stdoutMaxBytes: outputBudget,
     ...(workdir === undefined ? {} : { workdir }),
     ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }),
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   })
   const execution = await shell.execute(spec)
   const result = await execution.result()
-  let stderrText = result.stderr.text
+  let stderrText = truncateUtf8ToBytes(result.stderr.text, outputBudget)
   if (result.timedOut) {
     const suffix = `Execution timed out after ${result.timeoutMs} ms.`
     stderrText = stderrText.length > 0 ? `${stderrText}\n${suffix}` : suffix
@@ -212,7 +254,7 @@ export async function executeCourseLabCode(
     runner: 'host-shell',
     runOutput: {
       command: commandSpec.displayCommand,
-      stdout: result.stdout.text,
+      stdout: truncateUtf8ToBytes(result.stdout.text, outputBudget),
       stderr: stderrText,
       exit_code: result.exitCode ?? (result.timedOut ? 124 : 1),
     },

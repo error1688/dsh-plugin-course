@@ -43,7 +43,7 @@ interface StandaloneOptions {
   version: string
 }
 
-const DEFAULT_REPO = 'deepseek-ai/dsh-plugin-course'
+const DEFAULT_REPO = 'error1688/dsh-plugin-course'
 
 const REQUIRED_LIB_FILES = [
   'index.js',
@@ -69,6 +69,7 @@ function parseArgs(argv: readonly string[]): StandaloneOptions {
 
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i]
+    if (token === undefined) continue
     if (token === '--repo') {
       const value = argv[i + 1]
       if (value === undefined || value.startsWith('--')) {
@@ -196,9 +197,9 @@ function buildStandaloneReadme(repo: string, dshRange: string): string {
   return [
     '# @deepseek-ai/dsh-course',
     '',
-    'Standalone interactive math and programming course plugin bundle for DeepSeek Harness (DSH).',
+    'Standalone interactive multi-subject course plugin bundle for DeepSeek Harness (DSH).',
     '',
-    'This package combines the course runtime plugin (`@deepseek-ai/dsh-course`), its tri-pane Web client stage, teaching skill, and Cordis bundle patch (`cordis.patch.yml`) with prebuilt `lib/` artifacts so DSH can install it directly from Git without executing build scripts.',
+    'This package combines the course runtime plugin (`@deepseek-ai/dsh-course`), its Web client stage, Learning Hub, pedagogy skills, and Cordis bundle patch (`cordis.patch.yml`) with prebuilt `lib/` artifacts so DSH can install it directly from Git without executing build scripts.',
     '',
     '## Compatibility',
     '',
@@ -207,16 +208,16 @@ function buildStandaloneReadme(repo: string, dshRange: string): string {
     '',
     '## Install in DSH',
     '',
-    'Pin a full 40-character commit SHA from this repository so `dsh plugin update` tracks updates cleanly:',
-    '',
-    '```sh',
-    `dsh plugin --profile web add github:${repo}#<40-char-commit>`,
-    '```',
-    '',
-    'If this package lives in a subdirectory of the repository (for example `dist-standalone`), append `&path:<subdir>` (note the colon):',
+    'Pin a full 40-character commit SHA (required for in-app Git updates in DSH 0.4+) or install a release tag:',
     '',
     '```sh',
     `dsh plugin --profile web add "github:${repo}#<40-char-commit>&path:dist-standalone"`,
+    '```',
+    '',
+    'Or install from a specific tag:',
+    '',
+    '```sh',
+    `dsh plugin --profile web add "github:${repo}#<tag>&path:dist-standalone"`,
     '```',
     '',
     '## Manage or remove',
@@ -370,6 +371,7 @@ function main(): void {
       'lib/types/**/*.d.ts',
     ],
     dsh: {
+      manifestVersion: 1,
       bundle: bundleManifest.dsh?.bundle ?? { patch: './cordis.patch.yml' },
       ...(courseManifest.dsh?.client === undefined ? {} : { client: courseManifest.dsh.client }),
     },

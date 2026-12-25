@@ -13,16 +13,16 @@ export declare const whiteboardSpecSchema: z.ZodObject<{
     width: z.ZodOptional<z.ZodNumber>;
     height: z.ZodOptional<z.ZodNumber>;
     grid: z.ZodOptional<z.ZodEnum<{
-        calligraphy: "calligraphy";
-        dots: "dots";
         none: "none";
-        perspective: "perspective";
-        "rule-of-thirds": "rule-of-thirds";
+        dots: "dots";
         square: "square";
+        "rule-of-thirds": "rule-of-thirds";
+        perspective: "perspective";
+        calligraphy: "calligraphy";
     }>>;
     background: z.ZodOptional<z.ZodEnum<{
-        dark: "dark";
         light: "light";
+        dark: "dark";
         paper: "paper";
     }>>;
     referenceImageUrl: z.ZodOptional<z.ZodString>;
@@ -31,12 +31,12 @@ export declare const whiteboardSpecSchema: z.ZodObject<{
     strokes: z.ZodOptional<z.ZodArray<z.ZodObject<{
         id: z.ZodString;
         kind: z.ZodEnum<{
-            arrow: "arrow";
-            ellipse: "ellipse";
-            line: "line";
-            path: "path";
-            rect: "rect";
             text: "text";
+            path: "path";
+            line: "line";
+            arrow: "arrow";
+            rect: "rect";
+            ellipse: "ellipse";
         }>;
         points: z.ZodOptional<z.ZodArray<z.ZodTuple<[z.ZodNumber, z.ZodNumber], null>>>;
         x: z.ZodOptional<z.ZodNumber>;
@@ -59,9 +59,9 @@ export declare const whiteboardSpecSchema: z.ZodObject<{
 export declare const mindmapSpecSchema: z.ZodObject<{
     rootId: z.ZodString;
     layout: z.ZodOptional<z.ZodEnum<{
-        radial: "radial";
-        "tree-down": "tree-down";
         "tree-right": "tree-right";
+        "tree-down": "tree-down";
+        radial: "radial";
     }>>;
     nodes: z.ZodArray<z.ZodObject<{
         id: z.ZodString;
@@ -118,8 +118,8 @@ export declare const timelineSpecSchema: z.ZodObject<{
     }, z.core.$strict>>>;
     activeEventId: z.ZodOptional<z.ZodString>;
     quizMode: z.ZodOptional<z.ZodEnum<{
-        explore: "explore";
         sort: "sort";
+        explore: "explore";
     }>>;
 }, z.core.$strict>;
 /** Strict Zod v4 schema for `practice_cards` widget specs. */
@@ -200,12 +200,12 @@ export declare const roleplaySpecSchema: z.ZodObject<{
     sceneTitle: z.ZodString;
     setting: z.ZodString;
     backdropStyle: z.ZodOptional<z.ZodEnum<{
-        airport: "airport";
-        cafe: "cafe";
-        clinic: "clinic";
-        custom: "custom";
-        office: "office";
         stage: "stage";
+        custom: "custom";
+        cafe: "cafe";
+        office: "office";
+        airport: "airport";
+        clinic: "clinic";
         study: "study";
     }>>;
     backdropImageUrl: z.ZodOptional<z.ZodString>;
@@ -227,8 +227,8 @@ export declare const roleplaySpecSchema: z.ZodObject<{
         id: z.ZodString;
         speaker: z.ZodEnum<{
             learner: "learner";
-            narrator: "narrator";
             partner: "partner";
+            narrator: "narrator";
         }>;
         text: z.ZodString;
         translation: z.ZodOptional<z.ZodString>;

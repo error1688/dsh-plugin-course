@@ -1,8 +1,8 @@
 diff --git a/apps/cli/package.json b/apps/cli/package.json
-index 9430cb23..02b02407 100644
+index 89834d62..fe2a3c83 100644
 --- a/apps/cli/package.json
 +++ b/apps/cli/package.json
-@@ -105,6 +105,7 @@
+@@ -103,6 +103,7 @@
      "@deepseek-ai/dsh-agent-preset": "workspace:*",
      "@deepseek-ai/dsh-experimental-voice-input-bundle": "workspace:*",
      "@deepseek-ai/dsh-read-aloud-bundle": "workspace:*",
@@ -10,11 +10,123 @@ index 9430cb23..02b02407 100644
      "@deepseek-ai/dsh-experimental-auto-review": "workspace:*",
      "@deepseek-ai/dsh-experimental-cot-translation-bundle": "workspace:*",
      "@deepseek-ai/dsh-experimental-badge-skill-bundle": "workspace:*",
+diff --git a/docs/config-catalog.md b/docs/config-catalog.md
+index 820a25e9..dff8b187 100644
+--- a/docs/config-catalog.md
++++ b/docs/config-catalog.md
+@@ -1154,6 +1154,43 @@ export interface Config {
+ ```
+ <!-- END GENERATED config-catalog:@deepseek-ai/dsh-cordis-host-runner -->
+ 
++<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-course -->
++<a id="deepseek-aidsh-course"></a>
++
++## `@deepseek-ai/dsh-course`
++
++- `inject`: `sessions` · `sessionProjections` · `tools`
++- `source`: [`packages/experimental/course/src/types.ts`](../packages/experimental/course/src/types.ts)
++
++```ts config-catalog
++/** Configurable runtime bounds for course tools and state payloads. */
++export interface CourseConfig {
++  /** Maximum UTF-8 byte size for one LaTeX step. */
++  readonly maxLatexBytes: number
++  /** Maximum UTF-8 byte size for one code buffer. */
++  readonly maxCodeBytes: number
++  /** Maximum UTF-8 byte size for one interactive simulation HTML bundle. */
++  readonly maxSimBundleBytes: number
++  /** Maximum character count for one spoken script beat. */
++  readonly maxSpokenScriptChars: number
++  /** Maximum decoded WAV byte length accepted by `course.transcribeVoice`. */
++  readonly sttMaxWavBytes: number
++  /** Maximum WAV recording duration in seconds accepted by `course.transcribeVoice`. */
++  readonly sttMaxDurationSeconds: number
++  /** Execution timeout in milliseconds for Host `ctx.shell` lab runs. */
++  readonly labRunTimeoutMs: number
++  /** Maximum captured stdout/stderr bytes for Host `ctx.shell` lab runs. */
++  readonly labRunMaxOutputBytes: number
++  /** Maximum decoded image bytes accepted for widget visual snapshots. */
++  readonly widgetSnapshotMaxBytes: number
++  /** Whether to disclose legacy STEM stage tools (`math_append_step`, `code_apply_patch`, `stage_mount_sim`) during teaching. */
++  readonly enableLegacyStemTools: boolean
++  /** Optional filesystem directory containing user-authored Markdown pedagogy skills (empty string disables). */
++  readonly customSkillsDir: string
++}
++```
++<!-- END GENERATED config-catalog:@deepseek-ai/dsh-course -->
++
+ <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-credentials-local -->
+ <a id="deepseek-aidsh-credentials-local"></a>
+ 
+@@ -6854,6 +6891,7 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
+ | `@deepseek-ai/dsh-client-test-runtime` | — | [`packages/test-support/client-runtime/src/index.ts`](../packages/test-support/client-runtime/src/index.ts) |
+ | `@deepseek-ai/dsh-client-web` | — | [`packages/client/web/src/index.ts`](../packages/client/web/src/index.ts) |
+ | `@deepseek-ai/dsh-cmdline` | — | [`packages/boot/cmdline/src/index.ts`](../packages/boot/cmdline/src/index.ts) |
++| `@deepseek-ai/dsh-course-bundle` | — | [`packages/experimental/course-bundle/src/index.ts`](../packages/experimental/course-bundle/src/index.ts) |
+ | `@deepseek-ai/dsh-deque` | — | [`packages/util/deque/src/index.ts`](../packages/util/deque/src/index.ts) |
+ | `@deepseek-ai/dsh-error` | — | [`packages/util/error/src/index.ts`](../packages/util/error/src/index.ts) |
+ | `@deepseek-ai/dsh-experimental-badge-skill-bundle` | — | [`packages/experimental/badge-skill-bundle/src/index.ts`](../packages/experimental/badge-skill-bundle/src/index.ts) |
+diff --git a/docs/config-catalog.zh.md b/docs/config-catalog.zh.md
+index 5c942e12..eb5ece96 100644
+--- a/docs/config-catalog.zh.md
++++ b/docs/config-catalog.zh.md
+@@ -1156,6 +1156,43 @@ export interface Config {
+ ```
+ <!-- END GENERATED config-catalog:@deepseek-ai/dsh-cordis-host-runner -->
+ 
++<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-course -->
++<a id="deepseek-aidsh-course"></a>
++
++## `@deepseek-ai/dsh-course`
++
++- `inject`: `sessions` · `sessionProjections` · `tools`
++- `source`: [`packages/experimental/course/src/types.ts`](../packages/experimental/course/src/types.ts)
++
++```ts config-catalog
++/** Configurable runtime bounds for course tools and state payloads. */
++export interface CourseConfig {
++  /** Maximum UTF-8 byte size for one LaTeX step. */
++  readonly maxLatexBytes: number
++  /** Maximum UTF-8 byte size for one code buffer. */
++  readonly maxCodeBytes: number
++  /** Maximum UTF-8 byte size for one interactive simulation HTML bundle. */
++  readonly maxSimBundleBytes: number
++  /** Maximum character count for one spoken script beat. */
++  readonly maxSpokenScriptChars: number
++  /** Maximum decoded WAV byte length accepted by `course.transcribeVoice`. */
++  readonly sttMaxWavBytes: number
++  /** Maximum WAV recording duration in seconds accepted by `course.transcribeVoice`. */
++  readonly sttMaxDurationSeconds: number
++  /** Execution timeout in milliseconds for Host `ctx.shell` lab runs. */
++  readonly labRunTimeoutMs: number
++  /** Maximum captured stdout/stderr bytes for Host `ctx.shell` lab runs. */
++  readonly labRunMaxOutputBytes: number
++  /** Maximum decoded image bytes accepted for widget visual snapshots. */
++  readonly widgetSnapshotMaxBytes: number
++  /** Whether to disclose legacy STEM stage tools (`math_append_step`, `code_apply_patch`, `stage_mount_sim`) during teaching. */
++  readonly enableLegacyStemTools: boolean
++  /** Optional filesystem directory containing user-authored Markdown pedagogy skills (empty string disables). */
++  readonly customSkillsDir: string
++}
++```
++<!-- END GENERATED config-catalog:@deepseek-ai/dsh-course -->
++
+ <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-credentials-local -->
+ <a id="deepseek-aidsh-credentials-local"></a>
+ 
+@@ -6856,6 +6893,7 @@ export interface Config {
+ | `@deepseek-ai/dsh-client-test-runtime` | — | [`packages/test-support/client-runtime/src/index.ts`](../packages/test-support/client-runtime/src/index.ts) |
+ | `@deepseek-ai/dsh-client-web` | — | [`packages/client/web/src/index.ts`](../packages/client/web/src/index.ts) |
+ | `@deepseek-ai/dsh-cmdline` | — | [`packages/boot/cmdline/src/index.ts`](../packages/boot/cmdline/src/index.ts) |
++| `@deepseek-ai/dsh-course-bundle` | — | [`packages/experimental/course-bundle/src/index.ts`](../packages/experimental/course-bundle/src/index.ts) |
+ | `@deepseek-ai/dsh-deque` | — | [`packages/util/deque/src/index.ts`](../packages/util/deque/src/index.ts) |
+ | `@deepseek-ai/dsh-error` | — | [`packages/util/error/src/index.ts`](../packages/util/error/src/index.ts) |
+ | `@deepseek-ai/dsh-experimental-badge-skill-bundle` | — | [`packages/experimental/badge-skill-bundle/src/index.ts`](../packages/experimental/badge-skill-bundle/src/index.ts) |
 diff --git a/packages/experimental/README.md b/packages/experimental/README.md
-index 38d3d949..f6e1ee04 100644
+index 0f344b0a..e763940f 100644
 --- a/packages/experimental/README.md
 +++ b/packages/experimental/README.md
-@@ -82,6 +82,8 @@ Promotion requires a named product role, documented public behavior and limitati
+@@ -80,6 +80,8 @@ Promotion requires a named product role, documented public behavior and limitati
  | [`claude-code-mods`](claude-code-mods/README.md) | Run Claude Code mods as plugins: their hook chains on harness extension points and a band above the prompt | `ctx.claudeCodeMods` |
  | [`client-ui-claude-code-mods`](client-ui-claude-code-mods/README.md) | The Web band that draws a mod's tree above the prompt and sends button clicks back | — |
  | [`timeline`](timeline/README.md) | Task trees, progress bars, and interval reports for the current session | `ctx.timeline` |
@@ -24,10 +136,10 @@ index 38d3d949..f6e1ee04 100644
  | [`computer-use-cua-driver-native`](computer-use-cua-driver-native/README.md) | Embed the Cua Driver native npm runtime | `ctx.computerUse` |
  | [`browser-use-playwright-mcp`](browser-use-playwright-mcp/README.md) | Playwright browser tools over MCP | `ctx.browserUse` |
 diff --git a/packages/experimental/README.zh.md b/packages/experimental/README.zh.md
-index 112256f4..ba3150d8 100644
+index 4e6aa130..3a11acbf 100644
 --- a/packages/experimental/README.zh.md
 +++ b/packages/experimental/README.zh.md
-@@ -82,6 +82,8 @@ kind: "package-group"
+@@ -80,6 +80,8 @@ kind: "package-group"
  | [`claude-code-mods`](claude-code-mods/README.zh.md) | 把 Claude Code 模组作为插件运行：钩子链落在 harness 扩展点上，并在提示框上方绘制横幅 | `ctx.claudeCodeMods` |
  | [`client-ui-claude-code-mods`](client-ui-claude-code-mods/README.zh.md) | 在提示框上方绘制模组树并把按钮点击发回的 Web 横幅 | — |
  | [`timeline`](timeline/README.zh.md) | 当前会话的任务树、进度条与间隔报告 | `ctx.timeline` |
@@ -37,10 +149,10 @@ index 112256f4..ba3150d8 100644
  | [`computer-use-cua-driver-native`](computer-use-cua-driver-native/README.zh.md) | 嵌入 Cua Driver 原生 npm 运行时 | `ctx.computerUse` |
  | [`browser-use-playwright-mcp`](browser-use-playwright-mcp/README.zh.md) | 通过 MCP 提供 Playwright 浏览器工具 | `ctx.browserUse` |
 diff --git a/packages/util/official-bundles/src/bundles.ts b/packages/util/official-bundles/src/bundles.ts
-index 27a240e9..22c40335 100644
+index ec898c50..4ed5337c 100644
 --- a/packages/util/official-bundles/src/bundles.ts
 +++ b/packages/util/official-bundles/src/bundles.ts
-@@ -74,6 +74,7 @@ export const OPTIONAL_BUNDLES: readonly string[] = [
+@@ -74,6 +74,7 @@ export const OPTIONAL_BUNDLES = [
    '@deepseek-ai/dsh-experimental-session-titles-bundle',
    '@deepseek-ai/dsh-experimental-voice-input-bundle',
    '@deepseek-ai/dsh-read-aloud-bundle',
@@ -49,7 +161,7 @@ index 27a240e9..22c40335 100644
    '@deepseek-ai/dsh-experimental-auto-review',
    '@deepseek-ai/dsh-experimental-inspector-profile',
 diff --git a/packages/util/official-bundles/src/plugin-manager.ts b/packages/util/official-bundles/src/plugin-manager.ts
-index eba57e05..7c44e2e3 100644
+index 525b1702..f9d9b17e 100644
 --- a/packages/util/official-bundles/src/plugin-manager.ts
 +++ b/packages/util/official-bundles/src/plugin-manager.ts
 @@ -59,6 +59,7 @@ export const EXTENSION_BUNDLES: readonly string[] = [
@@ -60,7 +172,7 @@ index eba57e05..7c44e2e3 100644
    '@deepseek-ai/dsh-experimental-terminal-bundle',
    '@deepseek-ai/dsh-experimental-cot-translation-bundle',
    '@deepseek-ai/dsh-experimental-session-search',
-@@ -77,6 +78,7 @@ export const EXPERIMENTAL_BUNDLES: ReadonlySet<string> = new Set([
+@@ -76,6 +77,7 @@ export const EXPERIMENTAL_BUNDLES: ReadonlySet<string> = new Set([
    '@deepseek-ai/dsh-experimental-terminal-bundle',
    '@deepseek-ai/dsh-experimental-voice-input-bundle',
    '@deepseek-ai/dsh-read-aloud-bundle',
@@ -69,10 +181,10 @@ index eba57e05..7c44e2e3 100644
    '@deepseek-ai/dsh-experimental-inspector-profile',
    '@deepseek-ai/dsh-experimental-forge-bundle',
 diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
-index bf3fb011..b8b49995 100644
+index 65f1cf91..49717739 100644
 --- a/pnpm-lock.yaml
 +++ b/pnpm-lock.yaml
-@@ -426,6 +426,9 @@ importers:
+@@ -420,6 +420,9 @@ importers:
        '@deepseek-ai/dsh-cordis-client-runner':
          specifier: workspace:*
          version: link:../../packages/extensions/cordis-client-runner
@@ -82,7 +194,7 @@ index bf3fb011..b8b49995 100644
        '@deepseek-ai/dsh-cua-mcp':
          specifier: workspace:*
          version: link:../../packages/computer-use/cua-mcp
-@@ -13300,6 +13303,233 @@ importers:
+@@ -13414,6 +13417,236 @@ importers:
          specifier: ^4.3.2
          version: 4.3.2
  
@@ -218,6 +330,9 @@ index bf3fb011..b8b49995 100644
 +      '@deepseek-ai/dsh-schedule':
 +        specifier: workspace:*
 +        version: link:../../schedule/schedule
++      '@deepseek-ai/dsh-scope':
++        specifier: workspace:*
++        version: link:../../core/scope
 +      '@deepseek-ai/dsh-session':
 +        specifier: workspace:*
 +        version: link:../../core/session
@@ -316,7 +431,7 @@ index bf3fb011..b8b49995 100644
    packages/experimental/exec-host:
      dependencies:
        '@deepseek-ai/dsh-brand':
-@@ -36581,7 +36811,7 @@ snapshots:
+@@ -36600,7 +36833,7 @@ snapshots:
    '@types/body-parser@1.19.6':
      dependencies:
        '@types/connect': 3.4.38
@@ -325,7 +440,7 @@ index bf3fb011..b8b49995 100644
  
    '@types/cacheable-request@6.0.3':
      dependencies:
-@@ -36598,11 +36828,11 @@ snapshots:
+@@ -36617,11 +36850,11 @@ snapshots:
    '@types/compression@1.8.1':
      dependencies:
        '@types/express': 5.0.6
@@ -339,7 +454,7 @@ index bf3fb011..b8b49995 100644
  
    '@types/d3-array@3.2.2': {}
  
-@@ -36735,7 +36965,7 @@ snapshots:
+@@ -36754,7 +36987,7 @@ snapshots:
  
    '@types/express-serve-static-core@5.1.3':
      dependencies:
@@ -348,7 +463,7 @@ index bf3fb011..b8b49995 100644
        '@types/qs': 6.15.1
        '@types/range-parser': 1.2.7
        '@types/send': 1.2.1
-@@ -36802,7 +37032,7 @@ snapshots:
+@@ -36821,7 +37054,7 @@ snapshots:
  
    '@types/node-fetch@2.6.13':
      dependencies:
@@ -357,7 +472,7 @@ index bf3fb011..b8b49995 100644
        form-data: 4.0.6
  
    '@types/node@14.18.63': {}
-@@ -36858,7 +37088,7 @@ snapshots:
+@@ -36877,7 +37110,7 @@ snapshots:
  
    '@types/readable-stream@4.0.24':
      dependencies:
@@ -366,7 +481,7 @@ index bf3fb011..b8b49995 100644
  
    '@types/regenerator-runtime@0.13.8': {}
  
-@@ -36872,12 +37102,12 @@ snapshots:
+@@ -36891,12 +37124,12 @@ snapshots:
  
    '@types/send@1.2.1':
      dependencies:
@@ -381,7 +496,7 @@ index bf3fb011..b8b49995 100644
  
    '@types/spdx-expression-parse@4.0.0': {}
  
-@@ -40803,7 +41033,7 @@ snapshots:
+@@ -40826,7 +41059,7 @@ snapshots:
        '@protobufjs/path': 1.1.2
        '@protobufjs/pool': 1.1.0
        '@protobufjs/utf8': 1.1.1
@@ -390,8 +505,21 @@ index bf3fb011..b8b49995 100644
        long: 5.3.2
  
    protobufjs@8.8.1:
+diff --git a/scripts/check-workspace-constraints.ts b/scripts/check-workspace-constraints.ts
+index 330e9024..6ea16bfe 100644
+--- a/scripts/check-workspace-constraints.ts
++++ b/scripts/check-workspace-constraints.ts
+@@ -230,6 +230,8 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
+   '@deepseek-ai/dsh-client-ui-react': ['lib/client.*.js'],
+   '@deepseek-ai/dsh-client-ui-sidebar-documentpreview': ['lib/client.*.js'],
+   '@deepseek-ai/dsh-client-ui-sidebar-terminal': ['lib/client.*.js'],
++  // The optional course plugin lazy-loads its heavy stage widgets as client chunks and ships its tutor skills.
++  '@deepseek-ai/dsh-course': ['lib/client.*.js', 'skills'],
+   '@deepseek-ai/dsh-client-web': ['lib/**/*.css', 'lib/apply-injections.js'],
+   '@deepseek-ai/dsh-client-ui-theme': ['lib/styles'],
+   // Authentication providers import these Host helpers independently of the mounted directory.
 diff --git a/scripts/experimental-package-policy.ts b/scripts/experimental-package-policy.ts
-index d8a4d628..af5a3606 100644
+index 0a3cd107..15184985 100644
 --- a/scripts/experimental-package-policy.ts
 +++ b/scripts/experimental-package-policy.ts
 @@ -47,6 +47,8 @@ export const EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS: Readonly<Record<string, strin
@@ -404,10 +532,10 @@ index d8a4d628..af5a3606 100644
  
  /** Legacy npm namespace, allowed only in `LEGACY_PREFIXED_EXPERIMENTAL_PACKAGE_DIRECTORIES`. */
 diff --git a/tsconfig.base.json b/tsconfig.base.json
-index 4808ad57..7d877322 100644
+index eb7329b2..760307b6 100644
 --- a/tsconfig.base.json
 +++ b/tsconfig.base.json
-@@ -548,6 +548,8 @@
+@@ -554,6 +554,8 @@
        "@deepseek-ai/dsh-webhook/types": ["./packages/experimental/webhook/src/types.ts"],
        "@deepseek-ai/dsh-cua-animations/client": ["./packages/computer-use/cua-animations/src/client/index.ts"],
        "@deepseek-ai/dsh-app-cast/client": ["./packages/computer-use/app-cast/src/client/index.ts"],
@@ -416,7 +544,7 @@ index 4808ad57..7d877322 100644
        // BEGIN generated package aliases — pnpm run gen-tsconfig-paths
        "@deepseek-ai/dsh-acp": ["./packages/acp/acp/src"],
        "@deepseek-ai/dsh-acp-app": ["./packages/bundle/acp-app/src"],
-@@ -583,6 +585,8 @@
+@@ -589,6 +591,8 @@
        "@deepseek-ai/dsh-compaction-image-offload": ["./packages/compaction/compaction-image-offload/src"],
        "@deepseek-ai/dsh-compaction-tool-result-pruner": ["./packages/compaction/compaction-tool-result-pruner/src"],
        "@deepseek-ai/dsh-config-editor": ["./packages/boot/config-editor/src"],
@@ -426,19 +554,18 @@ index 4808ad57..7d877322 100644
        "@deepseek-ai/dsh-credentials-local": ["./packages/credentials/credentials-local/src"],
        "@deepseek-ai/dsh-cua-animations": ["./packages/computer-use/cua-animations/src"],
 diff --git a/tsconfig.client.json b/tsconfig.client.json
-index 97a7122a..03ae7225 100644
+index 0d1bc6a5..d25e5e78 100644
 --- a/tsconfig.client.json
 +++ b/tsconfig.client.json
-@@ -37,6 +37,8 @@
+@@ -37,6 +37,7 @@
      "packages/*/*/tests/**/*.client.spec.tsx",
      "packages/*/*/tests/**/*.client.tsx",
      "packages/*/*/tests/**/*.client.ts",
 +    "packages/experimental/course/tests/dom-test-helpers.ts",
-+    // Client package outside packages/client with a local CSS module face.
      "packages/extensions/ui-cordis/src/css-modules.d.ts",
      "packages/client/tsdown.client.ts",
      "scripts/client-build-environment.ts",
-@@ -173,6 +175,7 @@
+@@ -169,6 +170,7 @@
      { "path": "./packages/client/ui-settings-agent-loop" },
      { "path": "./packages/computer-use/cua/tsconfig.client.json" },
      { "path": "./packages/experimental/timeline/tsconfig.client.json" },
@@ -447,10 +574,10 @@ index 97a7122a..03ae7225 100644
      { "path": "./packages/client/ui-settings-subagent" },
      { "path": "./packages/client/ui-settings-web-search" },
 diff --git a/tsconfig.host.json b/tsconfig.host.json
-index f34920e2..1fdd944a 100644
+index 4cbe1ea2..61f4f87e 100644
 --- a/tsconfig.host.json
 +++ b/tsconfig.host.json
-@@ -109,6 +109,8 @@
+@@ -108,6 +108,8 @@
      { "path": "./packages/experimental/text-to-speech-deepseek" },
      { "path": "./packages/experimental/read-aloud" },
      { "path": "./packages/experimental/read-aloud-bundle" },
@@ -458,4 +585,4 @@ index f34920e2..1fdd944a 100644
 +    { "path": "./packages/experimental/course-bundle" },
      { "path": "./packages/experimental/plugin-market-bundle" },
      { "path": "./packages/client/locale/tsconfig.host.json" },
-     { "path": "./packages/client/ui-theme/tsconfig.host.json" },
+     { "path": "./packages/client/shortcuts/tsconfig.host.json" },

@@ -1,4 +1,4 @@
-import { Context, Service } from "@deepseek-ai/cordis";
+import { Service } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
 import { HarnessError, createUserMessage } from "@deepseek-ai/dsh-llm";
 import { appendPluginRecord, pluginRecordOf } from "@deepseek-ai/dsh-session-store";
@@ -11,9 +11,10 @@ import { fileURLToPath } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
 import { ToolContextUnavailableError, defineTool } from "@deepseek-ai/dsh-tools";
 import { addAbortListener, once } from "node:events";
-import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
+import { emitAgentEvent, installModelSelection } from "@deepseek-ai/dsh-agent";
+import { scopeTarget } from "@deepseek-ai/dsh-scope";
+import { Remote, RemoteError, TypertRemoteService, principalOf } from "@deepseek-ai/dsh-typert-protocol";
 import { SessionLogOffset, SessionSeq, TOOL_OUTCOME_UNKNOWN } from "@deepseek-ai/dsh-session";
-import { installModelSelection } from "@deepseek-ai/dsh-agent";
 import { Buffer as Buffer$1 } from "node:buffer";
 //#region ../../util/values/lib/index.js
 /**
@@ -4583,48 +4584,65 @@ const PYTHON_SQLITE_DRIVER = [
 	"conn.commit()"
 ].join("\n");
 /**
+* Normalize a lab language alias into its canonical host-runner key.
+* Shell languages (`bash`, `sh`, `shell`) are intentionally excluded so the
+* interactive lab runner never acts as an unapproved host shell primitive.
+* @param language - logical language name or alias.
+* @returns canonical language identifier, or `null` when unsupported for host execution.
+*/
+function canonicalLabLanguage(language) {
+	switch (language.trim().toLowerCase()) {
+		case "python":
+		case "py": return "python";
+		case "javascript":
+		case "js":
+		case "mjs":
+		case "jsx": return "javascript";
+		case "typescript":
+		case "ts":
+		case "tsx": return "typescript";
+		case "sql":
+		case "sqlite": return "sql";
+		case "rust":
+		case "rs": return "rust";
+		case "go":
+		case "golang": return "go";
+		case "c": return "c";
+		case "cpp":
+		case "c++":
+		case "cc":
+		case "cxx": return "cpp";
+		default: return null;
+	}
+}
+/**
 * Resolve a fixed, stdin-driven sandbox command for the requested language.
 * @param language - logical language name (e.g. `python`, `sql`, `rust`, `typescript`).
 * @returns fixed command template, or `null` when the language is unsupported.
 */
 function resolveLabCommand(language) {
-	switch (language.trim().toLowerCase()) {
-		case "python":
-		case "py": return {
+	switch (canonicalLabLanguage(language)) {
+		case "python": return {
 			command: "python3 -",
 			displayCommand: "python3"
 		};
-		case "javascript":
-		case "js":
-		case "mjs":
-		case "jsx": return {
+		case "javascript": return {
 			command: "node --input-type=module",
 			displayCommand: "node"
 		};
-		case "typescript":
-		case "ts":
-		case "tsx": return {
+		case "typescript": return {
 			command: "node --experimental-strip-types --input-type=module-typescript",
 			displayCommand: "node --experimental-strip-types"
 		};
-		case "sql":
-		case "sqlite": return {
+		case "sql": return {
 			command: `python3 -c ${shellSingleQuote(PYTHON_SQLITE_DRIVER)}`,
 			displayCommand: "sqlite3 (in-memory)"
 		};
-		case "bash":
-		case "sh":
-		case "shell": return {
-			command: "bash -s",
-			displayCommand: "bash"
-		};
-		case "rust":
-		case "rs": return {
+		case "rust": return {
 			command: "d=$(mktemp -d) && trap \"rm -rf \\\"$d\\\"\" EXIT && cat > \"$d/main.rs\" && rustc \"$d/main.rs\" -o \"$d/main\" && \"$d/main\"",
 			displayCommand: "rustc && ./main"
 		};
-		case "go":
-		case "golang": return {
+		case "go": return {
 			command: "d=$(mktemp -d) && trap \"rm -rf \\\"$d\\\"\" EXIT && cat > \"$d/main.go\" && go run \"$d/main.go\"",
 			displayCommand: "go run main.go"
 		};
@@ -4632,15 +4650,16 @@ function resolveLabCommand(language) {
 			command: "d=$(mktemp -d) && trap \"rm -rf \\\"$d\\\"\" EXIT && cat > \"$d/main.c\" && cc -std=c11 \"$d/main.c\" -lm -o \"$d/main\" && \"$d/main\"",
 			displayCommand: "cc && ./main"
 		};
-		case "cpp":
-		case "c++":
-		case "cc":
-		case "cxx": return {
+		case "cpp": return {
 			command: "d=$(mktemp -d) && trap \"rm -rf \\\"$d\\\"\" EXIT && cat > \"$d/main.cpp\" && c++ -std=c++17 \"$d/main.cpp\" -o \"$d/main\" && \"$d/main\"",
 			displayCommand: "c++ && ./main"
 		};
 		default: return null;
 	}
+}
+function truncateUtf8ToBytes(text, maxBytes) {
+	if (utf8ByteLength(text) <= maxBytes) return text;
+	return `${Buffer.from(text, "utf8").subarray(0, maxBytes).toString("utf8")}\n[output truncated to ${maxBytes} bytes]`;
 }
 /**
 * Execute learner code in a hands-on course lab through Host `ctx.shell` when available.
@@ -4677,19 +4696,25 @@ async function executeCourseLabCode(ctx, input) {
 		}
 	};
 	const workdir = input.workdir ?? (input.session === void 0 ? void 0 : ctx.get("workingDirectory")?.get(input.session) ?? input.session.header.cwd);
-	const sandboxPolicy = input.sandboxPolicy ?? (input.session === void 0 ? void 0 : ctx.get("sandboxPolicy")?.resolve({ session: input.session }));
+	const resolvedSandboxPolicy = input.sandboxPolicy ?? (input.session === void 0 ? void 0 : ctx.get("sandboxPolicy")?.resolve({ session: input.session }));
+	const sandboxPolicy = resolvedSandboxPolicy?.mode === "workspace-write" ? {
+		...resolvedSandboxPolicy,
+		mode: "read-only"
+	} : resolvedSandboxPolicy;
+	const outputBudget = input.maxOutputBytes ?? 32768;
+	ctx.logger.info(`course: executing host lab (${commandSpec.displayCommand}, mode=${sandboxPolicy?.mode ?? "default"}, session=${input.session?.id ?? "unbound"})`);
 	const spec = shell.resolve({
 		command: commandSpec.command,
 		stdin: input.content,
 		timeoutMs: input.timeoutMs ?? 1e4,
 		onExpiry: "kill",
-		stdoutMaxBytes: input.maxOutputBytes ?? 32768,
+		stdoutMaxBytes: outputBudget,
 		...workdir === void 0 ? {} : { workdir },
 		...sandboxPolicy === void 0 ? {} : { sandboxPolicy },
 		...input.signal === void 0 ? {} : { signal: input.signal }
 	});
 	const result = await (await shell.execute(spec)).result();
-	let stderrText = result.stderr.text;
+	let stderrText = truncateUtf8ToBytes(result.stderr.text, outputBudget);
 	if (result.timedOut) {
 		const suffix = `Execution timed out after ${result.timeoutMs} ms.`;
 		stderrText = stderrText.length > 0 ? `${stderrText}\n${suffix}` : suffix;
@@ -4701,63 +4726,11 @@ async function executeCourseLabCode(ctx, input) {
 		runner: "host-shell",
 		runOutput: {
 			command: commandSpec.displayCommand,
-			stdout: result.stdout.text,
+			stdout: truncateUtf8ToBytes(result.stdout.text, outputBudget),
 			stderr: stderrText,
 			exit_code: result.exitCode ?? (result.timedOut ? 124 : 1)
 		}
 	};
-}
-//#endregion
-//#region ../../core/scope/lib/index.js
-/**
-* Scoped-context primitive: mint a Cordis context that tags registrations with
-* an opaque identity and build routing-only event carriers for that identity.
-*
-* @module @deepseek-ai/dsh-scope
-*/
-/** Context tag written by {@link createScope}. */
-const kScope = Symbol("dsh.scope");
-/** The key associated with each carrier. Presence distinguishes an unkeyed carrier from a non-carrier. */
-const carrierKeys = /* @__PURE__ */ new WeakMap();
-/**
-* The enclosing scope of each key. One relation powers both directions of
-* scope nesting: registration views inherit DOWN the chain (a child scope
-* sees its ancestors' layers — {@link ScopedLayers}), and event admission
-* extends UP it (a listener tagged with an ancestor receives events dispatched
-* to a descendant key — {@link scopeTarget}).
-*/
-const scopeParents = /* @__PURE__ */ new WeakMap();
-/**
-* Read the nearest scope tag inherited by a context.
-* @param ctx - context to inspect.
-* @returns its scope key, or `undefined` for an unscoped context.
-*/
-function scopeOf(ctx) {
-	return ctx[kScope];
-}
-/**
-* Build an opaque receiver that preserves the base filter, admits untagged
-* listeners globally, and admits tagged listeners for a matching key or any
-* of its ancestors ({@link bindScopeParent}): a listener owned by an enclosing
-* scope receives every descendant scope's events, which is what lets one
-* standing composition observe each of the agents composed under it. A tag
-* BELOW the dispatch key stays excluded — events flow up the chain, never
-* down.
-* @param base - subject or service whose existing Cordis filter is preserved.
-* @param key - routed scope identity, or `undefined` for an unscoped subject.
-* @returns a carrier whose subject remains available only through event arguments.
-*/
-function scopeTarget(base, key) {
-	const baseFilter = base[Context.filter];
-	const carrier = { [Context.filter](ctx) {
-		if (baseFilter !== void 0 && !baseFilter.call(base, ctx)) return false;
-		const tag = scopeOf(ctx);
-		if (tag === void 0) return true;
-		for (let cursor = key; cursor !== void 0; cursor = scopeParents.get(cursor)) if (cursor === tag) return true;
-		return false;
-	} };
-	carrierKeys.set(carrier, key);
-	return carrier;
 }
 //#endregion
 //#region ../../interaction/user-questions/lib/index.js
@@ -5505,23 +5478,27 @@ function restoreUserQuestionError(reason) {
 			calls.set(callId, wait);
 			this.waits.set(request.agent, calls);
 			try {
-				try {
-					return await this.ask({
-						...request,
-						signal: wait.signal,
-						wait: {
-							callId,
-							timed: true
-						}
-					});
-				} catch (error) {
-					if (wait.signal.aborted) throw wait.signal.reason;
-					if (error instanceof UserQuestionError && error.code === "NO_PROVIDER") {
-						await wait.done;
-						throw wait.signal.reason;
+				const inner = {
+					...request,
+					signal: wait.signal,
+					wait: {
+						callId,
+						timed: true
 					}
-					throw error;
-				}
+				};
+				this.validateAsk(inner);
+				return await this.withPause(request.agent, request.signal, async () => {
+					try {
+						return await this.executeAsk(inner);
+					} catch (error) {
+						if (wait.signal.aborted) throw wait.signal.reason;
+						if (error instanceof UserQuestionError && error.code === "NO_PROVIDER") {
+							await wait.done;
+							throw wait.signal.reason;
+						}
+						throw error;
+					}
+				});
 			} catch (error) {
 				if (error instanceof UserQuestionError && error.code === "ASK_TIMED_OUT") return {
 					pending: true,
@@ -5555,6 +5532,23 @@ function restoreUserQuestionError(reason) {
 		*   and `code`.
 		*/
 		async ask(request) {
+			this.validateAsk(request);
+			if (request.agent === void 0) return this.executeAsk(request);
+			return this.withPause(request.agent, request.signal, () => this.executeAsk(request));
+		}
+		async withPause(agent, signal, run) {
+			const pauseId = brandString(randomUUID());
+			emitAgentEvent(this.ctx, agent, "agent/paused", { id: pauseId });
+			try {
+				return await run();
+			} finally {
+				emitAgentEvent(this.ctx, agent, "agent/resumed", {
+					id: pauseId,
+					...signal?.aborted ? { cancelled: true } : {}
+				});
+			}
+		}
+		validateAsk(request) {
 			if (request.signal?.aborted) throw abortedQuestion();
 			if (request.questions.length === 0) throw new UserQuestionError("ask_user_question requires at least one question", "EMPTY_QUESTIONS");
 			const agent = request.agent;
@@ -5585,9 +5579,13 @@ function restoreUserQuestionError(reason) {
 					if (options.length !== labels.length) throw new UserQuestionError(`approval question ${question.id} requires ${labels.length} options matching its actions; received ${options.length}`, "BAD_INTENT");
 				}
 			}
-			if (request.timeoutMs === void 0) return this.dispatch(request);
+			if (request.timeoutMs !== void 0) validateTimeout(request.timeoutMs);
+		}
+		async executeAsk(request) {
+			const agent = request.agent;
+			if (request.signal?.aborted) throw abortedQuestion();
+			if (request.timeoutMs === void 0) return await this.dispatch(request);
 			const { timeoutMs, ...question } = request;
-			validateTimeout(timeoutMs);
 			const id = brandString(randomUUID());
 			const expired = new UserQuestionError("user question timed out before the user answered", "ASK_TIMED_OUT");
 			const deadline = new QuestionDeadline(timeoutMs, expired);
@@ -7821,11 +7819,13 @@ function registerCourseTools(ctx, service) {
 				const session = requireSession("speak_beat", exec);
 				assertAllowedPhase("speak_beat", service, session, "TEACHING", exec.callId);
 				const currentState = service.getState(session);
+				const requestedModuleId = args.sync_target?.module_id?.trim();
+				if (requestedModuleId !== void 0 && requestedModuleId.length > 0 && currentState.stage?.modules[requestedModuleId] === void 0) throw new CourseError(`sync_target.module_id "${requestedModuleId}" is not mounted on the stage; call stage_present for "${requestedModuleId}" first so visuals stay in sync with narration.`, "COURSE_INVALID_INPUT");
 				let syncTarget;
 				if (args.sync_target !== void 0) {
 					let resolvedPane = args.sync_target.pane;
 					if (resolvedPane === void 0) {
-						const targetModule = args.sync_target.module_id === void 0 ? void 0 : currentState.stage?.modules[args.sync_target.module_id];
+						const targetModule = requestedModuleId === void 0 || requestedModuleId.length === 0 ? void 0 : currentState.stage?.modules[requestedModuleId];
 						resolvedPane = targetModule === void 0 ? currentState.activePane : paneForStageModuleKind(targetModule.kind);
 					}
 					syncTarget = {
@@ -7833,7 +7833,7 @@ function registerCourseTools(ctx, service) {
 						...args.sync_target.math_step_id === void 0 ? {} : { mathStepId: args.sync_target.math_step_id },
 						...args.sync_target.code_lines === void 0 ? {} : { codeLines: args.sync_target.code_lines },
 						...args.sync_target.sim_id === void 0 ? {} : { simId: args.sync_target.sim_id },
-						...args.sync_target.module_id === void 0 ? {} : { moduleId: args.sync_target.module_id },
+						...requestedModuleId === void 0 || requestedModuleId.length === 0 ? {} : { moduleId: requestedModuleId },
 						...args.sync_target.block_id === void 0 ? {} : { blockId: args.sync_target.block_id }
 					};
 				}
@@ -7848,8 +7848,6 @@ function registerCourseTools(ctx, service) {
 				}, exec.callId);
 				const spokenText = args.spoken_script.trim();
 				const advisories = [...collectSpokenScriptAdvisories(spokenText)];
-				const requestedModuleId = args.sync_target?.module_id?.trim();
-				if (requestedModuleId !== void 0 && requestedModuleId.length > 0 && result.state.stage?.modules[requestedModuleId] === void 0) advisories.push(`sync_target.module_id "${requestedModuleId}" is not mounted on the stage; call stage_present first so visuals stay in sync with narration.`);
 				return Promise.resolve({
 					ok: true,
 					beat_id: args.beat_id.trim(),
@@ -8402,6 +8400,7 @@ function renderCoursePhasePrompt(state, sessionOrigin, learnerMemoryContext) {
 				"Follow these strict beat-pacing, stage, and narration rules:",
 				"- Choose the best stage primitive for the subject via `stage_present` / `stage_patch` / `stage_layout`: `widget` (PREFER compact <= 1.5 KB JSON Wave 1 interactive suites: `whiteboard`, `mindmap`, `timeline`, `practice_cards`, `roleplay_stage`, grown incrementally via `stage_patch`), `canvas` (Markdown + KaTeX + parallel translation & clickable term annotations), `lab` (multi-language `observe | editable | fill-blank | diff` hands-on code), `studio` (open sandboxed `html | canvas | svg | webgl | audio` with hot-patchable params), `source` (side-by-side PDF/Office/image/web material grounded via `document_render`), or legacy STEM tools (`math_append_step`, `code_apply_patch`, `stage_mount_sim`).",
 				"- Strictly alternate 1 visual stage action (`stage_present`, `stage_patch`, `math_append_step`, `code_apply_patch`, or `stage_mount_sim`) -> 1 `speak_beat` sharing the same `beat_id`. NEVER batch 2+ consecutive silent visual calls before speaking.",
+				"- During active TEACHING, deliver all lesson narration through `speak_beat` and stage tools; do NOT send separate progress-update chat messages between beats.",
 				"- Emit 1 to 3 beats per turn; keep each `speak_beat.spoken_script` concise (~60-150 CJK characters or ~35-70 English words).",
 				"- Insert `checkpoint_prompt` at key conceptual turns to check learner understanding; attach 2–3 progressive `hints` when the question invites reasoning.",
 				"- `speak_beat.spoken_script` MUST be pure natural spoken language matching the learner's language: NEVER include `$`, LaTeX commands (`\\frac`, `\\sqrt`), backticks, Markdown (`**`, `#`, `[text](url)`, code fences), HTML tags, raw URLs, or raw ASCII formula operators (`x^2`, `a_n`, `<=`, `>=`). Natural multilingual terms, music notes, and chemical symbols are fine.",
@@ -8781,7 +8780,8 @@ const FORBIDDEN_QA_TOOLS = new Set(COURSE_TOOL_NAMES);
 */
 function selectCourseForkBoundary(events, persistedEventCount) {
 	if (events.length === 0) return void 0;
-	const boundaryIdx = (persistedEventCount !== void 0 && persistedEventCount > 0 ? Math.min(events.length, persistedEventCount) : events.length) - 1;
+	if (persistedEventCount !== void 0 && persistedEventCount <= 0) return void 0;
+	const boundaryIdx = (persistedEventCount !== void 0 ? Math.min(events.length, persistedEventCount) : events.length) - 1;
 	const event = events[boundaryIdx];
 	if (event === void 0 || event.seq !== boundaryIdx) return void 0;
 	return SessionSeq(boundaryIdx);
@@ -8905,20 +8905,25 @@ async function forkCourseQaSession(ctx, mainSession, options) {
 				origin: "side",
 				parentSession: mainSession.id,
 				...resolvedPresetId === void 0 ? {} : { agentPreset: resolvedPresetId }
-			}
+			},
+			...options.signal === void 0 ? {} : { signal: options.signal }
 		});
 	} catch (error) {
 		throw new CourseError(`failed to fork session "${mainSession.id}" at seq ${boundary}: ${error instanceof Error ? error.message : String(error)}`, "COURSE_FORK_FAILED", { cause: error });
 	}
-	const inheritedRoute = agents.get(mainSession.id)?.model.current() ?? mainSession.requestHeader()?.config ?? dynCtx.get("agentDefaultModel")?.currentSelection();
+	const parentAgent = agents.get(mainSession.id);
+	const inheritedRoute = parentAgent?.model.current() ?? mainSession.requestHeader()?.config ?? dynCtx.get("agentDefaultModel")?.currentSelection();
+	const inheritedMaxTokens = parentAgent?.options.maxTokens;
 	let handle;
 	try {
 		handle = await agents.createFromData(childData, {
-			mode: "create",
-			...inheritedRoute === void 0 ? {} : { agentOptions: {
-				provider: inheritedRoute.provider,
-				model: inheritedRoute.model,
-				...inheritedRoute.reasoningEffort === void 0 ? {} : { reasoningEffort: brandString(inheritedRoute.reasoningEffort) }
+			...inheritedRoute === void 0 && inheritedMaxTokens === void 0 ? {} : { agentOptions: {
+				...inheritedRoute === void 0 ? {} : {
+					provider: inheritedRoute.provider,
+					model: inheritedRoute.model,
+					...inheritedRoute.reasoningEffort === void 0 ? {} : { reasoningEffort: brandString(inheritedRoute.reasoningEffort) }
+				},
+				...inheritedMaxTokens === void 0 ? {} : { maxTokens: inheritedMaxTokens }
 			} },
 			...options.signal === void 0 ? {} : { signal: options.signal },
 			async setup(agentCtx, agent) {
@@ -10044,6 +10049,7 @@ let CourseRemoteController = (() => {
 		*/
 		startCourse(request) {
 			return Promise.resolve().then(() => {
+				this.requireOwner("startCourse");
 				const session = this.requireSession(request.sessionId);
 				try {
 					const course = this.requireCourse();
@@ -10083,6 +10089,7 @@ let CourseRemoteController = (() => {
 		* @returns committed transition summary.
 		*/
 		async updateOutlineChapters(request) {
+			this.requireOwner("updateOutlineChapters");
 			const session = this.requireSession(request.sessionId);
 			try {
 				return transitionSummary(await this.requireCourse().updateOutlineChapters(session, request.chapters, request.confirm ?? false));
@@ -10098,6 +10105,7 @@ let CourseRemoteController = (() => {
 		*/
 		async runLabCode(request, signal) {
 			signal.throwIfAborted();
+			this.requireOwner("runLabCode");
 			const session = this.requireSession(request.sessionId);
 			try {
 				return await this.requireCourse().runLabCode(session, {
@@ -10117,6 +10125,7 @@ let CourseRemoteController = (() => {
 		* @returns transition summary.
 		*/
 		async submitLabWork(request) {
+			this.requireOwner("submitLabWork");
 			const session = this.requireSession(request.sessionId);
 			try {
 				return transitionSummary(await this.requireCourse().submitLabWork(session, {
@@ -10138,6 +10147,7 @@ let CourseRemoteController = (() => {
 		* @returns transition summary and whether the snapshot was attached to the tutor vision channel.
 		*/
 		async submitWidgetAction(request) {
+			this.requireOwner("submitWidgetAction");
 			const session = this.requireSession(request.sessionId);
 			try {
 				return await this.requireCourse().submitWidgetAction(session, {
@@ -10159,6 +10169,7 @@ let CourseRemoteController = (() => {
 		*/
 		abortCourse(request) {
 			return Promise.resolve().then(() => {
+				this.requireOwner("abortCourse");
 				const session = this.requireSession(request.sessionId);
 				try {
 					return transitionSummary(this.requireCourse().abortCourse(session, request.reason));
@@ -10173,6 +10184,7 @@ let CourseRemoteController = (() => {
 		* @returns committed transition summary.
 		*/
 		async submitCheckpoint(request) {
+			this.requireOwner("submitCheckpoint");
 			const session = this.requireSession(request.sessionId);
 			try {
 				return transitionSummary(await this.requireCourse().submitCheckpoint(session, {
@@ -10190,6 +10202,7 @@ let CourseRemoteController = (() => {
 		* @returns committed transition summary.
 		*/
 		async skipCheckpoint(request) {
+			this.requireOwner("skipCheckpoint");
 			const session = this.requireSession(request.sessionId);
 			try {
 				return transitionSummary(await this.requireCourse().skipCheckpoint(session, {
@@ -10209,6 +10222,7 @@ let CourseRemoteController = (() => {
 		*/
 		async raiseHand(request, signal) {
 			signal.throwIfAborted();
+			this.requireOwner("raiseHand");
 			const session = this.requireSession(request.sessionId);
 			try {
 				const result = await this.requireCourse().raiseHand(session, {
@@ -10237,6 +10251,7 @@ let CourseRemoteController = (() => {
 		* @returns committed transition summary.
 		*/
 		async resumeFromQa(request) {
+			this.requireOwner("resumeFromQa");
 			const session = this.requireSession(request.sessionId);
 			try {
 				return transitionSummary(await this.requireCourse().resumeFromQa(session, {
@@ -10253,6 +10268,7 @@ let CourseRemoteController = (() => {
 		* @returns committed transition summary.
 		*/
 		async setPedagogyMode(request) {
+			this.requireOwner("setPedagogyMode");
 			const session = this.requireSession(request.sessionId);
 			try {
 				return transitionSummary(await this.requireCourse().setPedagogyMode(session, request.mode));
@@ -10266,6 +10282,7 @@ let CourseRemoteController = (() => {
 		* @returns committed transition summary.
 		*/
 		async steerCourse(request) {
+			this.requireOwner("steerCourse");
 			const session = this.requireSession(request.sessionId);
 			try {
 				return transitionSummary(await this.requireCourse().steerCourse(session, request.signal, request.note));
@@ -10303,6 +10320,7 @@ let CourseRemoteController = (() => {
 		* @returns resolves once persisted.
 		*/
 		async configureVoice(request) {
+			this.requireOwner("configureVoice");
 			const tts = this.ownerCtx.get("textToSpeech");
 			if (tts === void 0) throw synthesisFailure(new CourseError("Host ctx.textToSpeech service is not mounted", "COURSE_TTS_UNAVAILABLE"));
 			try {
@@ -10319,6 +10337,7 @@ let CourseRemoteController = (() => {
 		*/
 		async transcribeVoice(request, signal) {
 			signal.throwIfAborted();
+			this.requireOwner("transcribeVoice");
 			try {
 				return await this.requireCourse().transcribeVoice(request, signal);
 			} catch (error) {
@@ -10333,6 +10352,7 @@ let CourseRemoteController = (() => {
 		* @returns streamed 16-bit mono PCM audio frames.
 		*/
 		async *synthesizeSample(request, signal) {
+			this.requireOwner("synthesizeSample");
 			const combined = AbortSignal.any([signal, this.lifetime.signal]);
 			combined.throwIfAborted();
 			try {
@@ -10349,6 +10369,7 @@ let CourseRemoteController = (() => {
 		*/
 		getBrainSnapshot() {
 			return Promise.resolve().then(() => {
+				this.requireOwner("getBrainSnapshot");
 				try {
 					return this.requireCourse().getBrainSnapshot();
 				} catch (error) {
@@ -10369,6 +10390,7 @@ let CourseRemoteController = (() => {
 				hasError: false
 			};
 			try {
+				this.requireOwner("followBrain");
 				const combined = AbortSignal.any([signal, this.lifetime.signal]);
 				combined.throwIfAborted();
 				const course = this.requireCourse();
@@ -10406,6 +10428,7 @@ let CourseRemoteController = (() => {
 		* @returns saved {@link LearnerProfile}.
 		*/
 		async updateLearnerProfile(request) {
+			this.requireOwner("updateLearnerProfile");
 			try {
 				return await this.requireCourse().updateLearnerProfile(request);
 			} catch (error) {
@@ -10418,6 +10441,7 @@ let CourseRemoteController = (() => {
 		* @returns saved {@link MasteryNode}.
 		*/
 		async upsertMasteryNode(request) {
+			this.requireOwner("upsertMasteryNode");
 			try {
 				return await this.requireCourse().upsertMasteryNode(request);
 			} catch (error) {
@@ -10430,6 +10454,7 @@ let CourseRemoteController = (() => {
 		* @returns updated card, interval, retrievability, and remaining due count.
 		*/
 		async reviewFlashcard(request) {
+			this.requireOwner("reviewFlashcard");
 			try {
 				return await this.requireCourse().reviewFlashcard(request);
 			} catch (error) {
@@ -10444,6 +10469,7 @@ let CourseRemoteController = (() => {
 		*/
 		async scheduleReview(request, signal) {
 			signal.throwIfAborted();
+			this.requireOwner("scheduleReview");
 			try {
 				return await this.requireCourse().scheduleReview(request, signal);
 			} catch (error) {
@@ -10469,6 +10495,7 @@ let CourseRemoteController = (() => {
 		* @returns created classroom share link metadata.
 		*/
 		async shareCoStudyClassroom(request) {
+			this.requireOwner("shareCoStudyClassroom");
 			const session = this.requireSession(request.sessionId);
 			try {
 				return await this.requireCourse().shareCoStudyClassroom(session, {
@@ -10519,6 +10546,9 @@ let CourseRemoteController = (() => {
 				if (error instanceof CourseError) mapCourseFailure(error);
 				throw synthesisFailure(error);
 			}
+		}
+		requireOwner(method) {
+			if (principalOf(this.ctx.invocation) !== void 0) throw new RemoteError("course/owner-only", `only the host owner may call course.${method}`, { method });
 		}
 		requireCourse() {
 			const course = this.ctx.get("course");
@@ -12921,14 +12951,39 @@ var CourseService = class extends Service {
 	}
 	/**
 	* Execute a learner's edited hands-on lab buffer through Host `ctx.shell` when available.
+	* Verifies that the Session is in an active lab-runnable phase (`TEACHING`, `CHECKPOINT`,
+	* or `COMPLETED`), that the target file belongs to a mounted runnable lab (or legacy code
+	* buffer), and that the requested language matches the mounted file's canonical language.
 	* @param session - active course Session.
 	* @param input - file path, language, code buffer, optional module id, and abort signal.
 	* @returns captured stdout/stderr/exit code and runner classification.
 	*/
 	runLabCode(session, input) {
+		this.assertActive("runLabCode");
+		const current = this.getState(session);
+		if (current.phase !== "TEACHING" && current.phase !== "CHECKPOINT" && current.phase !== "COMPLETED") throw new CourseError(`lab execution is not allowed in phase "${current.phase}"`, "COURSE_INVALID_TRANSITION");
+		const requestedLang = canonicalLabLanguage(input.language);
+		if (requestedLang === null) throw new CourseError(`live host execution is not permitted for language "${input.language}"`, "COURSE_INVALID_INPUT");
+		let matchedFileLanguage;
+		if (input.moduleId !== void 0) {
+			const mod = current.stage?.modules[input.moduleId];
+			if (mod === void 0 || mod.kind !== "lab" || !mod.runnable) throw new CourseError(`module "${input.moduleId}" is not a mounted runnable lab on the course stage`, "COURSE_INVALID_INPUT");
+			const mountedFile = mod.files[input.filePath];
+			if (mountedFile === void 0) throw new CourseError(`file "${input.filePath}" is not mounted in lab module "${input.moduleId}"`, "COURSE_INVALID_INPUT");
+			matchedFileLanguage = mountedFile.language;
+		} else {
+			const modules = Object.values(current.stage?.modules ?? {});
+			for (const mod of modules) if (mod.kind === "lab" && mod.runnable && mod.files[input.filePath] !== void 0) {
+				matchedFileLanguage = mod.files[input.filePath]?.language;
+				break;
+			}
+			if (matchedFileLanguage === void 0) matchedFileLanguage = current.code.files[input.filePath]?.language;
+			if (matchedFileLanguage === void 0) throw new CourseError(`file "${input.filePath}" is not mounted in any runnable course lab`, "COURSE_INVALID_INPUT");
+		}
+		if (canonicalLabLanguage(matchedFileLanguage) !== requestedLang) throw new CourseError(`requested lab language "${input.language}" does not match mounted file language "${matchedFileLanguage}"`, "COURSE_INVALID_INPUT");
 		return executeCourseLabCode(this.ownerCtx, {
 			session,
-			language: input.language,
+			language: requestedLang,
 			content: input.content,
 			maxCodeBytes: this.config.maxCodeBytes,
 			timeoutMs: this.config.labRunTimeoutMs,
@@ -13200,12 +13255,15 @@ var CourseService = class extends Service {
 					});
 				}
 				const agent = this.ctx.get("agents")?.get(session.id);
-				if (agent !== void 0 && agent.status === "running") {
-					agent.cancel({
-						kind: "hook",
-						reason: "course-paused-qa"
-					}, { keepInbox: true });
-					this.qaInterruptedSessions.add(session);
+				if (agent !== void 0) {
+					if (agent.status === "running") {
+						agent.cancel({
+							kind: "hook",
+							reason: "course-paused-qa"
+						}, { keepInbox: true });
+						this.qaInterruptedSessions.add(session);
+					}
+					for (const queued of [...agent.inbox.nextTurn, ...agent.inbox.nextStep]) if (queued.source.kind === "course") agent.inbox.remove(queued.id);
 				}
 				return result;
 			} catch (error) {

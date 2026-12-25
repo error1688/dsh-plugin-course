@@ -80,15 +80,28 @@ A **Learning Hub** appears in the left sidebar:
 
 ## Install
 
-Requires DSH `0.3.0-rc.3` or a later 0.3 release. Run:
+**DSH `0.4.0-alpha.1` or later 0.4 releases** (current pre-release `v0.7.0-alpha.1`):
+
+```sh
+dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.7.0-alpha.1&path:dist-standalone"
+```
+
+**DSH `0.3.0-rc.3` – `0.3.x` users: keep using `v0.6.2`** (DSH 0.4 automatically rejects and rolls back incompatible plugin versions):
 
 ```sh
 dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.6.2&path:dist-standalone"
 ```
 
-It is enabled right away; nothing else to configure.
+It is enabled right away; nothing else to configure. In DSH 0.4+, pin a full 40-character commit SHA instead of a tag if you want in-app Git updates.
 
-Still on DSH `0.3.0-alpha.1`? Replace `#v0.6.2` with `#v0.5.1`. Still on DSH 0.2.x? Replace `#v0.6.2` with `#cc936e47061cc4da303eb6f5c6b29838159c6015` (plugin 0.1.0, the original maths/code/simulation version only).
+### Version matrix
+
+| Your DSH version | Recommended plugin | Install ref |
+|---|---|---|
+| `0.4.0-alpha.1` and later `0.4.x` | `v0.7.0-alpha.1` (pre-release) | `#v0.7.0-alpha.1&path:dist-standalone` |
+| `0.3.0-rc.3` – `0.3.x` | `v0.6.2` | `#v0.6.2&path:dist-standalone` |
+| `0.3.0-alpha.1` | `v0.5.1` | `#v0.5.1&path:dist-standalone` |
+| `0.2.x` | `0.1.0` (original 3-pane only) | `#cc936e47061cc4da303eb6f5c6b29838159c6015&path:dist-standalone` |
 
 ## About sound
 
@@ -112,8 +125,8 @@ dsh plugin --profile web remove @deepseek-ai/dsh-course
 
 - Still experimental; the UI and behaviour may change.
 - All web tests run in a real browser, but real cloud voice playback and microphone questions haven't been tried on a real device yet. Please open an issue if something breaks.
-- Rust, Go and C/C++ labs need the compiler installed on your machine; code runs under the current DSH session's permission settings.
-- "Study together" (sharing a lesson) needs DSH's separate LiveShare plugin and hasn't been tested.
+- Rust, Go and C/C++ labs need the compiler installed on your machine. For security, host `bash`/`sh` execution is disabled in code labs; labs validate against the mounted stage file/language and clamp default `workspace-write` sessions to `read-only` unless you explicitly grant session permissions.
+- "Study together" (sharing a lesson) needs DSH's separate LiveShare plugin; privileged host execution and Personal Learning Brain mutations are restricted to the host owner.
 
 ## For developers
 
@@ -129,9 +142,9 @@ Developing inside the DSH source:
 
 ```bash
 git clone https://github.com/deepseek-ai/deepseek-harness
-cd deepseek-harness && git checkout dsh-v0.3.0-rc.3
+cd deepseek-harness && git checkout dsh-v0.4.0-alpha.1
 cp -r <this repo>/packages/experimental/course <this repo>/packages/experimental/course-bundle packages/experimental/
-git apply <this repo>/repo-patches/deepseek-harness-dsh-v0.3.0-rc.3.patch
+git apply <this repo>/repo-patches/deepseek-harness-dsh-v0.4.0-alpha.1.patch
 pnpm install
 ```
 
@@ -140,7 +153,7 @@ After changes, regenerate `dist-standalone/` with `packages/experimental/course/
 ## Changelog
 
 - [CHANGELOG.md](CHANGELOG.md)
-- Release notes: [docs/releases/](docs/releases/README.md) (latest: [v0.5.0](docs/releases/v0.5.0.md))
+- Release notes: [docs/releases/](docs/releases/README.md) (latest pre-release: [v0.7.0-alpha.1](docs/releases/v0.7.0-alpha.1.md) · DSH 0.3 stable: [v0.6.2](docs/releases/v0.6.2.md))
 
 ## License
 

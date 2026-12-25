@@ -241,14 +241,15 @@ describe('Phase 3 Step 2: Raise-hand -> Session Fork Q&A -> Resume main course',
       readonly inboxClear: ReturnType<typeof vi.fn>
     }[] = []
     const testFactory: AgentFactory = {
-      async createAgent() { throw new Error('unexpected createAgent') },
-      async resume() { throw new Error('unexpected resume') },
-      async createFromData(ownerCtx, data, options): Promise<AgentHandle> {
-        const childSession = (ctx.sessions as SessionStore).prepare(data, { mode: options.mode })
+      async start(ownerCtx, request): Promise<AgentHandle> {
+        if (request.kind !== 'data') {
+          throw new Error(`unexpected AgentFactory.start kind: ${request.kind}`)
+        }
+        const childSession = (ctx.sessions as SessionStore).prepare(request.data, { mode: 'create' })
         const leaveSession = ctx.sessions.enter(childSession)
         ctx.sessions.announce(childSession)
         const child = makeStubAgent(ownerCtx, childSession, 'idle')
-        await options.setup?.(ownerCtx, child.agent)
+        await request.setup?.(ownerCtx, child.agent)
         const leaveAgent = ctx.agents.enter(child.agent)
         createdChildren.push({ session: childSession, followup: child.followup, inboxClear: child.inboxClear })
         return {
@@ -355,5 +356,12 @@ describe('Phase 3 Step 2: Raise-hand -> Session Fork Q&A -> Resume main course',
 
     const mainEvents = await mainSession.readEvents()
     expect(JSON.stringify(mainEvents)).not.toContain('ISOLATED_QA_ONLY')
+  })
+
+  it('returns undefined from selectCourseForkBoundary when persistedEventCount is zero', () => {
+    const events: readonly SessionEvent[] = [
+      { type: 'turn/start', seq: SessionSeq(0), time: 100, data: { turn: 1 } },
+    ]
+    expect(selectCourseForkBoundary(events, 0)).toBeUndefined()
   })
 })

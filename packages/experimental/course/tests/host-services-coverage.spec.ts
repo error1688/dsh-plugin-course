@@ -178,14 +178,15 @@ async function setupFullHost(options: { withTts?: boolean } = {}) {
   }[] = []
 
   const factory: AgentFactory = {
-    createAgent: () => Promise.reject(new Error('unexpected createAgent')),
-    resume: () => Promise.reject(new Error('unexpected resume')),
-    async createFromData(ownerCtx, data, opts): Promise<AgentHandle> {
-      const childSession = (ctx.sessions as SessionStore).prepare(data, { mode: opts.mode })
+    async start(ownerCtx, request): Promise<AgentHandle> {
+      if (request.kind !== 'data') {
+        throw new Error(`unexpected AgentFactory.start kind: ${request.kind}`)
+      }
+      const childSession = (ctx.sessions as SessionStore).prepare(request.data, { mode: 'create' })
       const leaveSession = ctx.sessions.enter(childSession)
       ctx.sessions.announce(childSession)
       const child = makeStubAgent(ownerCtx, childSession, 'idle')
-      await opts.setup?.(ownerCtx, child.agent)
+      await request.setup?.(ownerCtx, child.agent)
       const leaveAgent = ctx.agents.enter(child.agent)
       createdChildren.push({
         session: childSession,

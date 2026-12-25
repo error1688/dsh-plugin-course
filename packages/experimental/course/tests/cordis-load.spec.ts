@@ -49,6 +49,7 @@ function createLiveSessionAndAgent(ctx: Context, rawId: string): { session: Sess
     status: 'idle',
     ctx,
     cancel: () => {},
+    wake: () => {},
     whenIdle: () => Promise.resolve(),
     followup: () => {},
     steer: () => {},

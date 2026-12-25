@@ -1165,6 +1165,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
             readonly reason: string;
             readonly code?: SynthesisFailureCode;
         };
+        /** A privileged or owner-scoped course Remote method was invoked by a non-owner principal. */
+        'course/owner-only': {
+            readonly method: string;
+        };
     }
 }
 declare module '@deepseek-ai/dsh-llm' {

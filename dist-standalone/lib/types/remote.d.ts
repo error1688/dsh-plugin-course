@@ -203,6 +203,7 @@ export declare class CourseRemoteController extends TypertRemoteService {
      * @returns whole-sample PCM frames in playback order.
      */
     synthesizeBeat(request: CourseSynthesizeBeatRequest, signal: AbortSignal): AsyncIterable<CourseBeatAudioFrame>;
+    private requireOwner;
     private requireCourse;
     private requireSession;
 }

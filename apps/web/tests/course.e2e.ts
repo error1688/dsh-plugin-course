@@ -148,6 +148,8 @@ describe.skipIf(MODE === 'record')('web e2e: interactive course stage, streamed 
     await mainInput.waitFor({ timeout: 15_000 })
     await mainInput.fill('/course')
     await mainInput.press('Enter')
+    await page.locator('[data-composer-command="course"]').waitFor({ timeout: 10_000 })
+    await mainInput.press('Enter')
     await stageTab.waitFor({ timeout: 15_000 })
     await stageRoot.waitFor({ timeout: 15_000 })
     await expect.poll(() => mainInput.textContent(), { timeout: 10_000 }).toBe('')

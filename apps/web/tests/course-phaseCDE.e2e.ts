@@ -135,6 +135,8 @@ describe.skipIf(MODE === 'record')('web e2e: course Phases C, D & E acceptance a
     await mainInput.waitFor({ timeout: 15_000 })
     await mainInput.fill('/course')
     await mainInput.press('Enter')
+    await page.locator('[data-composer-command="course"]').waitFor({ timeout: 10_000 })
+    await mainInput.press('Enter')
     await page.getByTestId('course-stage-root').waitFor({ timeout: 15_000 })
   }, 180_000)
 

@@ -26,16 +26,22 @@ describe('export-standalone.ts CLI', () => {
 
     const manifestRaw = readFileSync(join(targetDir, 'package.json'), 'utf8')
     expect(manifestRaw).not.toContain('workspace:')
+    const cliManifest = JSON.parse(
+      readFileSync(resolve(courseDir, '../../../apps/cli/package.json'), 'utf8'),
+    ) as { version: string }
     const manifest = JSON.parse(manifestRaw) as {
       name: string
       version: string
       engines: { dsh: string }
+      dsh: { manifestVersion?: number }
       files: string[]
       peerDependencies: Record<string, string>
     }
     expect(manifest.name).toBe('@deepseek-ai/dsh-course')
     expect(manifest.version).toBe('0.3.0-test.1')
-    expect(manifest.engines.dsh).toMatch(/^\^0\.3\./)
+    expect(manifest.engines.dsh).toBe(`^${cliManifest.version}`)
+    expect(manifest.dsh.manifestVersion).toBe(1)
+    expect(manifest.peerDependencies['@deepseek-ai/dsh-scope']).toBe(`^${cliManifest.version}`)
     expect(manifest.peerDependencies['@deepseek-ai/dsh-util-values']).toBeUndefined()
 
     // Every split client chunk emitted in lib/ is copied and declared in files[]
@@ -44,5 +50,5 @@ describe('export-standalone.ts CLI', () => {
       expect(existsSync(join(targetDir, 'lib', chunk))).toBe(true)
       expect(manifest.files).toContain(`lib/${chunk}`)
     }
-  })
+  }, 30_000)
 })

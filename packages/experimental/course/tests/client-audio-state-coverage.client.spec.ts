@@ -1795,7 +1795,7 @@ describe('mount.ts streams, optional actions, viewport guard, workspace callback
       course: courseRemote,
       $mount: () => Promise.resolve(unmount),
     } as never)
-    ctx.provide('remote.course' as never, courseRemote as never)
+    ctx.provide('remote:course' as never, courseRemote as never)
 
     interface SlotReg {
       name: string

@@ -178,10 +178,12 @@ describe('widget-vision', () => {
 
 describe('lab-runner', () => {
   it('resolves every supported language alias and handles oversize, unsupported, unavailable shell, timeout, and abort', async () => {
-    for (const lang of ['python', 'py', 'javascript', 'js', 'mjs', 'jsx', 'typescript', 'ts', 'tsx', 'sql', 'sqlite', 'bash', 'sh', 'shell', 'rust', 'rs', 'go', 'golang', 'c', 'cpp', 'c++', 'cc', 'cxx']) {
+    for (const lang of ['python', 'py', 'javascript', 'js', 'mjs', 'jsx', 'typescript', 'ts', 'tsx', 'sql', 'sqlite', 'rust', 'rs', 'go', 'golang', 'c', 'cpp', 'c++', 'cc', 'cxx']) {
       expect(resolveLabCommand(lang)).not.toBeNull()
     }
-    expect(resolveLabCommand('brainfuck')).toBeNull()
+    for (const disallowed of ['bash', 'sh', 'shell', 'brainfuck']) {
+      expect(resolveLabCommand(disallowed)).toBeNull()
+    }
 
     const ctx = new Context()
     const oversize = await executeCourseLabCode(ctx, { language: 'js', content: '12345', maxCodeBytes: 3 })
@@ -229,6 +231,11 @@ describe('lab-runner', () => {
 
     const a2 = await runWithResult({ stdout: { text: '' }, stderr: { text: '' }, exitCode: null, timedOut: false, timeoutMs: 500, aborted: true })
     expect(a2.out.runOutput.stderr).toBe('Execution aborted.')
+
+    // Enforce maxOutputBytes truncation on stderr as well as stdout
+    const huge = await runWithResult({ stdout: { text: 'a'.repeat(3000) }, stderr: { text: 'e'.repeat(3000) }, exitCode: 1, timedOut: false, timeoutMs: 500, aborted: false })
+    expect(huge.out.runOutput.stdout).toContain('output truncated to 2048 bytes')
+    expect(huge.out.runOutput.stderr).toContain('output truncated to 2048 bytes')
 
     // Exercise default timeoutMs/maxOutputBytes and session fallback without workingDirectory/sandboxPolicy services
     const sessionCtx = new Context()

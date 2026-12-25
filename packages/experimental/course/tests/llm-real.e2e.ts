@@ -100,6 +100,7 @@ function createLiveSessionAndAgent(
     status: 'idle',
     ctx,
     cancel: () => {},
+    wake: () => {},
     whenIdle: () => Promise.resolve(),
     followup: () => {},
     steer: () => {},

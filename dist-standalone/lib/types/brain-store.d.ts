@@ -22,10 +22,10 @@ export declare function createDefaultLearnerProfile(nowIso?: string): LearnerPro
  * Domain name uses underscores to satisfy `UNIT_NAME_RE` (`/^[a-z][a-z0-9_]*$/`).
  */
 export declare const COURSE_BRAIN_DOMAIN_SPEC: {
-    readonly name: 'course_brain';
+    readonly name: "course_brain";
     readonly version: 1;
-    readonly layout: 'per-record';
-    readonly invalidRecords: 'backup-and-skip';
+    readonly layout: "per-record";
+    readonly invalidRecords: "backup-and-skip";
     readonly global: {
         readonly schema: z.ZodType<LearnerProfile, unknown, z.core.$ZodTypeInternals<LearnerProfile, unknown>>;
         readonly initial: LearnerProfile;

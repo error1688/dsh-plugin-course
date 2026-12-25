@@ -1047,6 +1047,13 @@ describe('index.ts full branch coverage', () => {
       targetLevel: 'all',
       pedagogyMode: 'lecture',
     })
+    ctx.course.applyCodePatch(idleShare.session, {
+      beatId: 'b-py-1',
+      filePath: 'a.py',
+      language: 'python',
+      mode: 'replace',
+      fullContent: 'print(1)',
+    })
     await ctx.course.runLabCode(idleShare.session, {
       filePath: 'a.py',
       language: 'python',
@@ -1066,11 +1073,12 @@ describe('index.ts full branch coverage', () => {
     const hostCtxRef: { current?: Context } = {}
     const disposers: Array<() => Promise<void>> = []
     const factory: AgentFactory = {
-      createAgent: () => Promise.reject(new Error('unused')),
-      resume: () => Promise.reject(new Error('unused')),
-      async createFromData(_ownerCtx, data, options): Promise<AgentHandle> {
+      async start(_ownerCtx, request): Promise<AgentHandle> {
+        if (request.kind !== 'data') {
+          throw new Error(`unexpected AgentFactory.start kind: ${request.kind}`)
+        }
         const hostCtx = hostCtxRef.current!
-        const childSession = (hostCtx.sessions as SessionStore).prepare(data, { mode: options.mode })
+        const childSession = (hostCtx.sessions as SessionStore).prepare(request.data, { mode: 'create' })
         const leaveSession = hostCtx.sessions.enter(childSession)
         const child = makeStubAgent(hostCtx, childSession, 'idle')
         const leaveAgent = hostCtx.agents.enter(child.agent)
@@ -1173,11 +1181,11 @@ describe('index.ts full branch coverage', () => {
     ctx.course.abortCourse(session, 'stop now')
 
     const factoryEntered = Promise.withResolvers<undefined>()
-    const originalCreateFromData = factory.createFromData.bind(factory)
-    factory.createFromData = async (ownerCtx, data, options) => {
+    const originalStart = factory.start.bind(factory)
+    factory.start = async (ownerCtx, request) => {
       factoryEntered.resolve(undefined)
       await lockGate.promise
-      return originalCreateFromData(ownerCtx, data, options)
+      return originalStart(ownerCtx, request)
     }
     ctx.course.startInstantTeaching(session, { topic: 'Teardown' })
     const heldRaise = ctx.course.raiseHand(session, { anchor: { pane: 'math' }, audioOffsetMs: 0 })
@@ -1566,11 +1574,10 @@ describe('tools.ts full branch coverage', () => {
       active_module_ids: ['cv-1', 'lab-1'],
     }, agent)).isError).toBe(false)
 
-    // speak_beat auto-resolving pane from module kind (lab -> code, studio -> sim, missing -> activePane)
+    // speak_beat auto-resolving pane from module kind (lab -> code, studio -> sim)
     for (const [modId, script] of [
       ['lab-1', 'Inspect the lab file now.'],
       ['st-1', 'Observe the studio canvas now.'],
-      ['missing-mod', 'Continuing on the current pane.'],
     ] as const) {
       const res = await invokeTool(ctx, 'speak_beat', {
         beat_id: `b-${modId}`,
@@ -1580,6 +1587,16 @@ describe('tools.ts full branch coverage', () => {
       }, agent)
       expect(res.isError).toBe(false)
     }
+    // Unmounted sync_target.module_id is rejected before committing a beat frame
+    const beatsBeforeMissing = ctx.course.getState(session).beats.length
+    const missingRes = await invokeTool(ctx, 'speak_beat', {
+      beat_id: 'b-missing-mod',
+      spoken_script: 'Continuing on the current pane.',
+      sync_target: { module_id: 'missing-mod' },
+      speaker: 'host',
+    }, agent)
+    expect(missingRes.isError).toBe(true)
+    expect(ctx.course.getState(session).beats.length).toBe(beatsBeforeMissing)
 
     expect((await invokeTool(ctx, 'speak_beat', {
       beat_id: 'b-math-only',

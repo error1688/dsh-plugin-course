@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  DSH_REF: dsh-v0.3.0-rc.3
+  DSH_REF: dsh-v0.4.0-alpha.1
 
 jobs:
   standalone-verify:
@@ -33,7 +33,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '^24.22.3'
 
       - name: Verify standalone package, assets, license, and changelog
         run: node scripts/verify-standalone.mjs
@@ -80,7 +80,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '^24.22.3'
           cache: 'pnpm'
           cache-dependency-path: dsh/pnpm-lock.yaml
 
@@ -104,6 +104,10 @@ jobs:
           apps/web/tests/fixtures/course-phaseB
           apps/web/tests/course-phaseCDE.e2e.ts
           apps/web/tests/fixtures/course-phaseCDE
+
+      - name: Verify Cordis service keys
+        working-directory: dsh
+        run: pnpm exec tsx scripts/verify-cordis-service-keys.ts
 
       - name: Run course unit and integration tests
         working-directory: dsh

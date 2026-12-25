@@ -67,6 +67,7 @@ function createStubAgent(
     status,
     ctx,
     cancel,
+    wake: () => {},
     whenIdle: () => Promise.resolve(),
     followup,
     steer: () => {},
@@ -475,10 +476,11 @@ describe('@deepseek-ai/dsh-course Cordis plugin & 5 teaching tools', () => {
     // 3. Concurrent abortCourse during async fork disposes the orphaned child AgentHandle
     const disposed = vi.fn(async () => {})
     ctx.agents.setFactory({
-      async createAgent() { throw new Error('unused') },
-      async resume() { throw new Error('unused') },
-      async createFromData(ownerCtx, childData, options) {
-        const childSession = (ctx.sessions as SessionStore).prepare(childData, { mode: options.mode })
+      async start(ownerCtx, request) {
+        if (request.kind !== 'data') {
+          throw new Error(`unexpected AgentFactory.start kind: ${request.kind}`)
+        }
+        const childSession = (ctx.sessions as SessionStore).prepare(request.data, { mode: 'create' })
         ctx.sessions.enter(childSession)
         const child = createStubAgent(ownerCtx, childSession, 'idle')
         // Simulate concurrent abortCourse landing before raiseHand resumes after fork

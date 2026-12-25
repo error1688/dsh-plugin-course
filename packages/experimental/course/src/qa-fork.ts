@@ -104,7 +104,8 @@ export function selectCourseForkBoundary(
   persistedEventCount?: number,
 ): SessionSeq | undefined {
   if (events.length === 0) return undefined
-  const limit = persistedEventCount !== undefined && persistedEventCount > 0
+  if (persistedEventCount !== undefined && persistedEventCount <= 0) return undefined
+  const limit = persistedEventCount !== undefined
     ? Math.min(events.length, persistedEventCount)
     : events.length
   const boundaryIdx = limit - 1
@@ -314,6 +315,7 @@ export async function forkCourseQaSession(
         parentSession: mainSession.id,
         ...(resolvedPresetId === undefined ? {} : { agentPreset: resolvedPresetId }),
       },
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
     })
   } catch (error) {
     throw new CourseError(
@@ -323,23 +325,29 @@ export async function forkCourseQaSession(
     )
   }
 
-  const inheritedRoute = agents.get(mainSession.id)?.model.current()
+  const parentAgent = agents.get(mainSession.id)
+  const inheritedRoute = parentAgent?.model.current()
     ?? mainSession.requestHeader()?.config
     ?? dynCtx.get('agentDefaultModel')?.currentSelection()
+  const inheritedMaxTokens = parentAgent?.options.maxTokens
 
   let handle: AgentHandle
   try {
     handle = await agents.createFromData(childData, {
-      mode: 'create',
-      ...(inheritedRoute === undefined
+      ...(inheritedRoute === undefined && inheritedMaxTokens === undefined
         ? {}
         : {
           agentOptions: {
-            provider: inheritedRoute.provider,
-            model: inheritedRoute.model,
-            ...(inheritedRoute.reasoningEffort === undefined
+            ...(inheritedRoute === undefined
               ? {}
-              : { reasoningEffort: brandString<ReasoningEffortId>(inheritedRoute.reasoningEffort) }),
+              : {
+                provider: inheritedRoute.provider,
+                model: inheritedRoute.model,
+                ...(inheritedRoute.reasoningEffort === undefined
+                  ? {}
+                  : { reasoningEffort: brandString<ReasoningEffortId>(inheritedRoute.reasoningEffort) }),
+              }),
+            ...(inheritedMaxTokens === undefined ? {} : { maxTokens: inheritedMaxTokens }),
           },
         }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),

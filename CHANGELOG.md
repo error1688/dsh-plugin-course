@@ -7,6 +7,30 @@
 
 ## [Unreleased]
 
+## [0.7.0-alpha.1] - 2026-12-25
+
+> 预发布 · 兼容 DSH `^0.4.0-alpha.1`（Node `^24.22.3 || >=26.13.1`）· 独立包安装：Tag `v0.7.0-alpha.1` · DSH 0.3.x 用户请继续使用 `v0.6.2` · [Release 说明](docs/releases/v0.7.0-alpha.1.md)
+
+### 适配 DSH `0.4.0-alpha.1`
+
+- 宿主 API：移除 `agents.createFromData()` 已删除的 `mode` 选项；修复 `persistedEventCount === 0` 时 fork 边界计算；向 `sourceView.fork()` 透传 `signal` 并继承父 Agent 的 `maxTokens`；声明 `@deepseek-ai/dsh-scope` 依赖。
+- 客户端与 Cordis：将 `remote.course` 服务键迁移至 0.4.0 规范的 `remote:course`，通过 `verify-cordis-service-keys` 门禁；修复 7 处未定义的 CSS 字体变量（`--dsw-font-sm-14` → `--dsw-font-s-14`，等宽字体统一用 `--ds-font-family-code`）。
+- 交互与提示词：举手进入 `PAUSED_QA` 时清理残留的课程队列项，避免 0.4.0 输入栏「恢复队列」按钮误唤醒暂停中的主课；授课阶段提示词补充禁止输出额外进度汇报消息，避免与 0.4.0 默认 `dsh-progress-updates` 冲突。
+- 独立包与集成补丁：`engines.dsh` 与 `@deepseek-ai/dsh-*` peers 升级至 `^0.4.0-alpha.1`，`cordis`/`schemastery` peers 同步至 `~4.2.2-alpha.3` / `~3.20.2-alpha.3`，写入 `dsh.manifestVersion: 1`，修正 `repository.url` 为 `error1688/dsh-plugin-course`；源码集成补丁切换为 `repo-patches/deepseek-harness-dsh-v0.4.0-alpha.1.patch`。
+
+### 安全加固
+
+- **修复 `runLabCode` 高危漏洞（H2）**：移除 `bash`/`sh`/`shell` 宿主命令执行器；服务端强制校验课程阶段（仅 `TEACHING`/`CHECKPOINT`/`COMPLETED`）、目标文件已挂载于可运行实验且语言一致；默认 `workspace-write` 会话执行实验时强制收紧为 `read-only` 沙箱；补充 `stderr` 字节截断与审计日志。
+- **修复 LiveShare 观看者越权风险（H1）**：在 `CourseRemoteController` 上接入 0.4.0 `principalOf(ctx.invocation)`，对宿主执行、学习大脑读写、定时任务、语音配置与主课驱动类 Remote 方法强制校验 `course/owner-only`。
+
+### 修复
+
+- `speak_beat` 在提交节拍前校验 `sync_target.module_id` 已挂载于舞台，未挂载时直接报错让模型先补 `stage_present`，防止举手打断后固化缺失模块的节拍。
+
+### 测试
+
+- 在 DSH `0.4.0-alpha.1`（Node 24.23）上通过 Host/Client 类型检查、oxlint（130 文件 0 错误）、`verify-cordis-service-keys`、`verify-version-sync`、`check-workspace-constraints`、全部 274 个单元测试（含新增 `runLabCode` 安全与 `course/owner-only` 鉴权测试）以及 3 套无 API key 浏览器 E2E（9/9 通过）。
+
 ## [0.6.2] - 2026-12-24
 
 > 兼容 DSH `^0.3.0-rc.3`（Node `^24.22.3 || >=26.13.1`）· 独立包安装：Tag `v0.6.2` · [Release 说明](docs/releases/v0.6.2.md)
@@ -193,7 +217,13 @@
 - **实时 RPC、举手答疑与流式语音**：接入 Typert `@Remote`（`CourseRemoteController`）、`/course` 命令、独立侧栏子会话 Q&A Fork、N+1 节拍预取、流式 PCM 播放与三层语音回退（DeepSeek 云端语音 → 浏览器朗读 → 静音字幕节奏）。
 - **多语言、隔离 Bundle 与独立分发包**：内置 8 种界面语言（`zh`/`en`/`ja`/`es`/`fr`/`de`/`ru`/`pt`）、隔离 `textToSpeech` 的 `course-bundle`（`cordis.patch.yml`）、预构建独立包 `dist-standalone/` 及导出脚本 `export-standalone.ts`，并补齐单元测试与 Web E2E 测试脚本。
 
-[Unreleased]: https://github.com/error1688/dsh-plugin-course/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/error1688/dsh-plugin-course/compare/v0.7.0-alpha.1...HEAD
+[0.7.0-alpha.1]: https://github.com/error1688/dsh-plugin-course/compare/v0.6.2...v0.7.0-alpha.1
+[0.6.2]: https://github.com/error1688/dsh-plugin-course/compare/v0.6.1...v0.6.2
+[0.6.1]: https://github.com/error1688/dsh-plugin-course/compare/v0.6.0...v0.6.1
+[0.6.0]: https://github.com/error1688/dsh-plugin-course/compare/v0.5.1...v0.6.0
+[0.5.1]: https://github.com/error1688/dsh-plugin-course/compare/v0.5.0...v0.5.1
+[0.5.0]: https://github.com/error1688/dsh-plugin-course/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/error1688/dsh-plugin-course/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/error1688/dsh-plugin-course/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/error1688/dsh-plugin-course/compare/2c170a1...v0.3.0

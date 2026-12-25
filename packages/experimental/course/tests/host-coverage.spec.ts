@@ -56,15 +56,16 @@ const VALID_SIM_HTML = [
 
 function makeTestFactory(ctx: Context, withSystemPrompt = true): AgentFactory {
   return {
-    createAgent: () => Promise.reject(new Error('unexpected createAgent')),
-    resume: () => Promise.reject(new Error('unexpected resume')),
-    async createFromData(ownerCtx, data, options): Promise<AgentHandle> {
-      const childSession = (ctx.sessions as SessionStore).prepare(data, { mode: options.mode })
+    async start(ownerCtx, request): Promise<AgentHandle> {
+      if (request.kind !== 'data') {
+        throw new Error(`unexpected AgentFactory.start kind: ${request.kind}`)
+      }
+      const childSession = (ctx.sessions as SessionStore).prepare(request.data, { mode: 'create' })
       const leaveSession = ctx.sessions.enter(childSession)
       ctx.sessions.announce(childSession)
       const childCtx = withSystemPrompt ? ownerCtx : new Context()
       const child = makeStubAgent(childCtx, childSession, 'idle')
-      await options.setup?.(childCtx, child.agent)
+      await request.setup?.(childCtx, child.agent)
       const leaveAgent = ctx.agents.enter(child.agent)
       return {
         agent: child.agent,

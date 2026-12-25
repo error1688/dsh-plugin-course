@@ -86,6 +86,7 @@ export function makeStubAgent(
     status,
     ctx,
     cancel,
+    wake: () => {},
     whenIdle: () => Promise.resolve(),
     followup,
     steer: () => {},

@@ -17,7 +17,7 @@ import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type { CourseBrainSnapshot, CoursePhase, CourseSttStatus, CourseTtsStatus } from '../types.ts';
 /** Global keyboard shortcut identifier opening the interactive course stage. */
 export declare const COURSE_OPEN_STAGE_SHORTCUT_ID: ShortcutCommandId;
-/** Client services required by `@deepseek-ai/dsh-course`; the UI also waits for `remote.course`. */
+/** Client services required by `@deepseek-ai/dsh-course`; the UI also waits for `remote:course`. */
 export declare const inject: string[];
 /**
  * Whether a course phase triggers automatic opening of the right-Sidebar `course-stage` tab

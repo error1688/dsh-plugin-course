@@ -1892,13 +1892,24 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       const session = requireSession('speak_beat', exec)
       assertAllowedPhase('speak_beat', service, session, 'TEACHING', exec.callId)
       const currentState = service.getState(session)
+      const requestedModuleId = args.sync_target?.module_id?.trim()
+      if (
+        requestedModuleId !== undefined
+        && requestedModuleId.length > 0
+        && currentState.stage?.modules[requestedModuleId] === undefined
+      ) {
+        throw new CourseError(
+          `sync_target.module_id "${requestedModuleId}" is not mounted on the stage; call stage_present for "${requestedModuleId}" first so visuals stay in sync with narration.`,
+          'COURSE_INVALID_INPUT',
+        )
+      }
       let syncTarget: BeatSyncTarget | undefined
       if (args.sync_target !== undefined) {
         let resolvedPane = args.sync_target.pane
         if (resolvedPane === undefined) {
-          const targetModule = args.sync_target.module_id === undefined
+          const targetModule = requestedModuleId === undefined || requestedModuleId.length === 0
             ? undefined
-            : currentState.stage?.modules[args.sync_target.module_id]
+            : currentState.stage?.modules[requestedModuleId]
           resolvedPane = targetModule === undefined
             ? currentState.activePane
             : paneForStageModuleKind(targetModule.kind)
@@ -1908,7 +1919,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
           ...(args.sync_target.math_step_id === undefined ? {} : { mathStepId: args.sync_target.math_step_id }),
           ...(args.sync_target.code_lines === undefined ? {} : { codeLines: args.sync_target.code_lines }),
           ...(args.sync_target.sim_id === undefined ? {} : { simId: args.sync_target.sim_id }),
-          ...(args.sync_target.module_id === undefined ? {} : { moduleId: args.sync_target.module_id }),
+          ...(requestedModuleId === undefined || requestedModuleId.length === 0 ? {} : { moduleId: requestedModuleId }),
           ...(args.sync_target.block_id === undefined ? {} : { blockId: args.sync_target.block_id }),
         }
       }
@@ -1925,16 +1936,6 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
 
       const spokenText = args.spoken_script.trim()
       const advisories = [...collectSpokenScriptAdvisories(spokenText)]
-      const requestedModuleId = args.sync_target?.module_id?.trim()
-      if (
-        requestedModuleId !== undefined
-        && requestedModuleId.length > 0
-        && result.state.stage?.modules[requestedModuleId] === undefined
-      ) {
-        advisories.push(
-          `sync_target.module_id "${requestedModuleId}" is not mounted on the stage; call stage_present first so visuals stay in sync with narration.`,
-        )
-      }
       return Promise.resolve({
         ok: true,
         beat_id: args.beat_id.trim(),

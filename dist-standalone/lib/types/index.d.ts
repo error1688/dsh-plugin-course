@@ -285,6 +285,9 @@ export declare class CourseService extends Service {
     setStageLayout(session: Session, payload: StageLayoutPayload, callId?: string): CourseTransitionResult;
     /**
      * Execute a learner's edited hands-on lab buffer through Host `ctx.shell` when available.
+     * Verifies that the Session is in an active lab-runnable phase (`TEACHING`, `CHECKPOINT`,
+     * or `COMPLETED`), that the target file belongs to a mounted runnable lab (or legacy code
+     * buffer), and that the requested language matches the mounted file's canonical language.
      * @param session - active course Session.
      * @param input - file path, language, code buffer, optional module id, and abort signal.
      * @returns captured stdout/stderr/exit code and runner classification.

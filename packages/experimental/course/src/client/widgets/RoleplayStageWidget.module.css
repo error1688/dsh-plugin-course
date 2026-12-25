@@ -129,7 +129,7 @@
 
 .sceneTitle {
   margin: 0;
-  font: var(--dsw-font-sm-14);
+  font: var(--dsw-font-s-14);
   font-weight: 500;
   color: var(--dsw-alias-label-primary);
 }
@@ -360,7 +360,7 @@
 }
 
 .turnText {
-  font: var(--dsw-font-sm-14);
+  font: var(--dsw-font-s-14);
   color: var(--dsw-alias-label-primary);
   line-height: 1.45;
 }

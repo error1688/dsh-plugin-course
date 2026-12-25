@@ -134,47 +134,58 @@ function verifyRepoMetadata(standaloneVersion) {
   } else {
     const changelog = readFileSync(changelogPath, 'utf8')
     const versionHeading = `## [${standaloneVersion}]`
-    if (standaloneVersion.includes('-')) {
-      assert(
-        changelog.includes(versionHeading) || changelog.includes('## [Unreleased]'),
-        `CHANGELOG.md is valid for prerelease ${standaloneVersion}`,
-        'CHANGELOG.md must contain a matching version heading or "## [Unreleased]"',
-      )
-    } else {
-      assert(
-        changelog.includes(versionHeading),
-        `CHANGELOG.md documents current version ${standaloneVersion}`,
-        `CHANGELOG.md is missing section "${versionHeading}"`,
-      )
-    }
+    assert(
+      changelog.includes(versionHeading),
+      `CHANGELOG.md documents current version ${standaloneVersion}`,
+      `CHANGELOG.md is missing section "${versionHeading}"`,
+    )
   }
 
-  // 3. Release notes for current stable version
-  if (!standaloneVersion.includes('-')) {
-    const releaseNotePath = join(repoRoot, 'docs/releases', `v${standaloneVersion}.md`)
-    if (!existsSync(releaseNotePath)) {
-      fail(`Release notes missing: docs/releases/v${standaloneVersion}.md`)
-    } else {
-      const note = readFileSync(releaseNotePath, 'utf8')
-      assert(
-        note.includes(`v${standaloneVersion}`),
-        `docs/releases/v${standaloneVersion}.md present and references v${standaloneVersion}`,
-        `docs/releases/v${standaloneVersion}.md does not mention v${standaloneVersion}`,
-      )
-    }
+  // 3. Release notes for current version (including prereleases)
+  const releaseNotePath = join(repoRoot, 'docs/releases', `v${standaloneVersion}.md`)
+  if (!existsSync(releaseNotePath)) {
+    fail(`Release notes missing: docs/releases/v${standaloneVersion}.md`)
+  } else {
+    const note = readFileSync(releaseNotePath, 'utf8')
+    assert(
+      note.includes(`v${standaloneVersion}`),
+      `docs/releases/v${standaloneVersion}.md present and references v${standaloneVersion}`,
+      `docs/releases/v${standaloneVersion}.md does not mention v${standaloneVersion}`,
+    )
   }
 
   // 4. DSH integration patch
-  const patchPath = join(repoRoot, 'repo-patches/deepseek-harness-dsh-v0.3.0-rc.3.patch')
-  if (!existsSync(patchPath)) {
-    fail('Missing repo-patches/deepseek-harness-dsh-v0.3.0-rc.3.patch')
+  const patchesDir = join(repoRoot, 'repo-patches')
+  const requestedDshRef = process.env.DSH_REF?.trim()
+  if (requestedDshRef) {
+    const patchPath = join(patchesDir, `deepseek-harness-${requestedDshRef}.patch`)
+    if (!existsSync(patchPath)) {
+      fail(`Missing repo-patches/deepseek-harness-${requestedDshRef}.patch`)
+    } else {
+      const patch = readFileSync(patchPath, 'utf8')
+      assert(
+        patch.startsWith('diff --git ') && patch.length > 0,
+        `DSH integration patch (deepseek-harness-${requestedDshRef}.patch) exists and has valid git diff header`,
+        `DSH integration patch (deepseek-harness-${requestedDshRef}.patch) is empty or malformed`,
+      )
+    }
+  } else if (!existsSync(patchesDir)) {
+    fail('Missing repo-patches directory')
   } else {
-    const patch = readFileSync(patchPath, 'utf8')
-    assert(
-      patch.startsWith('diff --git ') && patch.length > 0,
-      'DSH integration patch exists and has valid git diff header',
-      'DSH integration patch is empty or malformed',
-    )
+    const patches = readdirSync(patchesDir)
+      .filter(name => /^deepseek-harness-.+\.patch$/.test(name))
+      .sort()
+    if (patches.length !== 1) {
+      fail(`Expected exactly 1 deepseek-harness-*.patch file in repo-patches/, found ${patches.length}: ${patches.join(', ')}`)
+    } else {
+      const patchName = patches[0]
+      const patch = readFileSync(join(patchesDir, patchName), 'utf8')
+      assert(
+        patch.startsWith('diff --git ') && patch.length > 0,
+        `DSH integration patch (${patchName}) exists and has valid git diff header`,
+        `DSH integration patch (${patchName}) is empty or malformed`,
+      )
+    }
   }
 
   // 5. All strict JSON files in repo parse cleanly
@@ -265,6 +276,16 @@ function verifyStandaloneDir(standaloneDir) {
     `Standalone peerDependencies declared (${Object.keys(manifest.peerDependencies ?? {}).length} entries)`,
     'Standalone package.json is missing peerDependencies',
   )
+  if (manifest.peerDependencies && typeof manifest.engines?.dsh === 'string') {
+    const mismatchedDshPeers = Object.entries(manifest.peerDependencies)
+      .filter(([name, spec]) => name.startsWith('@deepseek-ai/dsh-') && spec !== manifest.engines.dsh)
+      .map(([name, spec]) => `${name}=${spec}`)
+    assert(
+      mismatchedDshPeers.length === 0,
+      `All @deepseek-ai/dsh-* peerDependencies match engines.dsh (${manifest.engines.dsh})`,
+      `Mismatched @deepseek-ai/dsh-* peerDependencies (expected ${manifest.engines.dsh}): ${mismatchedDshPeers.join(', ')}`,
+    )
+  }
 
   // Verify every concrete file referenced in manifest fields exists
   const expectedPaths = new Set()
@@ -370,11 +391,7 @@ function verifyStandaloneDir(standaloneDir) {
     join(bundleDir, 'icon.svg'),
     'icon.svg',
   )
-  verifyExactFileMatch(
-    join(standaloneDir, 'skills/interactive-course.md'),
-    join(courseDir, 'skills/interactive-course.md'),
-    'skills/interactive-course.md',
-  )
+  verifyExactDirMatch(join(standaloneDir, 'skills'), join(courseDir, 'skills'), 'skills/')
   verifyExactDirMatch(join(standaloneDir, 'docs'), join(bundleDir, 'docs'), 'docs/')
   verifyExactDirMatch(join(standaloneDir, 'locale'), join(bundleDir, 'locale'), 'locale/')
 

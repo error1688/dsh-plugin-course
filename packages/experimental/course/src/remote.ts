@@ -11,7 +11,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-text-to-speech'
 import type { SynthesisFailureCode } from '@deepseek-ai/dsh-text-to-speech/types'
-import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { principalOf, Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { CourseError } from './errors.ts'
 import type {} from './index.ts'
 import {
@@ -166,6 +166,7 @@ export class CourseRemoteController extends TypertRemoteService {
   @Remote({ resources: { session: request => request.sessionId } })
   startCourse(request: CourseStartRequest): Promise<CourseRemoteTransitionValue> {
     return Promise.resolve().then(() => {
+      this.requireOwner('startCourse')
       const session = this.requireSession(request.sessionId)
       try {
         const course = this.requireCourse()
@@ -213,6 +214,7 @@ export class CourseRemoteController extends TypertRemoteService {
   async updateOutlineChapters(
     request: CourseUpdateOutlineChaptersRequest,
   ): Promise<CourseRemoteTransitionValue> {
+    this.requireOwner('updateOutlineChapters')
     const session = this.requireSession(request.sessionId)
     try {
       const result = await this.requireCourse().updateOutlineChapters(
@@ -235,6 +237,7 @@ export class CourseRemoteController extends TypertRemoteService {
   @Remote({ resources: { session: request => request.sessionId } })
   async runLabCode(request: CourseRunLabRequest, signal: AbortSignal): Promise<CourseRunLabValue> {
     signal.throwIfAborted()
+    this.requireOwner('runLabCode')
     const session = this.requireSession(request.sessionId)
     try {
       return await this.requireCourse().runLabCode(session, {
@@ -256,6 +259,7 @@ export class CourseRemoteController extends TypertRemoteService {
    */
   @Remote({ resources: { session: request => request.sessionId } })
   async submitLabWork(request: CourseSubmitLabRequest): Promise<CourseRemoteTransitionValue> {
+    this.requireOwner('submitLabWork')
     const session = this.requireSession(request.sessionId)
     try {
       const result = await this.requireCourse().submitLabWork(session, {
@@ -282,6 +286,7 @@ export class CourseRemoteController extends TypertRemoteService {
   async submitWidgetAction(
     request: CourseSubmitWidgetActionRequest,
   ): Promise<CourseSubmitWidgetActionValue> {
+    this.requireOwner('submitWidgetAction')
     const session = this.requireSession(request.sessionId)
     try {
       return await this.requireCourse().submitWidgetAction(session, {
@@ -305,6 +310,7 @@ export class CourseRemoteController extends TypertRemoteService {
   @Remote({ resources: { session: request => request.sessionId } })
   abortCourse(request: CourseAbortRequest): Promise<CourseRemoteTransitionValue> {
     return Promise.resolve().then(() => {
+      this.requireOwner('abortCourse')
       const session = this.requireSession(request.sessionId)
       try {
         return transitionSummary(this.requireCourse().abortCourse(session, request.reason))
@@ -321,6 +327,7 @@ export class CourseRemoteController extends TypertRemoteService {
    */
   @Remote({ resources: { session: request => request.sessionId } })
   async submitCheckpoint(request: CourseSubmitCheckpointRequest): Promise<CourseRemoteTransitionValue> {
+    this.requireOwner('submitCheckpoint')
     const session = this.requireSession(request.sessionId)
     try {
       const result = await this.requireCourse().submitCheckpoint(session, {
@@ -341,6 +348,7 @@ export class CourseRemoteController extends TypertRemoteService {
    */
   @Remote({ resources: { session: request => request.sessionId } })
   async skipCheckpoint(request: CourseSkipCheckpointRequest): Promise<CourseRemoteTransitionValue> {
+    this.requireOwner('skipCheckpoint')
     const session = this.requireSession(request.sessionId)
     try {
       const result = await this.requireCourse().skipCheckpoint(session, {
@@ -363,6 +371,7 @@ export class CourseRemoteController extends TypertRemoteService {
   @Remote({ resources: { session: request => request.sessionId } })
   async raiseHand(request: CourseRaiseHandRequest, signal: AbortSignal): Promise<CourseRaiseHandValue> {
     signal.throwIfAborted()
+    this.requireOwner('raiseHand')
     const session = this.requireSession(request.sessionId)
     try {
       const result = await this.requireCourse().raiseHand(session, {
@@ -397,6 +406,7 @@ export class CourseRemoteController extends TypertRemoteService {
    */
   @Remote({ resources: { session: request => request.sessionId } })
   async resumeFromQa(request: CourseResumeFromQaRequest): Promise<CourseRemoteTransitionValue> {
+    this.requireOwner('resumeFromQa')
     const session = this.requireSession(request.sessionId)
     try {
       const result = await this.requireCourse().resumeFromQa(session, {
@@ -416,6 +426,7 @@ export class CourseRemoteController extends TypertRemoteService {
    */
   @Remote({ resources: { session: request => request.sessionId } })
   async setPedagogyMode(request: CourseSetPedagogyModeRequest): Promise<CourseRemoteTransitionValue> {
+    this.requireOwner('setPedagogyMode')
     const session = this.requireSession(request.sessionId)
     try {
       const result = await this.requireCourse().setPedagogyMode(session, request.mode)
@@ -432,6 +443,7 @@ export class CourseRemoteController extends TypertRemoteService {
    */
   @Remote({ resources: { session: request => request.sessionId } })
   async steerCourse(request: CourseSteerRequest): Promise<CourseRemoteTransitionValue> {
+    this.requireOwner('steerCourse')
     const session = this.requireSession(request.sessionId)
     try {
       const result = await this.requireCourse().steerCourse(session, request.signal, request.note)
@@ -476,6 +488,7 @@ export class CourseRemoteController extends TypertRemoteService {
    */
   @Remote('configureVoice')
   async configureVoice(request: CourseConfigureVoiceRequest): Promise<void> {
+    this.requireOwner('configureVoice')
     const tts = this.ownerCtx.get('textToSpeech')
     if (tts === undefined) {
       throw synthesisFailure(new CourseError('Host ctx.textToSpeech service is not mounted', 'COURSE_TTS_UNAVAILABLE'))
@@ -499,6 +512,7 @@ export class CourseRemoteController extends TypertRemoteService {
     signal: AbortSignal,
   ): Promise<CourseTranscribeVoiceValue> {
     signal.throwIfAborted()
+    this.requireOwner('transcribeVoice')
     try {
       return await this.requireCourse().transcribeVoice(request, signal)
     } catch (error) {
@@ -518,6 +532,7 @@ export class CourseRemoteController extends TypertRemoteService {
     request: CourseSynthesizeSampleRequest,
     signal: AbortSignal,
   ): AsyncIterable<CourseBeatAudioFrame> {
+    this.requireOwner('synthesizeSample')
     const combined = AbortSignal.any([signal, this.lifetime.signal])
     combined.throwIfAborted()
     try {
@@ -538,6 +553,7 @@ export class CourseRemoteController extends TypertRemoteService {
   @Remote('getBrainSnapshot')
   getBrainSnapshot(): Promise<CourseBrainSnapshot> {
     return Promise.resolve().then(() => {
+      this.requireOwner('getBrainSnapshot')
       try {
         return this.requireCourse().getBrainSnapshot()
       } catch (error) {
@@ -554,6 +570,7 @@ export class CourseRemoteController extends TypertRemoteService {
    */
   @Remote({ mode: 'stream' })
   async *followBrain(signal: AbortSignal): AsyncIterable<CourseBrainSnapshot> {
+    this.requireOwner('followBrain')
     const combined = AbortSignal.any([signal, this.lifetime.signal])
     combined.throwIfAborted()
     const course = this.requireCourse()
@@ -587,6 +604,7 @@ export class CourseRemoteController extends TypertRemoteService {
    */
   @Remote('updateLearnerProfile')
   async updateLearnerProfile(request: CourseUpdateProfileRequest): Promise<LearnerProfile> {
+    this.requireOwner('updateLearnerProfile')
     try {
       return await this.requireCourse().updateLearnerProfile(request)
     } catch (error) {
@@ -601,6 +619,7 @@ export class CourseRemoteController extends TypertRemoteService {
    */
   @Remote('upsertMasteryNode')
   async upsertMasteryNode(request: CourseUpsertMasteryRequest): Promise<MasteryNode> {
+    this.requireOwner('upsertMasteryNode')
     try {
       return await this.requireCourse().upsertMasteryNode(request)
     } catch (error) {
@@ -615,6 +634,7 @@ export class CourseRemoteController extends TypertRemoteService {
    */
   @Remote('reviewFlashcard')
   async reviewFlashcard(request: CourseReviewCardRequest): Promise<CourseReviewCardValue> {
+    this.requireOwner('reviewFlashcard')
     try {
       return await this.requireCourse().reviewFlashcard(request)
     } catch (error) {
@@ -634,6 +654,7 @@ export class CourseRemoteController extends TypertRemoteService {
     signal: AbortSignal,
   ): Promise<CourseScheduleReviewValue> {
     signal.throwIfAborted()
+    this.requireOwner('scheduleReview')
     try {
       return await this.requireCourse().scheduleReview(request, signal)
     } catch (error) {
@@ -663,6 +684,7 @@ export class CourseRemoteController extends TypertRemoteService {
    */
   @Remote({ resources: { session: request => request.sessionId } })
   async shareCoStudyClassroom(request: CourseShareCoStudyRequest): Promise<CourseCoStudyShareInfo> {
+    this.requireOwner('shareCoStudyClassroom')
     const session = this.requireSession(request.sessionId)
     try {
       return await this.requireCourse().shareCoStudyClassroom(session, {
@@ -735,6 +757,16 @@ export class CourseRemoteController extends TypertRemoteService {
         mapCourseFailure(error)
       }
       throw synthesisFailure(error)
+    }
+  }
+
+  private requireOwner(method: string): void {
+    if (principalOf(this.ctx.invocation) !== undefined) {
+      throw new RemoteError(
+        'course/owner-only',
+        `only the host owner may call course.${method}`,
+        { method },
+      )
     }
   }
 

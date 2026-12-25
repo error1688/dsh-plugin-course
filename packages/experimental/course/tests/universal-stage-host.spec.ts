@@ -675,17 +675,70 @@ describe('Phase B Host: Universal Stage, Open Studio, Sandboxed Lab Runner, Sour
     } as Partial<WorkingDirectoryService> as WorkingDirectoryService)
     await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: '/tmp' })
 
-    const { session } = await createSessionAndAgent(ctx, 'phaseB-sandbox-policy')
-    setSandboxMode(session, 'danger-full-access')
+    const { session, agent } = await createSessionAndAgent(ctx, 'phaseB-sandbox-policy')
+    // Refuse lab execution while IDLE
+    expect(() => ctx.course.runLabCode(session, {
+      filePath: 'query.sql',
+      language: 'sql',
+      content: 'SELECT 1;',
+    })).toThrow(/not allowed in phase "IDLE"/)
 
+    ctx.course.startInstantTeaching(session, { topic: 'SQL Sandbox Security' })
+    const labPresent = await invokeTool(ctx, 'stage_present', {
+      beat_id: 'b-sec-1',
+      module_id: 'sec-sql-lab',
+      kind: 'lab',
+      title: 'SQL Lab',
+      file_path: 'query.sql',
+      language: 'sql',
+      lab_mode: 'editable',
+      runnable: true,
+      content: 'SELECT 1;',
+    }, agent)
+    expect(labPresent.isError).toBe(false)
+
+    // Refuse raw shell language, unmounted file, and language mismatch
+    expect(() => ctx.course.runLabCode(session, {
+      filePath: 'query.sql',
+      language: 'bash',
+      content: 'id',
+      moduleId: 'sec-sql-lab',
+    })).toThrow(/not permitted for language "bash"/)
+    expect(() => ctx.course.runLabCode(session, {
+      filePath: 'other.sql',
+      language: 'sql',
+      content: 'SELECT 1;',
+      moduleId: 'sec-sql-lab',
+    })).toThrow(/not mounted in lab module/)
+    expect(() => ctx.course.runLabCode(session, {
+      filePath: 'query.sql',
+      language: 'python',
+      content: 'print(1)',
+      moduleId: 'sec-sql-lab',
+    })).toThrow(/does not match mounted file language/)
+
+    // Under default workspace-write, lab execution clamps sandboxPolicy to read-only
+    const roRes = await ctx.course.runLabCode(session, {
+      filePath: 'query.sql',
+      language: 'sql',
+      content: 'SELECT 1;',
+      moduleId: 'sec-sql-lab',
+    })
+    expect(roRes.runner).toBe('host-shell')
+    expect(shellStub?.calls[0]?.workdir).toBe('/tmp/course-session-cwd')
+    expect(shellStub?.calls[0]?.sandboxPolicy?.mode).toBe('read-only')
+    expect(shellStub?.calls[0]?.sandboxPolicy?.workspaceRoot).toBe('/tmp/course-session-cwd')
+
+    // Explicit session-level danger-full-access (/permission override) is honored
+    setSandboxMode(session, 'danger-full-access')
     const res = await ctx.course.runLabCode(session, {
       filePath: 'query.sql',
       language: 'sql',
       content: 'SELECT 1;',
     })
     expect(res.runner).toBe('host-shell')
-    expect(shellStub?.calls[0]?.workdir).toBe('/tmp/course-session-cwd')
-    expect(shellStub?.calls[0]?.sandboxPolicy?.mode).toBe('danger-full-access')
-    expect(shellStub?.calls[0]?.sandboxPolicy?.workspaceRoot).toBe('/tmp/course-session-cwd')
+    expect(shellStub?.calls[1]?.workdir).toBe('/tmp/course-session-cwd')
+    expect(shellStub?.calls[1]?.sandboxPolicy?.mode).toBe('danger-full-access')
+    expect(shellStub?.calls[1]?.sandboxPolicy?.workspaceRoot).toBe('/tmp/course-session-cwd')
   })
 })

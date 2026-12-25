@@ -92,7 +92,7 @@ function isWideEnoughForAutoOpen(): boolean {
 /** Global keyboard shortcut identifier opening the interactive course stage. */
 export const COURSE_OPEN_STAGE_SHORTCUT_ID = 'course.openStage' as ShortcutCommandId
 
-/** Client services required by `@deepseek-ai/dsh-course`; the UI also waits for `remote.course`. */
+/** Client services required by `@deepseek-ai/dsh-course`; the UI also waits for `remote:course`. */
 export const inject = [
   'remote',
   'slots',
@@ -600,7 +600,7 @@ export async function mountCourse(
   contribution: TypertRemoteContribution,
 ): Promise<() => Promise<void>> {
   const disposeRemote = await ctx.remote.$mount(contribution)
-  const ui = ctx.inject(['remote.course', ...inject.slice(1)], registerUi)
+  const ui = ctx.inject(['remote:course', ...inject.slice(1)], registerUi)
   try {
     await ui
   } catch (error) {

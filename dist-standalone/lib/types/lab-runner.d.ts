@@ -17,6 +17,14 @@ interface LabCommandSpec {
     readonly displayCommand: string;
 }
 /**
+ * Normalize a lab language alias into its canonical host-runner key.
+ * Shell languages (`bash`, `sh`, `shell`) are intentionally excluded so the
+ * interactive lab runner never acts as an unapproved host shell primitive.
+ * @param language - logical language name or alias.
+ * @returns canonical language identifier, or `null` when unsupported for host execution.
+ */
+export declare function canonicalLabLanguage(language: string): string | null;
+/**
  * Resolve a fixed, stdin-driven sandbox command for the requested language.
  * @param language - logical language name (e.g. `python`, `sql`, `rust`, `typescript`).
  * @returns fixed command template, or `null` when the language is unsupported.

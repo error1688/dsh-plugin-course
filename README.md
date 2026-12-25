@@ -80,15 +80,28 @@
 
 ## 安装
 
-需要 DSH `0.3.0-rc.3` 或更新的 0.3 版本。在终端运行：
+**DSH `0.4.0-alpha.1` 及更新的 0.4 版本**（当前预发布版 `v0.7.0-alpha.1`）：
+
+```sh
+dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.7.0-alpha.1&path:dist-standalone"
+```
+
+**DSH `0.3.0-rc.3` ~ `0.3.x` 用户请继续使用 `v0.6.2`**（DSH 0.4 安装旧版插件会被自动拦截并回滚）：
 
 ```sh
 dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.6.2&path:dist-standalone"
 ```
 
-装好后自动启用，不用另外配置。
+装好后自动启用，不用另外配置。在 DSH 0.4+ 中，若希望在插件管理页内通过 Git 直接更新，可将 `#v0.7.0-alpha.1` 替换为对应的完整 40 位提交哈希。
 
-还在用 DSH `0.3.0-alpha.1`？把 `#v0.6.2` 换成 `#v0.5.1`。还在用 DSH 0.2.x？把 `#v0.6.2` 换成 `#cc936e47061cc4da303eb6f5c6b29838159c6015`（插件 0.1.0，只有最早的数学/代码/仿真三块）。
+### 版本对照
+
+| 你的 DSH 版本 | 推荐插件版本 | 安装 ref |
+|---|---|---|
+| `0.4.0-alpha.1` 及之后的 `0.4.x` | `v0.7.0-alpha.1`（预发布） | `#v0.7.0-alpha.1&path:dist-standalone` |
+| `0.3.0-rc.3` ~ `0.3.x` | `v0.6.2` | `#v0.6.2&path:dist-standalone` |
+| `0.3.0-alpha.1` | `v0.5.1` | `#v0.5.1&path:dist-standalone` |
+| `0.2.x` | `0.1.0`（仅最早三栏） | `#cc936e47061cc4da303eb6f5c6b29838159c6015&path:dist-standalone` |
 
 ## 关于声音
 
@@ -112,8 +125,8 @@ dsh plugin --profile web remove @deepseek-ai/dsh-course
 
 - 还在实验阶段，界面和行为之后可能会改。
 - 网页端的自动化测试都在真实浏览器里跑过，但真实的云端语音播放和麦克风提问还没在真机上试过。遇到问题欢迎提 Issue。
-- 代码实操里 Rust、Go、C/C++ 需要你电脑上装了对应的编译器；运行时遵循 DSH 当前会话的权限设置。
-- "一起学"（把课堂分享给别人）需要另外安装 DSH 的 LiveShare 插件，目前没有测过。
+- 代码实操里 Rust、Go、C/C++ 需要你电脑上装了对应的编译器；出于安全限制，代码实操不支持直接运行 `bash`/`sh`，默认以只读沙箱执行（遵循当前会话的权限设置），仅允许运行当前舞台已挂载的代码实验。
+- "一起学"（把课堂分享给别人）需要另外安装 DSH 的 LiveShare 插件；观看者仅可查看和听讲，宿主执行与学习大脑写入均限房主本人。
 
 ## 给开发者
 
@@ -129,9 +142,9 @@ dsh plugin --profile web remove @deepseek-ai/dsh-course
 
 ```bash
 git clone https://github.com/deepseek-ai/deepseek-harness
-cd deepseek-harness && git checkout dsh-v0.3.0-rc.3
+cd deepseek-harness && git checkout dsh-v0.4.0-alpha.1
 cp -r <本仓库>/packages/experimental/course <本仓库>/packages/experimental/course-bundle packages/experimental/
-git apply <本仓库>/repo-patches/deepseek-harness-dsh-v0.3.0-rc.3.patch
+git apply <本仓库>/repo-patches/deepseek-harness-dsh-v0.4.0-alpha.1.patch
 pnpm install
 ```
 
@@ -140,7 +153,7 @@ pnpm install
 ## 更新日志
 
 - [CHANGELOG.md](CHANGELOG.md)
-- 各版本说明：[docs/releases/](docs/releases/README.md)（最新：[v0.5.0](docs/releases/v0.5.0.md)）
+- 各版本说明：[docs/releases/](docs/releases/README.md)（最新预发布：[v0.7.0-alpha.1](docs/releases/v0.7.0-alpha.1.md) · DSH 0.3 稳定版：[v0.6.2](docs/releases/v0.6.2.md)）
 
 ## 许可
 

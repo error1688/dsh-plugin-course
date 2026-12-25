@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-course",
   "description": "Interactive course plugin with explicit teaching state machine, universal multi-module stage tools, Personal Learning Brain, and browser interactive studio",
-  "version": "0.3.0-alpha.1",
+  "version": "0.4.0-alpha.1",
   "license": "MIT",
   "publishConfig": {
     "access": "public"
@@ -76,6 +76,7 @@
     "lib/index.js",
     "lib/client.js",
     "lib/client.*.js",
+    "skills",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",
@@ -84,7 +85,6 @@
     "lib/typert.remote-client.js",
     "lib/typert.remote-client.d.ts",
     "lib/typert.remote-client.d.ts.map",
-    "skills",
     "src"
   ],
   "dependencies": {
@@ -98,6 +98,7 @@
     "@deepseek-ai/dsh-agent": "workspace:*",
     "@deepseek-ai/dsh-error": "workspace:*",
     "@deepseek-ai/dsh-llm": "workspace:*",
+    "@deepseek-ai/dsh-scope": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/dsh-session-data": "workspace:*",
     "@deepseek-ai/dsh-session-projection": "workspace:*",
@@ -147,6 +148,7 @@
     "@deepseek-ai/dsh-message-quotes": "workspace:*",
     "@deepseek-ai/dsh-sandbox-policy": "workspace:*",
     "@deepseek-ai/dsh-schedule": "workspace:*",
+    "@deepseek-ai/dsh-scope": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/dsh-session-data": "workspace:*",
     "@deepseek-ai/dsh-session-projection": "workspace:*",

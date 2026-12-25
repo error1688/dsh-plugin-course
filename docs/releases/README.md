@@ -6,6 +6,7 @@
 
 | 版本 | Tag / 提交 | 适用 DSH 版本 | Release 说明 |
 | --- | --- | --- | --- |
+| `0.7.0-alpha.1`（预发布） | `v0.7.0-alpha.1` | `^0.4.0-alpha.1` | [v0.7.0-alpha.1.md](v0.7.0-alpha.1.md) |
 | `0.6.2` | `v0.6.2` (`6fd0b3d`) | `^0.3.0-rc.3` | [v0.6.2.md](v0.6.2.md) |
 | `0.6.1` | `v0.6.1` (`8e8075e`) | `^0.3.0-rc.3` | [v0.6.1.md](v0.6.1.md) |
 | `0.6.0` | `v0.6.0` (`f9b5c44`) | `^0.3.0-rc.3` | [v0.6.0.md](v0.6.0.md) |
@@ -19,23 +20,22 @@
 
 ## 为已有 Tag 补发 GitHub Release
 
-推送本仓库变更到 GitHub 后，可通过任意一种方式为已有 Tag（`v0.3.0`、`v0.3.1`）创建 GitHub Release：
+推送本仓库变更到 GitHub 后，可通过任意一种方式为已有 Tag 创建 GitHub Release：
 
 1. **通过 GitHub CLI**：
 
 ```sh
-gh release create v0.3.0 --title "v0.3.0" --notes-file docs/releases/v0.3.0.md
-gh release create v0.3.1 --title "v0.3.1" --notes-file docs/releases/v0.3.1.md --latest
+gh release create v0.7.0-alpha.1 --title "v0.7.0-alpha.1" --notes-file docs/releases/v0.7.0-alpha.1.md --prerelease
 ```
 
-2. **通过 GitHub Actions**：在仓库的 **Actions → Release → Run workflow** 中输入 `tag`（如 `v0.3.1`）运行即可自动创建或更新对应 Release。
+2. **通过 GitHub Actions**：在仓库的 **Actions → Release → Run workflow** 中输入 `tag`（如 `v0.7.0-alpha.1`）运行即可自动创建或更新对应 Release（带 `-` 的版本号会自动标记 `--prerelease`）。
 
 ## 后续新版本发布清单
 
 1. 在 DSH 源码中完成修改、测试并通过 `export-standalone.ts --version <X.Y.Z>` 更新 `dist-standalone/`。
 2. 更新 `CHANGELOG.md` 并新增 `docs/releases/v<X.Y.Z>.md`。
 3. 运行 `node scripts/verify-standalone.mjs` 确认独立包、清单、同步文件与文档全部校验通过。
-4. 提交并打 Tag `v<X.Y.Z>`，更新 `README.md` / `README.en.md` 中固定的 40 位提交哈希后推送：
+4. 提交并打 Tag `v<X.Y.Z>`，按需更新 `README.md` / `README.en.md` 版本对照表后推送：
 
 ```sh
 git tag -a v<X.Y.Z> -m "v<X.Y.Z>: <summary>"

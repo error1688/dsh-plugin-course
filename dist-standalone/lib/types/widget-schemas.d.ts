@@ -31,12 +31,12 @@ export declare const whiteboardSpecSchema: z.ZodObject<{
     strokes: z.ZodOptional<z.ZodArray<z.ZodObject<{
         id: z.ZodString;
         kind: z.ZodEnum<{
-            text: "text";
             path: "path";
             line: "line";
             arrow: "arrow";
             rect: "rect";
             ellipse: "ellipse";
+            text: "text";
         }>;
         points: z.ZodOptional<z.ZodArray<z.ZodTuple<[z.ZodNumber, z.ZodNumber], null>>>;
         x: z.ZodOptional<z.ZodNumber>;
@@ -118,8 +118,8 @@ export declare const timelineSpecSchema: z.ZodObject<{
     }, z.core.$strict>>>;
     activeEventId: z.ZodOptional<z.ZodString>;
     quizMode: z.ZodOptional<z.ZodEnum<{
-        sort: "sort";
         explore: "explore";
+        sort: "sort";
     }>>;
 }, z.core.$strict>;
 /** Strict Zod v4 schema for `practice_cards` widget specs. */
@@ -200,13 +200,13 @@ export declare const roleplaySpecSchema: z.ZodObject<{
     sceneTitle: z.ZodString;
     setting: z.ZodString;
     backdropStyle: z.ZodOptional<z.ZodEnum<{
-        stage: "stage";
-        custom: "custom";
         cafe: "cafe";
         office: "office";
         airport: "airport";
         clinic: "clinic";
+        stage: "stage";
         study: "study";
+        custom: "custom";
     }>>;
     backdropImageUrl: z.ZodOptional<z.ZodString>;
     learnerRole: z.ZodObject<{
@@ -226,8 +226,8 @@ export declare const roleplaySpecSchema: z.ZodObject<{
     turns: z.ZodArray<z.ZodObject<{
         id: z.ZodString;
         speaker: z.ZodEnum<{
-            learner: "learner";
             partner: "partner";
+            learner: "learner";
             narrator: "narrator";
         }>;
         text: z.ZodString;

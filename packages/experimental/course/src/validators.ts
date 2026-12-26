@@ -28,6 +28,36 @@ const FORBIDDEN_SPOKEN_PATTERNS: readonly { readonly pattern: RegExp; readonly l
 
 const UTF8_ENCODER = new TextEncoder()
 
+// Strip ASCII C0 control chars (except \n/\r/\t handled separately) and DEL.
+const BRAIN_CONTROL_CHARS_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu
+const BRAIN_BOUNDARY_TAG_RE = /<\/?learner_data\b[^>]*>/giu
+
+/**
+ * Sanitize untrusted learner-brain text before persisting or injecting into prompts:
+ * removes ASCII control characters, strips backticks (preventing Markdown/fence breakout),
+ * neutralizes `<learner_data>` boundary tags, normalizes whitespace, and enforces `maxChars`.
+ * @param raw - untrusted string from tool arguments, user input, or course state.
+ * @param maxChars - positive maximum character length ceiling.
+ * @param options - pass `{ allowNewlines: true }` for multiline study fields such as flashcards.
+ * @returns sanitized string of length `<= maxChars`.
+ */
+export function sanitizeBrainText(
+  raw: string,
+  maxChars: number,
+  options: { readonly allowNewlines?: boolean } = {},
+): string {
+  let cleaned = raw
+    .replace(BRAIN_CONTROL_CHARS_RE, '')
+    .replace(/`/gu, '')
+    .replace(BRAIN_BOUNDARY_TAG_RE, '')
+  if (options.allowNewlines === true) {
+    cleaned = cleaned.replace(/\r\n?/gu, '\n').replace(/\t/gu, ' ')
+  } else {
+    cleaned = cleaned.replace(/[\r\n\t]+/gu, ' ')
+  }
+  return cleaned.trim().slice(0, maxChars)
+}
+
 /**
  * Compute exact UTF-8 byte length of a string.
  * @param value - text to measure.

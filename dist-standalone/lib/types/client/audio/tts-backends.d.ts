@@ -19,6 +19,16 @@ export interface TtsPlaybackHandle {
 export interface TtsPlaybackEngine {
     play(audio: TtsPreparedAudio, signal: AbortSignal): TtsPlaybackHandle;
 }
+/** Extended prepared audio carrying an optional disposer to release upstream streaming resources. */
+export type DisposableTtsPreparedAudio = TtsPreparedAudio & {
+    readonly dispose?: (() => void) | undefined;
+};
+/**
+ * Release any underlying streaming resources attached to a prepared audio artifact.
+ * Safe to invoke multiple times or on non-streaming artifacts.
+ * @param audio - prepared audio artifact to release.
+ */
+export declare function disposePreparedAudio(audio: TtsPreparedAudio): void;
 /** Streaming handle returned by `remote.course.synthesizeBeat` (or a test double). */
 export type HostBeatPcmStream = AsyncIterable<CourseBeatAudioFrame> & {
     dispose?(): void;

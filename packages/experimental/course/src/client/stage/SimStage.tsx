@@ -25,6 +25,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
+  isSimIframeSafeForHandshake,
   parseXyPadValue,
   SIM_HANDSHAKE_TIMEOUT_MS,
   SIM_PROTOCOL,
@@ -90,14 +91,27 @@ const HOST_THEME_TOKEN_KEYS = [
   '--ds-font-family-code',
 ] as const
 
-function aspectClass(ratio: SimAspectRatio): string {
-  /* v8 ignore start -- CSS module class names are always populated by Vite/jsdom */
-  if (ratio === '4:3') return css.aspect4x3 ?? ''
-  if (ratio === '1:1') return css.aspect1x1 ?? ''
-  if (ratio === 'auto') return css.aspectAuto ?? ''
-  if (ratio === 'full') return css.aspectFull ?? ''
-  return css.aspect16x9 ?? ''
-  /* v8 ignore stop */
+const ASPECT_CLASS_BY_RATIO: Readonly<Record<SimAspectRatio, string | undefined>> = {
+  '16:9': css.aspect16x9,
+  '4:3': css.aspect4x3,
+  '1:1': css.aspect1x1,
+  auto: css.aspectAuto,
+  full: css.aspectFull,
+}
+
+function aspectClass(ratio: SimAspectRatio): string | undefined {
+  return ASPECT_CLASS_BY_RATIO[ratio]
+}
+
+function resolveSimErrorNotice(
+  status: SimConnectionStatus,
+  navigationBlocked: boolean,
+  errorMessage: string | null,
+  t: SimStageProps['t'],
+): string {
+  if (navigationBlocked) return t('sim.navigationBlocked')
+  if (status === 'timeout') return t('sim.statusTimeout')
+  return t('sim.statusError', { message: errorMessage ?? '' })
 }
 
 function readHostThemeSnapshot(
@@ -501,12 +515,16 @@ export function SimStage({
   const portRef = useRef<MessagePort | null>(null)
   const outSeqRef = useRef(0)
   const inSeqRef = useRef(-1)
+  const loadCountRef = useRef(0)
+  const navigationBlockedRef = useRef(false)
+  const timeoutHandleRef = useRef<number | null>(null)
   const errorTimestampsRef = useRef<number[]>([])
   const syncedParamsRef = useRef<Readonly<Record<string, SimParamValue>>>({})
   const uploadedBlobUrlsRef = useRef<string[]>([])
 
   const [reloadCount, setReloadCount] = useState(0)
   const [status, setStatus] = useState<SimConnectionStatus>('connecting')
+  const [navigationBlocked, setNavigationBlocked] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [isPaused, setIsPaused] = useState(false)
   const [readouts, setReadouts] = useState<Readonly<Record<string, number | string>>>({})
@@ -557,24 +575,54 @@ export function SimStage({
     port.postMessage(build(seq))
   }, [])
 
+  const blockNavigation = useCallback(() => {
+    navigationBlockedRef.current = true
+    setNavigationBlocked(true)
+    if (timeoutHandleRef.current !== null) {
+      window.clearTimeout(timeoutHandleRef.current)
+      timeoutHandleRef.current = null
+    }
+    portRef.current?.close()
+    portRef.current = null
+    setStatus('error')
+    setIsPaused(true)
+  }, [])
+
+  const handleIframeLoad = useCallback(() => {
+    if (mountDescriptor === null || navigationBlockedRef.current) return
+    loadCountRef.current += 1
+    if (
+      loadCountRef.current > 1
+      || !isSimIframeSafeForHandshake(iframeRef.current, loadCountRef.current, navigationBlockedRef.current)
+    ) {
+      blockNavigation()
+    }
+  }, [mountDescriptor, blockNavigation])
+
   // Manage handshake lifecycle and private MessagePort strictly per `mountDescriptor`.
   // Never re-runs on parameter or theme changes while `mountKey` is unchanged.
   useEffect(() => {
     if (mountDescriptor === null) {
       portRef.current?.close()
       portRef.current = null
+      loadCountRef.current = 0
+      navigationBlockedRef.current = false
+      setNavigationBlocked(false)
       return
     }
 
     const { simId: activeSimId, nonce: mountNonce, autoPlay } = mountDescriptor
 
     setStatus('connecting')
+    setNavigationBlocked(false)
     setErrorMessage(null)
     setIsPaused(!autoPlay)
     setReadouts({})
     onReadoutsChangeRef.current?.({})
     outSeqRef.current = 0
     inSeqRef.current = -1
+    loadCountRef.current = 0
+    navigationBlockedRef.current = false
     errorTimestampsRef.current = []
     syncedParamsRef.current = {}
 
@@ -582,11 +630,12 @@ export function SimStage({
     let handshakeDone = false
 
     const timeoutHandle = window.setTimeout(() => {
-      /* v8 ignore next -- timer is cleared on unmount and handshake completion */
-      if (!disposed && !handshakeDone) {
+      /* v8 ignore next -- timer is cleared on unmount, navigation block, and handshake completion */
+      if (!disposed && !handshakeDone && !navigationBlockedRef.current) {
         setStatus('timeout')
       }
     }, SIM_HANDSHAKE_TIMEOUT_MS)
+    timeoutHandleRef.current = timeoutHandle
 
     const handleValidatedMessage = (msg: IncomingSimMessage) => {
       inSeqRef.current = msg.seq
@@ -594,6 +643,7 @@ export function SimStage({
       if (msg.type === 'SIM_INIT_ACK') {
         handshakeDone = true
         window.clearTimeout(timeoutHandle)
+        if (timeoutHandleRef.current === timeoutHandle) timeoutHandleRef.current = null
         setStatus('running')
         return
       }
@@ -628,7 +678,7 @@ export function SimStage({
 
     const onWindowMessage = (event: MessageEvent) => {
       /* v8 ignore next -- listener is removed on cleanup */
-      if (disposed) return
+      if (disposed || navigationBlockedRef.current) return
       const iframeWindow = iframeRef.current?.contentWindow
       /* v8 ignore next -- sim is non-null whenever mountDescriptor is non-null */
       const controls = simRef.current?.controls ?? []
@@ -653,13 +703,17 @@ export function SimStage({
 
       inSeqRef.current = msg.seq
       if (iframeWindow === null || iframeWindow === undefined) return
+      if (!isSimIframeSafeForHandshake(iframeRef.current, loadCountRef.current, navigationBlockedRef.current)) {
+        blockNavigation()
+        return
+      }
 
       portRef.current?.close()
       const channel = new MessageChannel()
       portRef.current = channel.port1
       channel.port1.onmessage = (portEvent: MessageEvent) => {
         /* v8 ignore next -- port is closed on cleanup */
-        if (disposed) return
+        if (disposed || navigationBlockedRef.current) return
         /* v8 ignore next -- sim is non-null whenever mountDescriptor is non-null */
         const latestControls = simRef.current?.controls ?? []
         const portCheck = validateIncomingSimMessage(
@@ -702,11 +756,12 @@ export function SimStage({
     return () => {
       disposed = true
       window.clearTimeout(timeoutHandle)
+      if (timeoutHandleRef.current === timeoutHandle) timeoutHandleRef.current = null
       window.removeEventListener('message', onWindowMessage)
       portRef.current?.close()
       portRef.current = null
     }
-  }, [mountDescriptor, postOverPort])
+  }, [mountDescriptor, postOverPort, blockNavigation])
 
   // Push live theme changes over MessagePort so the iframe repaints without reloading.
   useEffect(() => {
@@ -812,10 +867,7 @@ export function SimStage({
     setReloadCount(count => count + 1)
   }, [])
 
-  const errorNoticeText =
-    status === 'timeout'
-      ? t('sim.statusTimeout')
-      : t('sim.statusError', { message: errorMessage ?? '' })
+  const errorNoticeText = resolveSimErrorNotice(status, navigationBlocked, errorMessage, t)
 
   const readoutEntries = Object.entries(readouts)
   const playPauseLabel = isPaused ? t('sim.play') : t('sim.pause')
@@ -826,6 +878,7 @@ export function SimStage({
       className={css.root}
       aria-label={t('sim.title')}
       data-sim-status={sim === null ? 'empty' : status}
+      data-sim-navigation-blocked={navigationBlocked ? 'true' : undefined}
     >
       <header className={css.header}>
         <div className={css.titleGroup}>
@@ -926,15 +979,18 @@ export function SimStage({
           )}
 
           <div className={clsx(css.frameWrap, aspectClass(sim.aspectRatio))}>
-            <iframe
-              key={mountKey}
-              ref={iframeRef}
-              className={css.iframe}
-              sandbox={SIM_SANDBOX_FLAGS}
-              /* v8 ignore next -- iframe renders strictly inside sim !== null branch */
-              srcDoc={mountDescriptor?.srcDoc ?? ''}
-              title={sim.title}
-            />
+            {!navigationBlocked && (
+              <iframe
+                key={mountKey}
+                ref={iframeRef}
+                className={css.iframe}
+                sandbox={SIM_SANDBOX_FLAGS}
+                /* v8 ignore next -- iframe renders strictly inside sim !== null branch */
+                srcDoc={mountDescriptor?.srcDoc ?? ''}
+                title={sim.title}
+                onLoad={handleIframeLoad}
+              />
+            )}
 
             {status === 'connecting' && (
               <div className={css.frameOverlay} role="status">

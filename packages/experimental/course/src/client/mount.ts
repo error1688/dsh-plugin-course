@@ -33,10 +33,20 @@ import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import type {} from '@deepseek-ai/dsh-message-quotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
+import type { RemoteResult, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-course/remote'
 import type {
   CourseBrainSnapshot,
+  CourseCancelReviewScheduleRequest,
+  CourseCancelReviewScheduleValue,
+  CourseClearBrainValue,
+  CourseDeleteBrainEntryRequest,
+  CourseDeleteBrainEntryValue,
+  CourseGetSnapshotRequest,
+  CourseHistoricalSnapshot,
+  CourseListReviewSchedulesValue,
+  CourseNudgeStalledRequest,
+  CourseNudgeStalledValue,
   CoursePhase,
   CourseState,
   CourseSttStatus,
@@ -50,6 +60,7 @@ import {
   LearningHubPage,
   type LearningHubBadgeInjected,
   type LearningHubPageInjected,
+  type LearningHubTabRequest,
 } from './hub/LearningHub.tsx'
 import {
   COURSE_STAGE_ID,
@@ -66,7 +77,7 @@ import {
   type CourseStageTabInjected,
 } from './qa-live-session.ts'
 import { CourseBundleSettings, type CourseBundleSettingsInjected } from './stage/CourseBundleSettings.tsx'
-import { CourseQaConversation, CourseStageTabTitle } from './stage/CourseSlotViews.tsx'
+import { CourseCommandRow, CourseQaConversation, CourseStageTabTitle } from './stage/CourseSlotViews.tsx'
 import { CourseStageTab } from './stage/CourseStageTab.tsx'
 import {
   COURSE_CLIENT_TOOL_NAMES,
@@ -208,117 +219,225 @@ export function observeCourseAutoOpen(ctx: Context): () => void {
   }
 }
 
+/** Extended view of `ctx.remote.course` carrying new Host Remote methods before typert codegen refreshes declarations. */
+interface CourseRemoteExtensions {
+  readonly getCourseSnapshot?: (request: CourseGetSnapshotRequest) => Promise<RemoteResult<CourseHistoricalSnapshot>>
+  readonly nudgeStalledCourse?: (request: CourseNudgeStalledRequest) => Promise<RemoteResult<CourseNudgeStalledValue>>
+  readonly listReviewSchedules?: () => Promise<RemoteResult<CourseListReviewSchedulesValue>>
+  readonly cancelReviewSchedule?: (request: CourseCancelReviewScheduleRequest) => Promise<RemoteResult<CourseCancelReviewScheduleValue>>
+  readonly deleteBrainEntry?: (request: CourseDeleteBrainEntryRequest) => Promise<RemoteResult<CourseDeleteBrainEntryValue>>
+  readonly clearBrain?: () => Promise<RemoteResult<CourseClearBrainValue>>
+}
+
+function getCourseRemote(ctx: Context): Context['remote']['course'] & CourseRemoteExtensions {
+  return ctx.remote.course
+}
+
+/**
+ * Validate and normalize a document resource URI so `openDocumentResource` never
+ * passes parent-directory traversal (`..`) or cross-session `dsh-resource://` targets
+ * to the Host document viewer (Security L4).
+ * @param sessionId - active Session id owning the course stage.
+ * @param uri - raw relative path or `dsh-resource://` URI supplied by a stage module.
+ * @returns canonical current-session `dsh-resource://file/session/<sid>/...` URI, or `null` when rejected.
+ */
+export function resolveSafeDocumentResourceUri(sessionId: SessionId, uri: string): string | null {
+  const trimmed = uri.trim()
+  if (trimmed.length === 0 || /[\0-\x1f\x7f\\]/u.test(trimmed)) return null
+
+  const encodedSession = encodeURIComponent(sessionId)
+  const expectedPrefix = `dsh-resource://file/session/${encodedSession}/`
+  const rawPrefix = `dsh-resource://file/session/${sessionId}/`
+
+  let relativePath: string
+  if (trimmed.startsWith('dsh-resource://')) {
+    if (trimmed.startsWith(expectedPrefix)) {
+      relativePath = trimmed.slice(expectedPrefix.length)
+    } else if (trimmed.startsWith(rawPrefix)) {
+      relativePath = trimmed.slice(rawPrefix.length)
+    } else {
+      return null
+    }
+  } else {
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/u.test(trimmed) || trimmed.startsWith('//')) {
+      return null
+    }
+    relativePath = trimmed.replace(/^\/+/u, '')
+  }
+
+  if (relativePath.length === 0) return null
+  const rawSegments = relativePath.split('/')
+  const safeEncodedSegments: string[] = []
+  for (const segment of rawSegments) {
+    if (segment.length === 0 || segment === '.') continue
+    let decoded: string
+    try {
+      decoded = decodeURIComponent(segment)
+    } catch (_decodeErr) {
+      return null
+    }
+    if (
+      segment === '..'
+      || decoded === '..'
+      || decoded === '.'
+      || decoded.includes('/')
+      || decoded.includes('\\')
+      || /[\0-\x1f\x7f]/u.test(decoded)
+    ) {
+      return null
+    }
+    safeEncodedSegments.push(encodeURIComponent(decoded))
+  }
+  if (safeEncodedSegments.length === 0) return null
+  return `${expectedPrefix}${safeEncodedSegments.join('/')}`
+}
+
+/**
+ * Resolve the active Session id for Learning Hub actions (`onOpenStage`, `onAskConcept`):
+ * prefers the currently mounted right-sidebar Session, then the main-view retained Session,
+ * then the first listed Session id (never random `Object.keys(byId)[0]`).
+ * @param ctx - Client Cordis context carrying `sidebarRight` and `sessions`.
+ * @returns active {@link SessionId}, or `undefined` when no Session exists.
+ */
+export function resolveActiveSessionId(ctx: Context): SessionId | undefined {
+  const mounted = ctx.sidebarRight.mounted.getSnapshot()
+  if (mounted !== undefined) return mounted
+  const list = ctx.sessions.list.getSnapshot()
+  const mainRetained = Object.values(list.byId).find(row => (row.retainedBy.mainView ?? 0) > 0)?.id
+  if (mainRetained !== undefined) return mainRetained
+  return list.ids[0]
+}
+
 function createCourseStageActions(
   ctx: Context,
   sessionId: SessionId,
   audioOutput: CourseAudioOutput,
 ): CourseStageRemoteActions {
+  const courseRemote = getCourseRemote(ctx)
+  const getCourseSnapshotFn = courseRemote.getCourseSnapshot
+  const nudgeStalledCourseFn = courseRemote.nudgeStalledCourse
   return {
     startCourse: (request) => {
       void audioOutput.unlock()
-      return ctx.remote.course.startCourse({ sessionId, ...request })
+      return courseRemote.startCourse({ sessionId, ...request })
     },
-    abortCourse: reason => ctx.remote.course.abortCourse({ sessionId, reason }),
-    raiseHand: (request, signal) => ctx.remote.course.raiseHand({ sessionId, ...request }, signal),
+    abortCourse: reason => courseRemote.abortCourse({ sessionId, reason }),
+    raiseHand: (request, signal) => courseRemote.raiseHand({ sessionId, ...request }, signal),
     resumeFromQa: (qaSessionId, summaryNote) => {
       void audioOutput.unlock()
-      return ctx.remote.course.resumeFromQa({
+      return courseRemote.resumeFromQa({
         sessionId,
         qaSessionId,
         ...(summaryNote === undefined ? {} : { summaryNote }),
       })
     },
-    submitCheckpoint: (checkpointId, answer, elapsedMs) => ctx.remote.course.submitCheckpoint({
+    submitCheckpoint: (checkpointId, answer, elapsedMs) => courseRemote.submitCheckpoint({
       sessionId,
       checkpointId,
       answer,
       elapsedMs,
     }),
-    skipCheckpoint: (checkpointId, reason) => ctx.remote.course.skipCheckpoint({
+    skipCheckpoint: (checkpointId, reason) => courseRemote.skipCheckpoint({
       sessionId,
       checkpointId,
       ...(reason === undefined ? {} : { reason }),
     }),
-    ...(typeof ctx.remote.course.updateOutlineChapters === 'function'
+    ...(typeof courseRemote.updateOutlineChapters === 'function'
       ? {
-        updateOutlineChapters: (chapters, confirm) => ctx.remote.course.updateOutlineChapters({
+        updateOutlineChapters: (chapters, confirm) => courseRemote.updateOutlineChapters({
           sessionId,
           chapters,
           ...(confirm === undefined ? {} : { confirm }),
         }),
       }
       : {}),
-    ...(typeof ctx.remote.course.runLabCode === 'function'
+    ...(typeof courseRemote.runLabCode === 'function'
       ? {
-        runLabCode: (request, signal) => ctx.remote.course.runLabCode({
+        runLabCode: (request, signal) => courseRemote.runLabCode({
           sessionId,
           ...request,
         }, signal),
       }
       : {}),
-    ...(typeof ctx.remote.course.submitLabWork === 'function'
+    ...(typeof courseRemote.submitLabWork === 'function'
       ? {
-        submitLabWork: request => ctx.remote.course.submitLabWork({
+        submitLabWork: request => courseRemote.submitLabWork({
           sessionId,
           ...request,
         }),
       }
       : {}),
-    ...(typeof ctx.remote.course.submitWidgetAction === 'function'
+    ...(typeof courseRemote.submitWidgetAction === 'function'
       ? {
-        submitWidgetAction: request => ctx.remote.course.submitWidgetAction({
+        submitWidgetAction: request => courseRemote.submitWidgetAction({
           sessionId,
           ...request,
         }),
       }
       : {}),
-    ...(typeof ctx.remote.course.synthesizeBeat === 'function'
+    ...(typeof courseRemote.synthesizeBeat === 'function'
       ? {
-        synthesizeBeat: (request, signal) => ctx.remote.course.synthesizeBeat({
+        synthesizeBeat: (request, signal) => courseRemote.synthesizeBeat({
           sessionId,
           ...request,
         }, signal),
       }
       : {}),
-    ...(typeof ctx.remote.course.setPedagogyMode === 'function'
+    ...(typeof courseRemote.setPedagogyMode === 'function'
       ? {
-        setPedagogyMode: mode => ctx.remote.course.setPedagogyMode({ sessionId, mode }),
+        setPedagogyMode: mode => courseRemote.setPedagogyMode({ sessionId, mode }),
       }
       : {}),
-    ...(typeof ctx.remote.course.steerCourse === 'function'
+    ...(typeof courseRemote.steerCourse === 'function'
       ? {
-        steerCourse: (signal, note) => ctx.remote.course.steerCourse({
+        steerCourse: (signal, note) => courseRemote.steerCourse({
           sessionId,
           signal,
           ...(note === undefined ? {} : { note }),
         }),
       }
       : {}),
-    ...(typeof ctx.remote.course.exportCourse === 'function'
+    ...(typeof courseRemote.exportCourse === 'function'
       ? {
-        exportCourse: (format, language) => ctx.remote.course.exportCourse({
+        exportCourse: (format, language, courseId) => courseRemote.exportCourse({
           sessionId,
           format,
           ...(language === undefined ? {} : { language }),
+          ...(courseId === undefined ? {} : { courseId }),
         }),
       }
       : {}),
-    ...(typeof ctx.remote.course.transcribeVoice === 'function'
+    ...(typeof getCourseSnapshotFn === 'function'
       ? {
-        transcribeVoice: (request, signal) => ctx.remote.course.transcribeVoice(request, signal),
+        getCourseSnapshot: courseId => getCourseSnapshotFn({ sessionId, courseId }),
       }
       : {}),
-    ...(typeof ctx.remote.course.getCoStudyStatus === 'function'
+    ...(typeof nudgeStalledCourseFn === 'function'
       ? {
-        getCoStudyStatus: () => ctx.remote.course.getCoStudyStatus({ sessionId }),
+        nudgeStalledCourse: () => nudgeStalledCourseFn({ sessionId }),
       }
       : {}),
-    ...(typeof ctx.remote.course.shareCoStudyClassroom === 'function'
+    ...(typeof courseRemote.transcribeVoice === 'function'
       ? {
-        shareCoStudyClassroom: title => ctx.remote.course.shareCoStudyClassroom({
-          sessionId,
-          ...(title === undefined ? {} : { title }),
-        }),
+        transcribeVoice: (request, signal) => courseRemote.transcribeVoice(request, signal),
+      }
+      : {}),
+    ...(typeof courseRemote.getCoStudyStatus === 'function'
+      ? {
+        getCoStudyStatus: () => courseRemote.getCoStudyStatus({ sessionId }),
+      }
+      : {}),
+    ...(typeof courseRemote.shareCoStudyClassroom === 'function'
+      ? {
+        shareCoStudyClassroom: (options) => {
+          const normalized = typeof options === 'string' ? { title: options } : options
+          return courseRemote.shareCoStudyClassroom({
+            sessionId,
+            ...(normalized?.title === undefined ? {} : { title: normalized.title }),
+            ...(normalized?.ttlMinutes === undefined ? {} : { ttlMinutes: normalized.ttlMinutes }),
+            ...(normalized?.allowsFork === undefined ? {} : { allowsFork: normalized.allowsFork }),
+          })
+        },
       }
       : {}),
   }
@@ -454,6 +573,7 @@ export function observeCourseBrain(ctx: Context): {
   readonly dispose: () => Promise<void>
 } {
   const empty: CourseBrainSnapshot = {
+    version: 0,
     profile: {
       displayName: '',
       background: '',
@@ -482,30 +602,37 @@ interface AccountSignInFace {
   open(): void
 }
 
-interface ContextWithAccountSignIn extends Context {
-  readonly accountSignIn?: AccountSignInFace
-}
-
-function resolveAccountSignIn(ctx: Context): AccountSignInFace | undefined {
-  const candidate = (ctx as ContextWithAccountSignIn).get('accountSignIn')
-  if (candidate !== undefined && typeof candidate.open === 'function') {
-    return candidate
-  }
-  return undefined
-}
-
 interface UiWorkspaceFace {
   openSession(target: SessionId): void
 }
 
-interface ContextWithUiWorkspace extends Context {
-  readonly uiWorkspace?: UiWorkspaceFace
+function readOptionalService(ctx: Context, key: string): unknown {
+  const getFn: unknown = Reflect.get(ctx, 'get')
+  return typeof getFn === 'function' ? Reflect.apply(getFn, ctx, [key]) : undefined
+}
+
+function resolveAccountSignIn(ctx: Context): AccountSignInFace | undefined {
+  const candidate = readOptionalService(ctx, 'accountSignIn')
+  if (candidate !== null && typeof candidate === 'object' && 'open' in candidate && typeof candidate.open === 'function') {
+    const openFn = candidate.open
+    return {
+      open() {
+        Reflect.apply(openFn, candidate, [])
+      },
+    }
+  }
+  return undefined
 }
 
 function resolveUiWorkspace(ctx: Context): UiWorkspaceFace | undefined {
-  const candidate = (ctx as ContextWithUiWorkspace).get('uiWorkspace')
-  if (candidate !== undefined && typeof candidate.openSession === 'function') {
-    return candidate
+  const candidate = readOptionalService(ctx, 'uiWorkspace')
+  if (candidate !== null && typeof candidate === 'object' && 'openSession' in candidate && typeof candidate.openSession === 'function') {
+    const openSessionFn = candidate.openSession
+    return {
+      openSession(target: SessionId) {
+        Reflect.apply(openSessionFn, candidate, [target])
+      },
+    }
   }
   return undefined
 }
@@ -557,9 +684,8 @@ function createCourseStageTabInjected(
       setStageVisibility(sessionId, visible)
     },
     openDocumentResource: (uri) => {
-      const normalized = uri.startsWith('dsh-resource://')
-        ? uri
-        : `dsh-resource://file/session/${encodeURIComponent(sessionId)}/${uri.replace(/^\/+/u, '').split('/').map(encodeURIComponent).join('/')}`
+      const normalized = resolveSafeDocumentResourceUri(sessionId, uri)
+      if (normalized === null) return
       try {
         ctx.sidebarRight.openResourceIn(sessionId, normalized)
       } catch (_openErr) {
@@ -752,6 +878,24 @@ function registerUi(ctx: Context): void {
     )
   }
 
+  const requestedHubTab = createSnapshotStore<LearningHubTabRequest | null>(null)
+  ctx.effect(() => () => { requestedHubTab.set(null) }, 'dsh-course: hub tab request')
+
+  const openLearningHubReviews = (): void => {
+    const nextSeq = (requestedHubTab.getSnapshot()?.seq ?? 0) + 1
+    requestedHubTab.set({ tab: 'reviews', seq: nextSeq })
+    ctx.get('layout')?.selectPanel(LEARNING_HUB_PANEL_ID)
+  }
+
+  ctx.effect(
+    () => ctx.slots.inject('conversation.chat.commandview', () => ctx.slots.register({
+      name: 'conversation.chat.commandview',
+      key: 'course',
+      locale: NS,
+    }, CourseCommandRow)),
+    'dsh-course: /course command view',
+  )
+
   ctx.effect(
     () => ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
       name: 'conversation.input.dock',
@@ -759,11 +903,12 @@ function registerUi(ctx: Context): void {
       order: 25,
       locale: NS,
       inject: (sessionId): CourseInputDockInjected => ({
-        hooks: { stageVisible: visibleStageSessions },
+        hooks: { stageVisible: visibleStageSessions, brain: brainStream.state },
         openStage: () => {
           void audioOutput.unlock()
           ctx.sidebarRight.openTabIn(sessionId, COURSE_STAGE_KIND)
         },
+        openLearningHubReviews,
       }),
     }, CourseInputDock)),
     'dsh-course: conversation input dock',
@@ -776,9 +921,12 @@ function registerUi(ctx: Context): void {
       order: 110,
       locale: NS,
       inject: (): CourseSelectionActionInjected => ({
-        teachSelectionOnStage: (sessionId, excerpt) => {
+        teachSelectionOnStage: (sessionId, excerpt, options) => {
           void audioOutput.unlock()
-          const params: CourseStageTabParams = { pendingSelectionExcerpt: excerpt }
+          const params: CourseStageTabParams = {
+            pendingSelectionExcerpt: excerpt,
+            ...(options?.predatesCourse === true ? { selectionPredatesCourse: true } : {}),
+          }
           ctx.sidebarRight.openTabIn(sessionId, COURSE_STAGE_KIND, { params })
         },
       }),
@@ -827,31 +975,34 @@ function registerUi(ctx: Context): void {
     'dsh-course: bundle config panel',
   )
 
-  const openCourseSession = (targetSessionId: string, params?: CourseStageTabParams): void => {
-    const sid = targetSessionId as SessionId
+  const openCourseSession = (targetSessionId: SessionId, params?: CourseStageTabParams): void => {
     const workspace = resolveUiWorkspace(ctx)
     if (workspace !== undefined) {
-      workspace.openSession(sid)
+      workspace.openSession(targetSessionId)
     } else {
       ctx.get('layout')?.selectPanel(null)
     }
-    ctx.sidebarRight.openTabIn(sid, COURSE_STAGE_KIND, params === undefined ? undefined : { params })
+    ctx.sidebarRight.openTabIn(targetSessionId, COURSE_STAGE_KIND, params === undefined ? undefined : { params })
   }
 
+  const courseRemote = getCourseRemote(ctx)
+  const listReviewSchedulesFn = courseRemote.listReviewSchedules
+  const cancelReviewScheduleFn = courseRemote.cancelReviewSchedule
+  const deleteBrainEntryFn = courseRemote.deleteBrainEntry
+  const clearBrainFn = courseRemote.clearBrain
   const hubInjected: LearningHubPageInjected = {
-    hooks: { brain: brainStream.state },
-    onOpenCourseSession: (targetSessionId) => {
-      openCourseSession(targetSessionId)
+    hooks: { brain: brainStream.state, requestedTab: requestedHubTab },
+    onOpenCourseSession: (targetSessionId, courseId) => {
+      openCourseSession(targetSessionId, courseId.length > 0 ? { courseId } : undefined)
     },
     onOpenStage: () => {
-      const targetSid = Object.keys(ctx.sessions.list.getSnapshot().byId)[0]
+      const targetSid = resolveActiveSessionId(ctx)
       if (targetSid !== undefined) {
         openCourseSession(targetSid)
       }
     },
     onAskConcept: (label, sourceSessionId) => {
-      const targetSid = sourceSessionId
-        ?? Object.keys(ctx.sessions.list.getSnapshot().byId)[0]
+      const targetSid = sourceSessionId ?? resolveActiveSessionId(ctx)
       if (targetSid !== undefined) {
         const trimmed = label.trim()
         openCourseSession(
@@ -860,37 +1011,73 @@ function registerUi(ctx: Context): void {
         )
       }
     },
-    ...(typeof ctx.remote.course.reviewFlashcard === 'function'
+    ...(typeof courseRemote.reviewFlashcard === 'function'
       ? {
         onReviewCard: async (cardId, rating) => {
-          const res = await ctx.remote.course.reviewFlashcard({ cardId, rating })
+          const res = await courseRemote.reviewFlashcard({ cardId, rating })
           if (!res.ok) throw res.error
           return res.value
         },
       }
       : {}),
-    ...(typeof ctx.remote.course.scheduleReview === 'function'
+    ...(typeof courseRemote.scheduleReview === 'function'
       ? {
         onScheduleReview: async (request) => {
-          const res = await ctx.remote.course.scheduleReview(request)
+          const res = await courseRemote.scheduleReview(request)
           if (!res.ok) throw res.error
           return res.value
         },
       }
       : {}),
-    ...(typeof ctx.remote.course.updateLearnerProfile === 'function'
+    ...(typeof listReviewSchedulesFn === 'function'
+      ? {
+        onListReviewSchedules: async () => {
+          const res = await listReviewSchedulesFn()
+          if (!res.ok) throw res.error
+          return res.value
+        },
+      }
+      : {}),
+    ...(typeof cancelReviewScheduleFn === 'function'
+      ? {
+        onCancelReviewSchedule: async (scheduleId) => {
+          const res = await cancelReviewScheduleFn({ scheduleId })
+          if (!res.ok) throw res.error
+          return res.value
+        },
+      }
+      : {}),
+    ...(typeof courseRemote.updateLearnerProfile === 'function'
       ? {
         onUpdateProfile: async (patch) => {
-          const res = await ctx.remote.course.updateLearnerProfile(patch)
+          const res = await courseRemote.updateLearnerProfile(patch)
           if (!res.ok) throw res.error
         },
       }
       : {}),
-    ...(typeof ctx.remote.course.upsertMasteryNode === 'function'
+    ...(typeof courseRemote.upsertMasteryNode === 'function'
       ? {
         onUpsertMastery: async (input) => {
-          const res = await ctx.remote.course.upsertMasteryNode(input)
+          const res = await courseRemote.upsertMasteryNode(input)
           if (!res.ok) throw res.error
+        },
+      }
+      : {}),
+    ...(typeof deleteBrainEntryFn === 'function'
+      ? {
+        onDeleteBrainEntry: async (request) => {
+          const res = await deleteBrainEntryFn(request)
+          if (!res.ok) throw res.error
+          return res.value
+        },
+      }
+      : {}),
+    ...(typeof clearBrainFn === 'function'
+      ? {
+        onClearBrain: async () => {
+          const res = await clearBrainFn()
+          if (!res.ok) throw res.error
+          return res.value
         },
       }
       : {}),

@@ -54,6 +54,7 @@ interface ExportCopy {
   readonly next: string
   readonly answerBadge: string
   readonly promptBadge: string
+  readonly remoteImageOmitted: (alt: string, url: string) => string
 }
 
 const EXPORT_COPY_ZH: ExportCopy = {
@@ -119,6 +120,11 @@ const EXPORT_COPY_ZH: ExportCopy = {
   next: '下一张',
   answerBadge: ' · 答案',
   promptBadge: ' · 题目',
+  remoteImageOmitted: (alt, url) => (
+    alt.length > 0
+      ? `[外部图片未离线加载：${alt}（${url}）]`
+      : `[外部图片未离线加载：${url}]`
+  ),
 }
 
 const EXPORT_COPY_EN: ExportCopy = {
@@ -163,6 +169,11 @@ const EXPORT_COPY_EN: ExportCopy = {
   next: 'Next',
   answerBadge: ' · Answer',
   promptBadge: ' · Prompt',
+  remoteImageOmitted: (alt, url) => (
+    alt.length > 0
+      ? `[External image omitted offline: ${alt} (${url})]`
+      : `[External image omitted offline: ${url}]`
+  ),
 }
 
 function resolveExportCopy(state: CourseState, language?: string): ExportCopy {
@@ -188,11 +199,171 @@ function escapeHtml(text: string): string {
     .replaceAll("'", '&#39;')
 }
 
+const OFFLINE_DATA_IMAGE_RE = /^data:image\/[a-z0-9.+-]+(?:;[^,\s]+)*,/i
+const REMOTE_HTTP_URL_RE = /^https?:\/\//i
+const CSV_FORMULA_TRIGGER_RE = /^[=+\-@\t\r]/
+
+const SHA256_K_VALUES: readonly number[] = [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]
+const SHA256_K_VIEW = (() => {
+  const view = new DataView(new ArrayBuffer(SHA256_K_VALUES.length * 4))
+  SHA256_K_VALUES.forEach((val, idx) => { view.setUint32(idx * 4, val, false) })
+  return view
+})()
+const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+const UTF8_ENCODER = new TextEncoder()
+
+function rotr32(value: number, bits: number): number {
+  return ((value >>> bits) | (value << (32 - bits))) >>> 0
+}
+
+function encodeBase64Bytes(bytes: DataView): string {
+  const len = bytes.byteLength
+  let out = ''
+  for (let i = 0; i < len; i += 3) {
+    const b0 = bytes.getUint8(i)
+    const hasB1 = i + 1 < len
+    const hasB2 = i + 2 < len
+    const b1 = hasB1 ? bytes.getUint8(i + 1) : 0
+    const b2 = hasB2 ? bytes.getUint8(i + 2) : 0
+    out += BASE64_CHARS.charAt(b0 >>> 2)
+    out += BASE64_CHARS.charAt(((b0 & 0x03) << 4) | (b1 >>> 4))
+    out += hasB1 ? BASE64_CHARS.charAt(((b1 & 0x0f) << 2) | (b2 >>> 6)) : '='
+    out += hasB2 ? BASE64_CHARS.charAt(b2 & 0x3f) : '='
+  }
+  return out
+}
+
+/**
+ * Compute a synchronous FIPS 180-4 SHA-256 base64 digest for CSP `'sha256-...'` hashes.
+ * Pure TypeScript so Host exports and browser Client exports share one implementation
+ * without Node-only imports in the client bundle.
+ * @param text - exact UTF-8 inline script body between `<script>` and `</script>`.
+ * @returns standard base64-encoded 256-bit digest.
+ */
+function computeSha256Base64(text: string): string {
+  const bytes = UTF8_ENCODER.encode(text)
+  const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64
+  const padded = new Uint8Array(paddedLen)
+  padded.set(bytes)
+  padded[bytes.length] = 0x80
+  const dataView = new DataView(padded.buffer)
+  dataView.setUint32(paddedLen - 8, Math.floor(bytes.length / 0x20000000), false)
+  dataView.setUint32(paddedLen - 4, (bytes.length << 3) >>> 0, false)
+
+  let h0 = 0x6a09e667
+  let h1 = 0xbb67ae85
+  let h2 = 0x3c6ef372
+  let h3 = 0xa54ff53a
+  let h4 = 0x510e527f
+  let h5 = 0x9b05688c
+  let h6 = 0x1f83d9ab
+  let h7 = 0x5be0cd19
+
+  const w = new DataView(new ArrayBuffer(256))
+
+  for (let offset = 0; offset < paddedLen; offset += 64) {
+    for (let i = 0; i < 16; i += 1) {
+      w.setUint32(i * 4, dataView.getUint32(offset + i * 4, false), false)
+    }
+    for (let i = 16; i < 64; i += 1) {
+      const w15 = w.getUint32((i - 15) * 4, false)
+      const w2 = w.getUint32((i - 2) * 4, false)
+      const s0 = (rotr32(w15, 7) ^ rotr32(w15, 18) ^ (w15 >>> 3)) >>> 0
+      const s1 = (rotr32(w2, 17) ^ rotr32(w2, 19) ^ (w2 >>> 10)) >>> 0
+      const val = (w.getUint32((i - 16) * 4, false) + s0 + w.getUint32((i - 7) * 4, false) + s1) >>> 0
+      w.setUint32(i * 4, val, false)
+    }
+
+    let a = h0
+    let b = h1
+    let c = h2
+    let d = h3
+    let e = h4
+    let f = h5
+    let g = h6
+    let h = h7
+
+    for (let i = 0; i < 64; i += 1) {
+      const S1 = (rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25)) >>> 0
+      const ch = ((e & f) ^ (~e & g)) >>> 0
+      const k = SHA256_K_VIEW.getUint32(i * 4, false)
+      const temp1 = (h + S1 + ch + k + w.getUint32(i * 4, false)) >>> 0
+      const S0 = (rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22)) >>> 0
+      const maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0
+      const temp2 = (S0 + maj) >>> 0
+
+      h = g
+      g = f
+      f = e
+      e = (d + temp1) >>> 0
+      d = c
+      c = b
+      b = a
+      a = (temp1 + temp2) >>> 0
+    }
+
+    h0 = (h0 + a) >>> 0
+    h1 = (h1 + b) >>> 0
+    h2 = (h2 + c) >>> 0
+    h3 = (h3 + d) >>> 0
+    h4 = (h4 + e) >>> 0
+    h5 = (h5 + f) >>> 0
+    h6 = (h6 + g) >>> 0
+    h7 = (h7 + h) >>> 0
+  }
+
+  const digest = new DataView(new ArrayBuffer(32))
+  digest.setUint32(0, h0, false)
+  digest.setUint32(4, h1, false)
+  digest.setUint32(8, h2, false)
+  digest.setUint32(12, h3, false)
+  digest.setUint32(16, h4, false)
+  digest.setUint32(20, h5, false)
+  digest.setUint32(24, h6, false)
+  digest.setUint32(28, h7, false)
+  return encodeBase64Bytes(digest)
+}
+
+function isOfflineDataImageSrc(url: string | undefined): url is string {
+  if (url === undefined) return false
+  return OFFLINE_DATA_IMAGE_RE.test(url.trim())
+}
+
+function isRemoteHttpImageSrc(url: string | undefined): url is string {
+  if (url === undefined) return false
+  return REMOTE_HTTP_URL_RE.test(url.trim())
+}
+
 function isSafeImageSrc(url: string | undefined): url is string {
   if (url === undefined) return false
   const trimmed = url.trim()
   if (trimmed.length === 0) return false
-  return /^(?:https?:\/\/|data:image\/|blob:)/i.test(trimmed)
+  return OFFLINE_DATA_IMAGE_RE.test(trimmed)
+    || REMOTE_HTTP_URL_RE.test(trimmed)
+    || /^blob:/i.test(trimmed)
+}
+
+function extractMarkdownImageTarget(rawTarget: string): string {
+  const trimmed = rawTarget.trim()
+  if (trimmed.startsWith('<')) {
+    const close = trimmed.indexOf('>')
+    if (close > 1) return trimmed.slice(1, close).trim()
+  }
+  const spaceIdx = trimmed.search(/\s/)
+  return spaceIdx > 0 ? trimmed.slice(0, spaceIdx) : trimmed
+}
+
+function renderOfflineRemoteImagePlaceholder(alt: string, url: string, copy: ExportCopy): string {
+  return `<span class="remote-img-placeholder" data-remote-image-omitted="true">${escapeHtml(copy.remoteImageOmitted(alt.trim(), url.trim()))}</span>`
 }
 
 function resolveSourceImageUrl(mod: {
@@ -265,7 +436,10 @@ function convertDollarMathToMathJax(text: string): string {
 
 function formatAnkiFieldHtml(text: string): string {
   const withMathJax = convertDollarMathToMathJax(text.trim())
-  let escaped = escapeHtml(withMathJax).replace(/\r?\n/g, '<br>')
+  let escaped = escapeHtml(withMathJax)
+    .replace(/\r?\n/g, '<br>')
+    .replaceAll('\r', '<br>')
+    .replaceAll('\t', '&#9;')
   if (escaped.startsWith('=')) escaped = `&#61;${escaped.slice(1)}`
   else if (escaped.startsWith('+')) escaped = `&#43;${escaped.slice(1)}`
   else if (escaped.startsWith('-')) escaped = `&#45;${escaped.slice(1)}`
@@ -274,17 +448,22 @@ function formatAnkiFieldHtml(text: string): string {
 }
 
 function escapeCsvField(text: string): string {
-  if (/[",\r\n]/.test(text)) {
-    return `"${text.replaceAll('"', '""')}"`
-  }
-  return text
+  const neutralized = CSV_FORMULA_TRIGGER_RE.test(text) ? `'${text}` : text
+  return `"${neutralized.replaceAll('"', '""')}"`
 }
 
 function normalizeAnkiTags(tags: readonly string[]): string {
   const normalized = new Set<string>()
   for (const raw of tags) {
-    const clean = raw.trim().replace(/\s+/g, '_')
-    if (clean.length > 0) normalized.add(clean)
+    let clean = raw
+      .replace(/[\r\n\t]+/g, ' ')
+      .trim()
+      .replace(/[\s;]+/g, '_')
+    if (clean.length === 0) continue
+    if (CSV_FORMULA_TRIGGER_RE.test(clean)) {
+      clean = `'${clean}`
+    }
+    normalized.add(clean)
   }
   return [...normalized].join(' ')
 }
@@ -452,7 +631,10 @@ function latexToMathMlNodes(src: string): string {
         if (cmd === 'hat' || cmd === 'bar' || cmd === 'vec' || cmd === 'tilde') {
           const grp = readBalancedGroup(src, i)
           i = grp.nextIndex
-          const accent = cmd === 'hat' ? '^' : cmd === 'bar' ? '¯' : cmd === 'vec' ? '→' : '~'
+          let accent = '~'
+          if (cmd === 'hat') accent = '^'
+          else if (cmd === 'bar') accent = '¯'
+          else if (cmd === 'vec') accent = '→'
           appendAtom(`<mover accent="true"><mrow>${latexToMathMlNodes(grp.content)}</mrow><mo>${accent}</mo></mover>`)
           continue
         }
@@ -571,7 +753,7 @@ function shiftMarkdownHeadings(markdown: string, minLevel: number): string {
   }).join('\n')
 }
 
-function renderInlineRichHtml(raw: string): string {
+function renderInlineRichHtml(raw: string, copy: ExportCopy): string {
   const parts: string[] = []
   let i = 0
   while (i < raw.length) {
@@ -587,9 +769,11 @@ function renderInlineRichHtml(raw: string): string {
         const closeParen = raw.indexOf(')', closeBracket + 2)
         if (closeParen > closeBracket + 2) {
           const alt = raw.slice(i + 2, closeBracket)
-          const src = raw.slice(closeBracket + 2, closeParen)
-          if (isSafeImageSrc(src)) {
-            parts.push(`<img class="note-img" src="${escapeHtml(src.trim())}" alt="${escapeHtml(alt)}">`)
+          const src = extractMarkdownImageTarget(raw.slice(closeBracket + 2, closeParen))
+          if (isOfflineDataImageSrc(src)) {
+            parts.push(`<img class="note-img" src="${escapeHtml(src)}" alt="${escapeHtml(alt)}">`)
+          } else if (isRemoteHttpImageSrc(src)) {
+            parts.push(renderOfflineRemoteImagePlaceholder(alt, src, copy))
           } else {
             parts.push(escapeHtml(alt))
           }
@@ -644,7 +828,7 @@ function renderInlineRichHtml(raw: string): string {
     if (cur === '*' && raw[i + 1] === '*') {
       const end = raw.indexOf('**', i + 2)
       if (end > i + 2) {
-        parts.push(`<strong>${renderInlineRichHtml(raw.slice(i + 2, end))}</strong>`)
+        parts.push(`<strong>${renderInlineRichHtml(raw.slice(i + 2, end), copy)}</strong>`)
         i = end + 2
         continue
       }
@@ -652,7 +836,7 @@ function renderInlineRichHtml(raw: string): string {
     if (cur === '*') {
       const end = raw.indexOf('*', i + 1)
       if (end > i + 1 && !/\s/.test(raw[i + 1] ?? ' ')) {
-        parts.push(`<em>${renderInlineRichHtml(raw.slice(i + 1, end))}</em>`)
+        parts.push(`<em>${renderInlineRichHtml(raw.slice(i + 1, end), copy)}</em>`)
         i = end + 1
         continue
       }
@@ -668,7 +852,7 @@ function renderInlineRichHtml(raw: string): string {
   return parts.join('')
 }
 
-function renderRichMarkdownHtml(markdown: string): string {
+function renderRichMarkdownHtml(markdown: string, copy: ExportCopy): string {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n')
   const html: string[] = []
   let i = 0
@@ -697,7 +881,7 @@ function renderRichMarkdownHtml(markdown: string): string {
     const headingText = headingMatch?.[2]
     if (hashes !== undefined && headingText !== undefined) {
       const level = Math.min(4, Math.max(2, hashes.length + 1))
-      html.push(`<h${level}>${renderInlineRichHtml(headingText)}</h${level}>`)
+      html.push(`<h${level}>${renderInlineRichHtml(headingText, copy)}</h${level}>`)
       i += 1
       continue
     }
@@ -706,7 +890,7 @@ function renderRichMarkdownHtml(markdown: string): string {
       while (i < lines.length) {
         const curLine = lines[i]
         if (curLine === undefined || !curLine.trimStart().startsWith('- ')) break
-        items.push(`<li>${renderInlineRichHtml(curLine.trimStart().slice(2))}</li>`)
+        items.push(`<li>${renderInlineRichHtml(curLine.trimStart().slice(2), copy)}</li>`)
         i += 1
       }
       html.push(`<ul>${items.join('')}</ul>`)
@@ -720,7 +904,7 @@ function renderRichMarkdownHtml(markdown: string): string {
         quoteLines.push(curLine.trimStart().slice(2))
         i += 1
       }
-      html.push(`<blockquote>${renderInlineRichHtml(quoteLines.join('\n'))}</blockquote>`)
+      html.push(`<blockquote>${renderInlineRichHtml(quoteLines.join('\n'), copy)}</blockquote>`)
       continue
     }
     const paraLines: string[] = []
@@ -739,7 +923,7 @@ function renderRichMarkdownHtml(markdown: string): string {
       paraLines.push(curLine)
       i += 1
     }
-    const renderedPara = renderInlineRichHtml(paraLines.join('\n'))
+    const renderedPara = renderInlineRichHtml(paraLines.join('\n'), copy)
     const mathBlockPattern = /(<div class="math-block">[\s\S]*?<\/div>)/g
     if (mathBlockPattern.test(renderedPara)) {
       const segments = renderedPara.split(mathBlockPattern)
@@ -1285,14 +1469,14 @@ function buildOfflineNotesHtml(state: CourseState, copy: ExportCopy): string {
   const sections: string[] = []
   if (state.lastSummary !== null && state.lastSummary.trim().length > 0) {
     sections.push(
-      `<article class="card"><h2>${escapeHtml(copy.summaryHeading)}</h2>${renderRichMarkdownHtml(state.lastSummary)}</article>`,
+      `<article class="card"><h2>${escapeHtml(copy.summaryHeading)}</h2>${renderRichMarkdownHtml(state.lastSummary, copy)}</article>`,
     )
   }
 
   const chapters = state.outline?.chapters ?? state.planningChapters ?? []
   if (chapters.length > 0) {
     const items = chapters.map(ch =>
-      `<li>${ch.included ? '☑' : '☐'} <strong>${escapeHtml(ch.title)}</strong>${ch.summary ? ` — ${renderInlineRichHtml(ch.summary)}` : ''}</li>`,
+      `<li>${ch.included ? '☑' : '☐'} <strong>${escapeHtml(ch.title)}</strong>${ch.summary ? ` — ${renderInlineRichHtml(ch.summary, copy)}` : ''}</li>`,
     ).join('')
     sections.push(`<article class="card"><h2>${escapeHtml(copy.outlineHeading)}</h2><ul class="checklist">${items}</ul></article>`)
   }
@@ -1305,26 +1489,30 @@ function buildOfflineNotesHtml(state: CourseState, copy: ExportCopy): string {
         `<div class="mod-head"><h2>${escapeHtml(mod.title)}</h2><span class="pill">${escapeHtml(copy.moduleKindLabel(mod.kind))}</span></div>`,
       ]
       if (mod.kind === 'canvas') {
-        if (mod.markdown) inner.push(renderRichMarkdownHtml(shiftMarkdownHeadings(mod.markdown, 2)))
+        if (mod.markdown) inner.push(renderRichMarkdownHtml(shiftMarkdownHeadings(mod.markdown, 2), copy))
         for (const block of mod.blocks) {
           const blockParts: string[] = []
-          if (block.title) blockParts.push(`<h3>${renderInlineRichHtml(block.title)}</h3>`)
-          if (isSafeImageSrc(block.imageUrl)) {
+          if (block.title) blockParts.push(`<h3>${renderInlineRichHtml(block.title, copy)}</h3>`)
+          if (isOfflineDataImageSrc(block.imageUrl)) {
             blockParts.push(
               `<figure class="media"><img class="note-img" src="${escapeHtml(block.imageUrl.trim())}" alt="${escapeHtml(block.imageAlt ?? block.title ?? mod.title)}"></figure>`,
             )
+          } else if (isRemoteHttpImageSrc(block.imageUrl)) {
+            blockParts.push(
+              `<p class="muted">${renderOfflineRemoteImagePlaceholder(block.imageAlt ?? block.title ?? mod.title, block.imageUrl, copy)}</p>`,
+            )
           }
           if (block.content.trim().length > 0) {
-            blockParts.push(renderRichMarkdownHtml(block.content))
+            blockParts.push(renderRichMarkdownHtml(block.content, copy))
           }
           if (block.parallelContent) {
             blockParts.push(
-              `<blockquote><strong>${escapeHtml(block.parallelLabel ?? copy.translationFallback)}:</strong> ${renderInlineRichHtml(block.parallelContent)}</blockquote>`,
+              `<blockquote><strong>${escapeHtml(block.parallelLabel ?? copy.translationFallback)}:</strong> ${renderInlineRichHtml(block.parallelContent, copy)}</blockquote>`,
             )
           }
           if (block.annotations && block.annotations.length > 0) {
             const notes = block.annotations.map(ann =>
-              `<li><strong>${escapeHtml(ann.term)}</strong>${ann.reading ? ` <em>(${escapeHtml(ann.reading)})</em>` : ''}: ${renderInlineRichHtml(ann.note)}</li>`,
+              `<li><strong>${escapeHtml(ann.term)}</strong>${ann.reading ? ` <em>(${escapeHtml(ann.reading)})</em>` : ''}: ${renderInlineRichHtml(ann.note, copy)}</li>`,
             ).join('')
             blockParts.push(`<ul class="terms">${notes}</ul>`)
           }
@@ -1341,40 +1529,42 @@ function buildOfflineNotesHtml(state: CourseState, copy: ExportCopy): string {
         const pageSuffix = mod.page ? ` · ${copy.pageLabel(mod.page)}` : ''
         inner.push(`<p class="muted">${escapeHtml(copy.sourceLabel(mod.sourceKind))}: <code>${escapeHtml(mod.uri)}</code>${escapeHtml(pageSuffix)}</p>`)
         const sourceImg = resolveSourceImageUrl(mod)
-        if (sourceImg !== undefined) {
+        if (isOfflineDataImageSrc(sourceImg)) {
           inner.push(`<figure class="media"><img class="note-img" src="${escapeHtml(sourceImg)}" alt="${escapeHtml(mod.title)}"></figure>`)
+        } else if (isRemoteHttpImageSrc(sourceImg)) {
+          inner.push(`<p class="muted">${renderOfflineRemoteImagePlaceholder(mod.title, sourceImg, copy)}</p>`)
         }
-        if (mod.excerpt) inner.push(`<blockquote>${renderInlineRichHtml(mod.excerpt)}</blockquote>`)
-        if (mod.caption) inner.push(`<p>${renderInlineRichHtml(mod.caption)}</p>`)
+        if (mod.excerpt) inner.push(`<blockquote>${renderInlineRichHtml(mod.excerpt, copy)}</blockquote>`)
+        if (mod.caption) inner.push(`<p>${renderInlineRichHtml(mod.caption, copy)}</p>`)
       } else if (mod.kind === 'widget') {
         if (mod.widgetType === 'mindmap') {
           const mm = parseMindmapSpec(mod.spec)
           const items = mm.nodes.filter(n => n.summary).slice(0, 12).map(n =>
-            `<li><strong>${escapeHtml(n.label)}</strong>: ${renderInlineRichHtml(n.summary ?? '')}</li>`,
+            `<li><strong>${escapeHtml(n.label)}</strong>: ${renderInlineRichHtml(n.summary ?? '', copy)}</li>`,
           ).join('')
           if (items.length > 0) inner.push(`<ul>${items}</ul>`)
         } else if (mod.widgetType === 'timeline') {
           const tl = parseTimelineSpec(mod.spec)
           const items = tl.events.slice(0, 12).map(ev =>
-            `<li><strong>${escapeHtml(ev.date)} · ${escapeHtml(ev.title)}</strong> — ${renderInlineRichHtml(ev.summary)}</li>`,
+            `<li><strong>${escapeHtml(ev.date)} · ${escapeHtml(ev.title)}</strong> — ${renderInlineRichHtml(ev.summary, copy)}</li>`,
           ).join('')
           if (items.length > 0) inner.push(`<ul>${items}</ul>`)
         } else if (mod.widgetType === 'roleplay_stage') {
           const rp = parseRoleplaySpec(mod.spec)
-          if (rp.setting.length > 0) inner.push(`<blockquote>${renderInlineRichHtml(rp.setting)}</blockquote>`)
+          if (rp.setting.length > 0) inner.push(`<blockquote>${renderInlineRichHtml(rp.setting, copy)}</blockquote>`)
           const items = rp.phrasebook.slice(0, 8).map(entry =>
-            `<li><strong>${escapeHtml(entry.phrase)}</strong>${entry.reading ? ` <em>(${escapeHtml(entry.reading)})</em>` : ''} — ${renderInlineRichHtml(entry.meaning)}</li>`,
+            `<li><strong>${escapeHtml(entry.phrase)}</strong>${entry.reading ? ` <em>(${escapeHtml(entry.reading)})</em>` : ''} — ${renderInlineRichHtml(entry.meaning, copy)}</li>`,
           ).join('')
           if (items.length > 0) inner.push(`<ul>${items}</ul>`)
         } else if (mod.widgetType === 'practice_cards') {
           const pc = parsePracticeCardsSpec(mod.spec)
-          if (pc.prompt) inner.push(`<blockquote>${renderInlineRichHtml(pc.prompt)}</blockquote>`)
+          if (pc.prompt) inner.push(`<blockquote>${renderInlineRichHtml(pc.prompt, copy)}</blockquote>`)
           inner.push(`<p>${escapeHtml(copy.deckLabel(pc.deckTitle ?? mod.title, pc.cards.length))}</p>`)
         } else if (mod.widgetType === 'whiteboard') {
           const wb = parseWhiteboardSpec(mod.spec)
-          if (wb.prompt) inner.push(`<blockquote>${renderInlineRichHtml(wb.prompt)}</blockquote>`)
+          if (wb.prompt) inner.push(`<blockquote>${renderInlineRichHtml(wb.prompt, copy)}</blockquote>`)
         } else {
-          inner.push(`<p>${renderInlineRichHtml(copy.widgetFallback(mod.widgetType))}</p>`)
+          inner.push(`<p>${renderInlineRichHtml(copy.widgetFallback(mod.widgetType), copy)}</p>`)
         }
       }
       sections.push(`<article class="card">${inner.join('')}</article>`)
@@ -1403,8 +1593,8 @@ function buildOfflineNotesHtml(state: CourseState, copy: ExportCopy): string {
 
 /**
  * Render a 100% self-contained single-file offline interactive HTML courseware bundle
- * (zero network dependencies, structured notes with inline images and native MathML,
- * transcript, and interactive flip flashcards).
+ * (zero network dependencies, strict SHA-256 CSP, data-URI-only images, structured notes
+ * with native MathML, transcript, and interactive flip flashcards).
  * @param state - projected course state.
  * @param language - optional BCP-47 language code; auto-detects Chinese vs English from content when omitted.
  * @param extraCards - optional persisted session flashcards (e.g. from `learner_memory`).
@@ -1418,8 +1608,8 @@ export function exportCourseOfflineHtml(
   const copy = resolveExportCopy(state, language)
   const title = state.outline?.title ?? state.planningTopic ?? copy.notesTitle
   const cards = extractCourseFlashcards(state, extraCards).map(card => ({
-    frontHtml: renderInlineRichHtml(card.front),
-    backHtml: renderInlineRichHtml(card.back),
+    frontHtml: renderInlineRichHtml(card.front, copy),
+    backHtml: renderInlineRichHtml(card.back, copy),
     ...(card.reading === undefined ? {} : { reading: card.reading }),
   }))
   const safeCardsJson = JSON.stringify(cards).replace(/</g, '\\u003c')
@@ -1433,63 +1623,7 @@ export function exportCourseOfflineHtml(
     `<div class="beat"><span class="badge">#${beat.beatSeq}${beat.speaker ? ` · ${escapeHtml(copy.speakerLabel(beat.speaker))}` : ''}</span><p>${escapeHtml(beat.spokenScript)}</p></div>`,
   ).join('')
 
-  return `<!DOCTYPE html>
-<html lang="${escapeHtml(copy.lang)}">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escapeHtml(title)}</title>
-<style>
-:root{--bg:#f8fafc;--card:#ffffff;--ink:#0f172a;--muted:#475569;--border:#cbd5e1;--accent:#2563eb;--soft:#eff6ff}
-@media(prefers-color-scheme:dark){:root{--bg:#0f172a;--card:#1e293b;--ink:#f1f5f9;--muted:#94a3b8;--border:#334155;--accent:#60a5fa;--soft:#172554}}
-*{box-sizing:border-box}body{margin:0;font:15px/1.65 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink)}
-header{padding:20px 24px;border-bottom:1px solid var(--border);background:var(--card);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
-h1{margin:0;font-size:20px;font-weight:500}h2{margin:0 0 10px;font-size:17px;font-weight:500}h3{margin:12px 0 6px;font-size:15px;font-weight:500}
-p{margin:6px 0}ul{margin:6px 0;padding-left:20px}blockquote{margin:8px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:6px}
-.tabs{display:flex;flex-wrap:wrap;gap:8px}.tab{padding:6px 14px;border-radius:999px;border:1px solid var(--border);background:var(--bg);color:var(--ink);cursor:pointer;font-size:13px}
-.tab.active{background:var(--accent);border-color:var(--accent);color:#fff}
-main{max-width:920px;margin:20px auto;padding:0 16px 40px}.panel{display:none}.panel.active{display:block}
-.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:18px;margin-bottom:14px}
-.mod-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}.mod-head h2{margin:0}
-.pill{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--soft);color:var(--accent)}
-.subblock{padding-top:10px;margin-top:10px;border-top:1px solid var(--border)}
-.checklist{list-style:none;padding-left:0}.checklist li{margin:4px 0}
-.muted{color:var(--muted);font-size:13px}
-.media{margin:10px 0}.note-img{max-width:100%;height:auto;border-radius:8px;border:1px solid var(--border);display:block}
-.code-block,.code-out{white-space:pre-wrap;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,monospace;font-size:13px;margin:8px 0;padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border)}
-.math-step{padding:8px 0;border-top:1px solid var(--border)}.math-step:first-of-type{border-top:none}.step-label{font-size:13px;color:var(--muted);margin-bottom:4px}
-.math-block{display:flex;justify-content:center;margin:10px 0;overflow-x:auto}
-math.math-display{display:block;font-size:1.12em;margin:0}
-math.math-inline{font-size:1.03em}
-.math-nowrap{white-space:nowrap}
-.beat{padding:10px 14px;border-left:3px solid var(--accent);background:var(--card);border-radius:8px;margin-bottom:10px}
-.badge{display:inline-block;font-size:12px;color:var(--accent);font-weight:500;margin-bottom:4px}
-.flashcard{min-height:180px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;cursor:pointer;font-size:18px;gap:8px}
-.fc-controls{display:flex;gap:8px;justify-content:center;margin-top:12px}
-</style>
-</head>
-<body>
-<header>
-  <h1>${escapeHtml(title)}</h1>
-  <nav class="tabs" role="tablist">
-    <button class="tab active" data-tab="notes">${escapeHtml(copy.notesTab)}</button>
-    <button class="tab" data-tab="transcript">${escapeHtml(copy.transcriptTab)} (${state.beats.length})</button>
-    <button class="tab" data-tab="flashcards">${escapeHtml(copy.flashcardsTab)} (${cards.length})</button>
-  </nav>
-</header>
-<main>
-  <section id="panel-notes" class="panel active">${notesHtml}</section>
-  <section id="panel-transcript" class="panel">${safeBeatsHtml || `<div class="card">${escapeHtml(copy.emptyTranscript)}</div>`}</section>
-  <section id="panel-flashcards" class="panel">
-    <div id="fc-card" class="card flashcard"></div>
-    <div class="fc-controls">
-      <button class="tab" id="fc-prev">${escapeHtml(copy.prev)}</button>
-      <button class="tab active" id="fc-flip">${escapeHtml(copy.flip)}</button>
-      <button class="tab" id="fc-next">${escapeHtml(copy.next)}</button>
-    </div>
-  </section>
-</main>
-<script>
+  const inlineScript = `
 (function(){
   var cards=${safeCardsJson};
   var copy=${safeCopyJson};
@@ -1526,7 +1660,69 @@ math.math-inline{font-size:1.03em}
   document.getElementById('fc-next').addEventListener('click',function(){if(cards.length){idx=(idx+1)%cards.length;flipped=false;renderCard();}});
   renderCard();
 })();
-</script>
+`
+  const scriptSha256 = computeSha256Base64(inlineScript)
+  const cspPolicy = `default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'sha256-${scriptSha256}'`
+
+  return `<!DOCTYPE html>
+<html lang="${escapeHtml(copy.lang)}">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${cspPolicy}">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escapeHtml(title)}</title>
+<style>
+:root{--bg:#f8fafc;--card:#ffffff;--ink:#0f172a;--muted:#475569;--border:#cbd5e1;--accent:#2563eb;--soft:#eff6ff}
+@media(prefers-color-scheme:dark){:root{--bg:#0f172a;--card:#1e293b;--ink:#f1f5f9;--muted:#94a3b8;--border:#334155;--accent:#60a5fa;--soft:#172554}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.65 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:20px 24px;border-bottom:1px solid var(--border);background:var(--card);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+h1{margin:0;font-size:20px;font-weight:500}h2{margin:0 0 10px;font-size:17px;font-weight:500}h3{margin:12px 0 6px;font-size:15px;font-weight:500}
+p{margin:6px 0}ul{margin:6px 0;padding-left:20px}blockquote{margin:8px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--soft);border-radius:6px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px}.tab{padding:6px 14px;border-radius:999px;border:1px solid var(--border);background:var(--bg);color:var(--ink);cursor:pointer;font-size:13px}
+.tab.active{background:var(--accent);border-color:var(--accent);color:#fff}
+main{max-width:920px;margin:20px auto;padding:0 16px 40px}.panel{display:none}.panel.active{display:block}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:18px;margin-bottom:14px}
+.mod-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}.mod-head h2{margin:0}
+.pill{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--soft);color:var(--accent)}
+.subblock{padding-top:10px;margin-top:10px;border-top:1px solid var(--border)}
+.checklist{list-style:none;padding-left:0}.checklist li{margin:4px 0}
+.muted{color:var(--muted);font-size:13px}
+.media{margin:10px 0}.note-img{max-width:100%;height:auto;border-radius:8px;border:1px solid var(--border);display:block}
+.remote-img-placeholder{display:inline-block;padding:4px 8px;border-radius:6px;border:1px dashed var(--border);background:var(--bg);color:var(--muted);font-size:13px;word-break:break-all}
+.code-block,.code-out{white-space:pre-wrap;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,monospace;font-size:13px;margin:8px 0;padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border)}
+.math-step{padding:8px 0;border-top:1px solid var(--border)}.math-step:first-of-type{border-top:none}.step-label{font-size:13px;color:var(--muted);margin-bottom:4px}
+.math-block{display:flex;justify-content:center;margin:10px 0;overflow-x:auto}
+math.math-display{display:block;font-size:1.12em;margin:0}
+math.math-inline{font-size:1.03em}
+.math-nowrap{white-space:nowrap}
+.beat{padding:10px 14px;border-left:3px solid var(--accent);background:var(--card);border-radius:8px;margin-bottom:10px}
+.badge{display:inline-block;font-size:12px;color:var(--accent);font-weight:500;margin-bottom:4px}
+.flashcard{min-height:180px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;cursor:pointer;font-size:18px;gap:8px}
+.fc-controls{display:flex;gap:8px;justify-content:center;margin-top:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>${escapeHtml(title)}</h1>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="notes">${escapeHtml(copy.notesTab)}</button>
+    <button class="tab" data-tab="transcript">${escapeHtml(copy.transcriptTab)} (${state.beats.length})</button>
+    <button class="tab" data-tab="flashcards">${escapeHtml(copy.flashcardsTab)} (${cards.length})</button>
+  </nav>
+</header>
+<main>
+  <section id="panel-notes" class="panel active">${notesHtml}</section>
+  <section id="panel-transcript" class="panel">${safeBeatsHtml || `<div class="card">${escapeHtml(copy.emptyTranscript)}</div>`}</section>
+  <section id="panel-flashcards" class="panel">
+    <div id="fc-card" class="card flashcard"></div>
+    <div class="fc-controls">
+      <button class="tab" id="fc-prev">${escapeHtml(copy.prev)}</button>
+      <button class="tab active" id="fc-flip">${escapeHtml(copy.flip)}</button>
+      <button class="tab" id="fc-next">${escapeHtml(copy.next)}</button>
+    </div>
+  </section>
+</main>
+<script>${inlineScript}</script>
 </body>
 </html>
 `

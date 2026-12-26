@@ -219,7 +219,9 @@ export async function startMicWavRecording(): Promise<VoiceRecordingHandle> {
           sampleRate: VOICE_RECORDING_SAMPLE_RATE,
         }
       } finally {
-        void audioContext.close().catch(() => {})
+        void audioContext.close().catch((_closeErr: unknown) => {
+          // Ignore AudioContext close failure after WAV decode completes.
+        })
       }
     },
     cancel(): void {
@@ -272,11 +274,12 @@ export function startBrowserSpeechRecognition(options: {
     settled = true
     options.signal?.removeEventListener('abort', onAbort)
     if (err !== undefined) {
-      deferred.reject(
-        err instanceof Error
-          ? err
-          : new CourseError(typeof err === 'string' ? err : 'SpeechRecognition failed', 'COURSE_VOICE_RECORDING_ERROR'),
-      )
+      if (err instanceof Error) {
+        deferred.reject(err)
+      } else {
+        const detail = typeof err === 'string' ? err : 'SpeechRecognition failed'
+        deferred.reject(new CourseError(detail, 'COURSE_VOICE_RECORDING_ERROR'))
+      }
     } else {
       deferred.resolve(captured.trim())
     }

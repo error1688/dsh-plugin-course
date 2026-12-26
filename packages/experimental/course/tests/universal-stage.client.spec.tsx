@@ -5,11 +5,10 @@ import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { AnnotatedCanvas } from '../src/client/stage/AnnotatedCanvas.tsx'
 import { CodeStage } from '../src/client/stage/CodeStage.tsx'
 import { CourseStageView } from '../src/client/stage/CourseStage.tsx'
-import { CourseToolCard } from '../src/client/stage/CourseWorkspaceViews.tsx'
+import { CourseToolCard, type CourseToolCardProps } from '../src/client/stage/CourseWorkspaceViews.tsx'
 import { en } from '../src/client/locales.ts'
 import { SimStage } from '../src/client/stage/SimStage.tsx'
 import { SourceStage } from '../src/client/stage/SourceStage.tsx'
-import type { ComponentType } from 'react'
 import type { CourseLocaleKey } from '../src/client/locales.ts'
 import { createInitialCourseState, transitionCourseState } from '../src/state-machine.ts'
 import type {
@@ -25,8 +24,6 @@ import type {
 import { installJsdomResizeObserverFallback } from './dom-test-helpers.ts'
 
 installJsdomResizeObserverFallback()
-
-const LooseToolCard = CourseToolCard as unknown as ComponentType<Record<string, unknown>>
 
 function t(key: CourseLocaleKey, params?: Record<string, string>): string {
   let text = en[key]
@@ -407,22 +404,24 @@ describe('Phase B Client UI: AnnotatedCanvas, Editable/Diff Lab, Open Studio, So
       title: 'Basho Haiku',
     })
     render(
-      <LooseToolCard
-        callId="call-1"
-        openFile={vi.fn()}
-        loadImage={vi.fn()}
-        toolName="stage_present"
-        phase="result"
-        block={{
-          id: 'call-1',
-          name: 'stage_present',
-          args,
-          content: [{ type: 'text', text: 'Mounted haiku-canvas' }],
-          isError: false,
-        }}
-        useDisclosure={() => ({ expanded: false, setExpanded: vi.fn(), toggle: vi.fn() })}
-        openStage={openStage}
-        t={t as never}
+      <CourseToolCard
+        {...({
+          callId: 'call-1',
+          openFile: vi.fn(),
+          loadImage: vi.fn(),
+          toolName: 'stage_present',
+          phase: 'result',
+          block: {
+            id: 'call-1',
+            name: 'stage_present',
+            args,
+            content: [{ type: 'text', text: 'Mounted haiku-canvas' }],
+            isError: false,
+          },
+          useDisclosure: () => ({ expanded: false, setExpanded: vi.fn(), toggle: vi.fn() }),
+          openStage,
+          t,
+        } as never as CourseToolCardProps)}
       />,
     )
     expect(screen.getByText('Present stage module')).toBeTruthy()

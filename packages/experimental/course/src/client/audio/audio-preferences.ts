@@ -8,6 +8,9 @@
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import { isCoursePlaybackRate, type CoursePlaybackRate } from './wsola.ts'
 
+/** Default byte budget (32 MiB) for the in-memory TTS replay LRU cache. */
+export const DEFAULT_TTS_CACHE_MAX_BYTES = 32 * 1024 * 1024
+
 /** User-selectable TTS voice mode (`'dual'` alternates per speaker, or a provider voice id). */
 export type CourseVoiceMode = 'dual' | (string & {})
 
@@ -16,6 +19,8 @@ export interface CourseAudioPreferences {
   readonly voiceMode: CourseVoiceMode
   readonly playbackRate: CoursePlaybackRate
   readonly silentMode: boolean
+  /** Optional byte cap for in-memory TTS audio caching (`0` disables caching; defaults to {@link DEFAULT_TTS_CACHE_MAX_BYTES}). */
+  readonly maxCacheBytes?: number | undefined
 }
 
 const STORAGE_KEY = 'dsh-course:audio-prefs:v1'
@@ -31,6 +36,41 @@ function isVoiceMode(value: unknown): value is CourseVoiceMode {
   return typeof value === 'string' && value.trim().length > 0
 }
 
+function parseOptionalMaxCacheBytes(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    return undefined
+  }
+  return Math.trunc(value)
+}
+
+/**
+ * Resolve a configured TTS cache byte budget into a validated non-negative integer.
+ * @param value - candidate byte cap from options or persisted preferences.
+ * @param fallback - fallback budget used when `value` is absent or invalid (defaults to 32 MiB).
+ * @returns non-negative integer byte limit (`0` disables caching).
+ */
+export function resolveTtsCacheMaxBytes(
+  value: unknown,
+  fallback: number = DEFAULT_TTS_CACHE_MAX_BYTES,
+): number {
+  const parsed = parseOptionalMaxCacheBytes(value)
+  if (parsed !== undefined) return parsed
+  const safeFallback = parseOptionalMaxCacheBytes(fallback)
+  return safeFallback ?? DEFAULT_TTS_CACHE_MAX_BYTES
+}
+
+function buildPreferences(
+  voiceMode: CourseVoiceMode,
+  playbackRate: CoursePlaybackRate,
+  silentMode: boolean,
+  maxCacheBytes: number | undefined,
+): CourseAudioPreferences {
+  if (maxCacheBytes === undefined) {
+    return { voiceMode, playbackRate, silentMode }
+  }
+  return { voiceMode, playbackRate, silentMode, maxCacheBytes }
+}
+
 function loadPersistedPreferences(): CourseAudioPreferences {
   try {
     if (typeof globalThis.localStorage === 'undefined') return DEFAULT_COURSE_AUDIO_PREFERENCES
@@ -39,15 +79,16 @@ function loadPersistedPreferences(): CourseAudioPreferences {
     const parsed: unknown = JSON.parse(raw)
     if (parsed === null || typeof parsed !== 'object') return DEFAULT_COURSE_AUDIO_PREFERENCES
     const obj = parsed as Record<string, unknown>
-    return {
-      voiceMode: isVoiceMode(obj['voiceMode']) ? obj['voiceMode'] : DEFAULT_COURSE_AUDIO_PREFERENCES.voiceMode,
-      playbackRate: isCoursePlaybackRate(obj['playbackRate'])
+    return buildPreferences(
+      isVoiceMode(obj['voiceMode']) ? obj['voiceMode'] : DEFAULT_COURSE_AUDIO_PREFERENCES.voiceMode,
+      isCoursePlaybackRate(obj['playbackRate'])
         ? obj['playbackRate']
         : DEFAULT_COURSE_AUDIO_PREFERENCES.playbackRate,
-      silentMode: typeof obj['silentMode'] === 'boolean'
+      typeof obj['silentMode'] === 'boolean'
         ? obj['silentMode']
         : DEFAULT_COURSE_AUDIO_PREFERENCES.silentMode,
-    }
+      parseOptionalMaxCacheBytes(obj['maxCacheBytes']),
+    )
   } catch (_storageErr) {
     // Restricted storage or malformed JSON falls back safely to defaults.
     return DEFAULT_COURSE_AUDIO_PREFERENCES
@@ -55,11 +96,11 @@ function loadPersistedPreferences(): CourseAudioPreferences {
 }
 
 function savePersistedPreferences(prefs: CourseAudioPreferences): void {
+  if (typeof globalThis.localStorage === 'undefined') return
   try {
-    if (typeof globalThis.localStorage === 'undefined') return
     globalThis.localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs))
   } catch (_storageErr) {
-    // Ignore storage quota or private-browsing persistence failures.
+    // Storage quota or private-browsing failures do not invalidate in-memory preferences.
   }
 }
 
@@ -76,11 +117,15 @@ export class CourseAudioPreferencesStore implements ObservableSnapshot<CourseAud
   constructor(initial?: Partial<CourseAudioPreferences>, persist = true) {
     this.persist = persist
     const base = persist ? loadPersistedPreferences() : DEFAULT_COURSE_AUDIO_PREFERENCES
-    this.current = {
-      voiceMode: initial?.voiceMode ?? base.voiceMode,
-      playbackRate: initial?.playbackRate ?? base.playbackRate,
-      silentMode: initial?.silentMode ?? base.silentMode,
-    }
+    const initialCacheBytes = initial !== undefined && 'maxCacheBytes' in initial
+      ? parseOptionalMaxCacheBytes(initial.maxCacheBytes)
+      : base.maxCacheBytes
+    this.current = buildPreferences(
+      initial?.voiceMode ?? base.voiceMode,
+      initial?.playbackRate ?? base.playbackRate,
+      initial?.silentMode ?? base.silentMode,
+      initialCacheBytes,
+    )
   }
 
   /** Read the current immutable preferences snapshot. */
@@ -98,15 +143,20 @@ export class CourseAudioPreferencesStore implements ObservableSnapshot<CourseAud
 
   /** Apply a partial preference update and notify all subscribers. */
   update(patch: Partial<CourseAudioPreferences>): CourseAudioPreferences {
-    const next: CourseAudioPreferences = {
-      voiceMode: patch.voiceMode ?? this.current.voiceMode,
-      playbackRate: patch.playbackRate ?? this.current.playbackRate,
-      silentMode: patch.silentMode ?? this.current.silentMode,
-    }
+    const nextCacheBytes = 'maxCacheBytes' in patch
+      ? parseOptionalMaxCacheBytes(patch.maxCacheBytes)
+      : this.current.maxCacheBytes
+    const next = buildPreferences(
+      patch.voiceMode ?? this.current.voiceMode,
+      patch.playbackRate ?? this.current.playbackRate,
+      patch.silentMode ?? this.current.silentMode,
+      nextCacheBytes,
+    )
     if (
       next.voiceMode === this.current.voiceMode
       && next.playbackRate === this.current.playbackRate
       && next.silentMode === this.current.silentMode
+      && next.maxCacheBytes === this.current.maxCacheBytes
     ) {
       return this.current
     }
@@ -120,6 +170,6 @@ export class CourseAudioPreferencesStore implements ObservableSnapshot<CourseAud
 
   /** Reset preferences to {@link DEFAULT_COURSE_AUDIO_PREFERENCES}. */
   reset(): void {
-    this.update(DEFAULT_COURSE_AUDIO_PREFERENCES)
+    this.update({ ...DEFAULT_COURSE_AUDIO_PREFERENCES, maxCacheBytes: undefined })
   }
 }

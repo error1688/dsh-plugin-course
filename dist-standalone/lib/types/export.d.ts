@@ -65,8 +65,8 @@ export declare function exportCourseMarkdown(state: CourseState, language?: stri
 export declare function exportCourseAnkiCsv(state: CourseState, extraCards?: readonly CourseStudyCard[]): string;
 /**
  * Render a 100% self-contained single-file offline interactive HTML courseware bundle
- * (zero network dependencies, structured notes with inline images and native MathML,
- * transcript, and interactive flip flashcards).
+ * (zero network dependencies, strict SHA-256 CSP, data-URI-only images, structured notes
+ * with native MathML, transcript, and interactive flip flashcards).
  * @param state - projected course state.
  * @param language - optional BCP-47 language code; auto-detects Chinese vs English from content when omitted.
  * @param extraCards - optional persisted session flashcards (e.g. from `learner_memory`).

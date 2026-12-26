@@ -218,6 +218,7 @@ describe('mountCourse, /course command, hot-enable projection refresh, and tab t
     for (const toolName of COURSE_CLIENT_TOOL_NAMES) {
       expect(slotRecords.has(`tool.call.toolview:${toolName}`)).toBe(true)
     }
+    expect(slotRecords.has('conversation.chat.commandview:course')).toBe(true)
     expect(slotRecords.has('conversation.input.dock:course')).toBe(true)
     expect(slotRecords.has('conversation.chat.selection-actions:course.selection')).toBe(true)
 
@@ -237,6 +238,10 @@ describe('mountCourse, /course command, hot-enable projection refresh, and tab t
     selInjected.teachSelectionOnStage(SessionId('held'), 'Selected concept')
     expect(openTabIn).toHaveBeenLastCalledWith(SessionId('held'), COURSE_STAGE_KIND, {
       params: { pendingSelectionExcerpt: 'Selected concept' },
+    })
+    selInjected.teachSelectionOnStage(SessionId('held'), 'Older concept', { predatesCourse: true })
+    expect(openTabIn).toHaveBeenLastCalledWith(SessionId('held'), COURSE_STAGE_KIND, {
+      params: { pendingSelectionExcerpt: 'Older concept', selectionPredatesCourse: true },
     })
 
     // 4. Injected CourseStageRemoteActions & presentation controls forward cleanly with bound sessionId

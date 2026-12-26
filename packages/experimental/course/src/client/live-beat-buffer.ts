@@ -21,6 +21,18 @@ import type {
 import type { TtsQueue, TtsQueueBeat } from './audio/tts-queue.ts'
 
 /**
+ * Default maximum duration (ms) to keep holding the previous beat's stage frame at tail-idle
+ * while an unspoken visual update (`unspokenVisualCount > 0`) awaits its matching `speak_beat`.
+ */
+export const DEFAULT_UNSPOKEN_VISUAL_HOLD_TIMEOUT_MS = 1500
+
+/**
+ * Default maximum duration (ms) to remain in `'qa-pending'` waiting for Host `PAUSED_QA`
+ * before automatically resuming live playback so a slow/failed raise-hand RPC never freezes the stage.
+ */
+export const DEFAULT_QA_PENDING_TIMEOUT_MS = 15_000
+
+/**
  * Why automatic live beat advancement is currently paused:
  * - `'qa-pending'`: learner clicked raise-hand locally; waiting for Host projection to enter `PAUSED_QA`.
  * - `'qa'`: Host projection is in `PAUSED_QA`; leaving `PAUSED_QA` automatically resumes.
@@ -28,8 +40,16 @@ import type { TtsQueue, TtsQueueBeat } from './audio/tts-queue.ts'
  */
 export type LiveBeatPauseReason = 'qa-pending' | 'qa' | 'manual' | null
 
+/** Active pause reason discriminant (non-null). */
+export type ActiveLiveBeatPauseReason = Exclude<LiveBeatPauseReason, null>
+
+/** Discriminated pause state enforcing that `paused` and `pauseReason` never disagree. */
+export type LiveBeatPauseState =
+  | { readonly paused: false; readonly pauseReason: null }
+  | { readonly paused: true; readonly pauseReason: ActiveLiveBeatPauseReason }
+
 /** Pure immutable state of the ordered per-beat visual buffer. */
-export interface LiveBeatBufferState {
+export type LiveBeatBufferState = {
   /** Course identity key used to reset the cursor when a brand-new course begins. */
   readonly courseKey: string | null
   /** Whether an initial projection baseline has been observed (distinguishes refresh/attach from live arrival). */
@@ -45,13 +65,9 @@ export interface LiveBeatBufferState {
   readonly frames: readonly CourseBeatFrame[]
   /** Index of the beat frame currently presented on screen (`-1` when none / legacy). */
   readonly displayIndex: number
-  /** Whether automatic beat advancement is paused. */
-  readonly paused: boolean
-  /** Pause ownership so returning from Q&A resumes without clobbering manual pause. */
-  readonly pauseReason: LiveBeatPauseReason
   /** True once playback finished the final known beat and is idle waiting for new beats. */
   readonly atTailIdle: boolean
-}
+} & LiveBeatPauseState
 
 /** Configuration options for {@link reconcileLiveBeatBuffer} and {@link LiveBeatBufferController}. */
 export interface LiveBeatBufferOptions {
@@ -60,6 +76,39 @@ export interface LiveBeatBufferOptions {
    * (e.g. browser refresh or switching back to an in-progress session). Defaults to `true`.
    */
   readonly skipHistoricalOnAttach?: boolean | undefined
+  /**
+   * Maximum hold duration (ms) at tail-idle when `unspokenVisualCount > 0` before releasing
+   * pure-visual stage updates. Defaults to {@link DEFAULT_UNSPOKEN_VISUAL_HOLD_TIMEOUT_MS} (`1500` ms).
+   * Set to `0` to release immediately at tail-idle.
+   */
+  readonly unspokenVisualHoldTimeoutMs?: number | undefined
+  /**
+   * Maximum duration (ms) to stay in `'qa-pending'` waiting for Host `PAUSED_QA` before
+   * recovering via `resumeFromQa()`. Defaults to {@link DEFAULT_QA_PENDING_TIMEOUT_MS} (`15_000` ms).
+   * Set to `0` to disable automatic timeout fallback.
+   */
+  readonly qaPendingTimeoutMs?: number | undefined
+}
+
+function pauseStateFor(reason: LiveBeatPauseReason): LiveBeatPauseState {
+  if (reason === null) {
+    return { paused: false, pauseReason: null }
+  }
+  return { paused: true, pauseReason: reason }
+}
+
+/**
+ * Derive whether the live beat buffer is paused from its authoritative `pauseReason` field.
+ * @param state - immutable buffer state.
+ * @returns `true` when `state.pauseReason !== null`.
+ */
+export function isLiveBeatBufferPaused(state: LiveBeatBufferState): boolean {
+  return state.pauseReason !== null
+}
+
+function resolveBufferTimeoutMs(value: number | undefined, fallback: number): number {
+  if (value === undefined || !Number.isFinite(value) || value < 0) return fallback
+  return Math.trunc(value)
 }
 
 /** Snapshot cache of historical math steps, code-file revisions, sim mounts, and stage modules observed on the client. */
@@ -186,25 +235,24 @@ export function reconcileLiveBeatBuffer(
 
   const nextFrames = projection.beatFrames
   const nextCourseKey = courseKeyOf(projection)
+  const lastFrame = nextFrames.at(-1)
 
   // Legacy projection without beatFrames (or active course before first speak_beat):
   // mark `attached: true` with `committedBeatSeq: 0` so future live beats auto-play.
-  if (nextFrames.length === 0) {
+  if (lastFrame === undefined) {
     const reset: LiveBeatBufferState = {
       courseKey: nextCourseKey,
       attached: true,
       committedBeatSeq: 0,
       frames: [],
       displayIndex: -1,
-      paused: false,
-      pauseReason: null,
+      ...pauseStateFor(null),
       atTailIdle: true,
     }
     return { state: reset, action: prev.frames.length > 0 ? { kind: 'stop' } : { kind: 'none' } }
   }
 
-  /* v8 ignore next -- nextFrames.length > 0 is guaranteed by the early return above */
-  const latestBeatSeq = nextFrames[nextFrames.length - 1]?.beatSeq ?? 0
+  const latestBeatSeq = lastFrame.beatSeq
   const sameCourse =
     prev.frames.length > 0 &&
     prev.courseKey === nextCourseKey &&
@@ -213,7 +261,7 @@ export function reconcileLiveBeatBuffer(
   // First attach to a Session that ALREADY has historical beats (page refresh / session re-entry):
   // record `committedBeatSeq` to the latest existing beat and show the latest frame without auto-playing.
   if (!prev.attached && skipHistoricalOnAttach) {
-    const startPausedQa = projection.phase === 'PAUSED_QA'
+    const startQaReason: LiveBeatPauseReason = projection.phase === 'PAUSED_QA' ? 'qa' : null
     return {
       state: {
         courseKey: nextCourseKey,
@@ -221,8 +269,7 @@ export function reconcileLiveBeatBuffer(
         committedBeatSeq: latestBeatSeq,
         frames: nextFrames,
         displayIndex: nextFrames.length - 1,
-        paused: startPausedQa,
-        pauseReason: startPausedQa ? 'qa' : null,
+        ...pauseStateFor(startQaReason),
         atTailIdle: true,
       },
       action: { kind: 'stop' },
@@ -239,14 +286,13 @@ export function reconcileLiveBeatBuffer(
           committedBeatSeq: latestBeatSeq,
           frames: nextFrames,
           displayIndex: nextFrames.length - 1,
-          paused: false,
-          pauseReason: null,
+          ...pauseStateFor(null),
           atTailIdle: true,
         },
         action: { kind: 'stop' },
       }
     }
-    const startPausedQa = projection.phase === 'PAUSED_QA'
+    const startQaReason: LiveBeatPauseReason = projection.phase === 'PAUSED_QA' ? 'qa' : null
     return {
       state: {
         courseKey: nextCourseKey,
@@ -254,11 +300,10 @@ export function reconcileLiveBeatBuffer(
         committedBeatSeq: latestBeatSeq,
         frames: nextFrames,
         displayIndex: 0,
-        paused: startPausedQa,
-        pauseReason: startPausedQa ? 'qa' : null,
+        ...pauseStateFor(startQaReason),
         atTailIdle: false,
       },
-      action: startPausedQa ? { kind: 'pauseForQa' } : { kind: 'playFrom', index: 0 },
+      action: startQaReason === 'qa' ? { kind: 'pauseForQa' } : { kind: 'playFrom', index: 0 },
     }
   }
 
@@ -273,18 +318,17 @@ export function reconcileLiveBeatBuffer(
       attached: true,
       committedBeatSeq: nextCommittedBeatSeq,
       frames: nextFrames,
-      paused: true,
-      pauseReason: 'qa',
+      ...pauseStateFor('qa'),
     }
     return {
       state: nextState,
-      action: prev.pauseReason === 'qa' && prev.paused ? { kind: 'none' } : { kind: 'pauseForQa' },
+      action: prev.pauseReason === 'qa' ? { kind: 'none' } : { kind: 'pauseForQa' },
     }
   }
 
   // Projection returned from PAUSED_QA to active class: resume from current displayIndex.
   // (`qa-pending` stays paused while an in-flight beat lands ahead of the Host's PAUSED_QA commit.)
-  if (prev.pauseReason === 'qa' && prev.paused) {
+  if (prev.pauseReason === 'qa') {
     const resumeIndex = Math.max(0, Math.min(nextFrames.length - 1, prev.displayIndex))
     const nextState: LiveBeatBufferState = {
       ...prev,
@@ -292,8 +336,7 @@ export function reconcileLiveBeatBuffer(
       committedBeatSeq: nextCommittedBeatSeq,
       frames: nextFrames,
       displayIndex: resumeIndex,
-      paused: false,
-      pauseReason: null,
+      ...pauseStateFor(null),
       atTailIdle: prev.atTailIdle && !hasNewBeats,
     }
     if (nextState.atTailIdle) {
@@ -315,7 +358,7 @@ export function reconcileLiveBeatBuffer(
 
   // New beats arrived after previous tail already finished (or after historical skip) -> start at first new beat.
   if (hasNewBeats && prev.atTailIdle) {
-    if (prev.paused) {
+    if (isLiveBeatBufferPaused(prev)) {
       return {
         state: {
           ...prev,
@@ -380,23 +423,21 @@ export function markLiveBeatBufferTailIdle(state: LiveBeatBufferState): LiveBeat
 /** Pure transition pausing the buffer (for Q&A raise-hand or manual pause). */
 export function pauseLiveBeatBuffer(
   state: LiveBeatBufferState,
-  reason: 'qa-pending' | 'qa' | 'manual',
+  reason: ActiveLiveBeatPauseReason,
 ): LiveBeatBufferState {
-  if (state.paused && state.pauseReason === reason) return state
+  if (state.pauseReason === reason) return state
   return {
     ...state,
-    paused: true,
-    pauseReason: reason,
+    ...pauseStateFor(reason),
   }
 }
 
 /** Pure transition resuming the buffer from pause. */
 export function resumeLiveBeatBuffer(state: LiveBeatBufferState): LiveBeatBufferState {
-  if (!state.paused && state.pauseReason === null) return state
+  if (state.pauseReason === null) return state
   return {
     ...state,
-    paused: false,
-    pauseReason: null,
+    ...pauseStateFor(null),
   }
 }
 
@@ -407,7 +448,7 @@ export function jumpLiveBeatBufferToLatest(state: LiveBeatBufferState): LiveBeat
   return {
     ...state,
     displayIndex: latestIndex,
-    atTailIdle: state.paused,
+    atTailIdle: isLiveBeatBufferPaused(state),
   }
 }
 
@@ -428,21 +469,19 @@ export function seekLiveBeatBufferTo(
 ): LiveBeatBufferState {
   if (state.frames.length === 0) return state
   const clamped = Math.max(0, Math.min(state.frames.length - 1, Math.trunc(index)))
-  const shouldPlay = options?.play ?? (!state.paused && !state.atTailIdle)
+  const shouldPlay = options?.play ?? (!isLiveBeatBufferPaused(state) && !state.atTailIdle)
   if (shouldPlay) {
     return {
       ...state,
       displayIndex: clamped,
-      paused: false,
-      pauseReason: null,
+      ...pauseStateFor(null),
       atTailIdle: false,
     }
   }
   return {
     ...state,
     displayIndex: clamped,
-    paused: true,
-    pauseReason: 'manual',
+    ...pauseStateFor('manual'),
     atTailIdle: false,
   }
 }
@@ -582,6 +621,8 @@ export function sliceProjectionToBeatFrame(
 export class LiveBeatBufferController {
   private readonly ttsQueue: TtsQueue
   private readonly options: LiveBeatBufferOptions
+  private readonly unspokenHoldTimeoutMs: number
+  private readonly qaPendingTimeoutMs: number
   private readonly mathCache = new Map<string, MathStep>()
   private readonly codeCache = new Map<string, CodeFileState>()
   private readonly simCache = new Map<string, SimStageState>()
@@ -591,15 +632,27 @@ export class LiveBeatBufferController {
   private state: LiveBeatBufferState = createLiveBeatBufferState()
   private rawProjection: CourseState | null = null
   private snapshotCache: LiveBeatBufferSnapshot | null = null
+  private unspokenHoldKey: string | null = null
+  private unspokenHoldReleasedKey: string | null = null
+  private unspokenHoldTimer: ReturnType<typeof setTimeout> | null = null
+  private qaPendingTimer: ReturnType<typeof setTimeout> | null = null
   private disposed = false
 
   /**
    * @param ttsQueue - beat audio/timer queue whose `onBeatStart`/`onQueueComplete` drive advancement.
-   * @param options - optional historical-skip configuration (defaults to `{ skipHistoricalOnAttach: true }`).
+   * @param options - optional historical-skip and hold/recovery timeout configuration.
    */
   constructor(ttsQueue: TtsQueue, options: LiveBeatBufferOptions = {}) {
     this.ttsQueue = ttsQueue
     this.options = options
+    this.unspokenHoldTimeoutMs = resolveBufferTimeoutMs(
+      options.unspokenVisualHoldTimeoutMs,
+      DEFAULT_UNSPOKEN_VISUAL_HOLD_TIMEOUT_MS,
+    )
+    this.qaPendingTimeoutMs = resolveBufferTimeoutMs(
+      options.qaPendingTimeoutMs,
+      DEFAULT_QA_PENDING_TIMEOUT_MS,
+    )
   }
 
   /** Subscribe to snapshot updates. Returns an unsubscribe disposer. */
@@ -610,32 +663,170 @@ export class LiveBeatBufferController {
     }
   }
 
+  private resolvePrimaryModuleAhead(activeFrame: CourseBeatFrame | null): {
+    readonly ahead: boolean
+    readonly holdKey: string | null
+  } {
+    const rawStage = this.rawProjection?.stage
+    const rawPrimaryId = rawStage?.activeModuleIds[0]
+    if (
+      activeFrame === null
+      || activeFrame.moduleRevisions === undefined
+      || rawStage === undefined
+      || rawPrimaryId === undefined
+    ) {
+      return { ahead: false, holdKey: null }
+    }
+    const rawPrimaryModule = rawStage.modules[rawPrimaryId]
+    if (rawPrimaryModule === undefined) {
+      return { ahead: false, holdKey: null }
+    }
+    if (rawPrimaryModule.beatId === activeFrame.beatId) {
+      return { ahead: false, holdKey: null }
+    }
+    if (activeFrame.beatId === this.rawProjection?.activeCheckpoint?.beatId) {
+      return { ahead: false, holdKey: null }
+    }
+    const frameRevision = activeFrame.moduleRevisions[rawPrimaryId]
+    const ahead = frameRevision === undefined || rawPrimaryModule.revision !== frameRevision
+    if (!ahead) {
+      return { ahead: false, holdKey: null }
+    }
+    return {
+      ahead: true,
+      holdKey: `${activeFrame.beatId}\0${rawPrimaryId}@r${rawPrimaryModule.revision}`,
+    }
+  }
+
+  private resolveTailUnspokenHoldKey(): string | null {
+    if (this.disposed || this.unspokenHoldTimeoutMs <= 0) return null
+    const totalFrames = this.state.frames.length
+    const isLatest = totalFrames > 0 && this.state.displayIndex === totalFrames - 1
+    if (
+      !isLatest
+      || !this.state.atTailIdle
+      || isLiveBeatBufferPaused(this.state)
+      || this.rawProjection?.phase !== 'TEACHING'
+      || (this.rawProjection.unspokenVisualCount ?? 0) <= 0
+    ) {
+      return null
+    }
+    const activeFrame = this.state.frames[this.state.displayIndex] ?? null
+    return this.resolvePrimaryModuleAhead(activeFrame).holdKey
+  }
+
+  private clearUnspokenHoldTimer(): void {
+    if (this.unspokenHoldTimer !== null) {
+      clearTimeout(this.unspokenHoldTimer)
+      this.unspokenHoldTimer = null
+    }
+  }
+
+  private syncUnspokenVisualHoldTimer(): void {
+    const candidateKey = this.resolveTailUnspokenHoldKey()
+    if (candidateKey === null) {
+      this.clearUnspokenHoldTimer()
+      this.unspokenHoldKey = null
+      this.unspokenHoldReleasedKey = null
+      return
+    }
+    if (candidateKey === this.unspokenHoldReleasedKey) {
+      this.clearUnspokenHoldTimer()
+      this.unspokenHoldKey = null
+      return
+    }
+    if (candidateKey === this.unspokenHoldKey && this.unspokenHoldTimer !== null) {
+      return
+    }
+    this.clearUnspokenHoldTimer()
+    this.unspokenHoldKey = candidateKey
+    this.unspokenHoldReleasedKey = null
+    this.unspokenHoldTimer = setTimeout(() => {
+      this.unspokenHoldTimer = null
+      if (this.disposed || this.unspokenHoldKey !== candidateKey) return
+      this.unspokenHoldKey = null
+      this.unspokenHoldReleasedKey = candidateKey
+      this.emit()
+    }, this.unspokenHoldTimeoutMs)
+  }
+
+  private clearQaPendingTimer(): void {
+    if (this.qaPendingTimer !== null) {
+      clearTimeout(this.qaPendingTimer)
+      this.qaPendingTimer = null
+    }
+  }
+
+  private syncQaPendingTimer(forceRearm: boolean): void {
+    if (this.disposed || this.qaPendingTimeoutMs <= 0 || this.state.pauseReason !== 'qa-pending') {
+      this.clearQaPendingTimer()
+      return
+    }
+    if (!forceRearm && this.qaPendingTimer !== null) {
+      return
+    }
+    this.clearQaPendingTimer()
+    this.qaPendingTimer = setTimeout(() => {
+      this.qaPendingTimer = null
+      if (this.disposed || this.state.pauseReason !== 'qa-pending') return
+      this.resumeFromQa()
+    }, this.qaPendingTimeoutMs)
+  }
+
+  private pruneStageModuleCache(projection: CourseState): void {
+    const referenced = new Set<string>()
+    for (const frame of projection.beatFrames) {
+      if (frame.moduleRevisions === undefined) continue
+      for (const [moduleId, revision] of Object.entries(frame.moduleRevisions)) {
+        referenced.add(stageModuleSnapshotKey(moduleId, revision))
+      }
+    }
+    if (projection.stage !== undefined) {
+      for (const mod of Object.values(projection.stage.modules)) {
+        referenced.add(stageModuleSnapshotKey(mod.moduleId, mod.revision))
+      }
+    }
+    for (const key of this.stageModuleCache.keys()) {
+      if (!referenced.has(key)) {
+        this.stageModuleCache.delete(key)
+      }
+    }
+  }
+
+  private resumeQueueAt(
+    index: number,
+    options?: { readonly playIfStopped?: boolean | undefined },
+  ): void {
+    const snap = this.ttsQueue.getSnapshot()
+    if (snap.status === 'paused' && snap.currentIndex === index) {
+      this.ttsQueue.resume()
+    } else if (options?.playIfStopped !== false) {
+      this.ttsQueue.playFrom(index)
+    }
+  }
+
   /** Read the current immutable buffer snapshot (cached for React `useSyncExternalStore`). */
   getSnapshot(): LiveBeatBufferSnapshot {
     if (this.snapshotCache === null) {
       const totalFrames = this.state.frames.length
-      let activeFrame: CourseBeatFrame | null = null
-      if (this.state.displayIndex >= 0 && this.state.displayIndex < totalFrames) {
-        /* v8 ignore next -- displayIndex is bounds-checked above */
-        activeFrame = this.state.frames[this.state.displayIndex] ?? null
-      }
+      const activeFrame: CourseBeatFrame | null = this.state.displayIndex >= 0
+        ? (this.state.frames[this.state.displayIndex] ?? null)
+        : null
       const bufferedBehindCount =
         totalFrames > 0 && this.state.displayIndex >= 0
           ? Math.max(0, totalFrames - 1 - this.state.displayIndex)
           : 0
       const isLatest = totalFrames > 0 && this.state.displayIndex === totalFrames - 1
-      const rawStage = this.rawProjection?.stage
-      const rawPrimaryId = rawStage?.activeModuleIds[0]
+      const paused = isLiveBeatBufferPaused(this.state)
+      const { ahead: primaryModuleAhead, holdKey } = this.resolvePrimaryModuleAhead(activeFrame)
       const holdStageForPlayingBeat =
         isLatest
-        && !this.state.atTailIdle
-        && !this.state.paused
-        && rawStage !== undefined
-        && activeFrame?.moduleRevisions !== undefined
-        && rawPrimaryId !== undefined
-        && !(rawPrimaryId in activeFrame.moduleRevisions)
-        && rawStage.modules[rawPrimaryId]?.beatId !== activeFrame.beatId
-        && activeFrame.beatId !== this.rawProjection?.activeCheckpoint?.beatId
+        && !paused
+        && primaryModuleAhead
+        && (
+          !this.state.atTailIdle
+          || (holdKey !== null && this.unspokenHoldKey === holdKey)
+        )
       const effectiveProjection = this.rawProjection === null
         ? null
         : sliceProjectionToBeatFrame(
@@ -657,7 +848,7 @@ export class LiveBeatBufferController {
         displayIndex: this.state.displayIndex,
         bufferedBehindCount,
         isBehindLatest: bufferedBehindCount > 0,
-        paused: this.state.paused,
+        paused,
         pauseReason: this.state.pauseReason,
         effectiveProjection,
       }
@@ -698,6 +889,7 @@ export class LiveBeatBufferController {
           this.stageModuleCache.set(stageModuleSnapshotKey(mod.moduleId, mod.revision), mod)
         }
       }
+      this.pruneStageModuleCache(nextRaw)
     }
     this.state = nextState
 
@@ -715,19 +907,15 @@ export class LiveBeatBufferController {
       case 'pauseForQa':
         this.ttsQueue.pause({ abortPrefetch: true })
         break
-      case 'resumeFromQa': {
-        const snap = this.ttsQueue.getSnapshot()
-        if (snap.status === 'paused' && snap.currentIndex === action.index) {
-          this.ttsQueue.resume()
-        } else {
-          this.ttsQueue.playFrom(action.index)
-        }
+      case 'resumeFromQa':
+        this.resumeQueueAt(action.index)
         break
-      }
       case 'none':
         break
     }
 
+    this.syncQaPendingTimer(false)
+    this.syncUnspokenVisualHoldTimer()
     this.emit()
   }
 
@@ -737,6 +925,7 @@ export class LiveBeatBufferController {
     const next = advanceLiveBeatBufferTo(this.state, index)
     if (next !== this.state) {
       this.state = next
+      this.syncUnspokenVisualHoldTimer()
       this.emit()
     }
   }
@@ -747,6 +936,7 @@ export class LiveBeatBufferController {
     const next = markLiveBeatBufferTailIdle(this.state)
     if (next !== this.state) {
       this.state = next
+      this.syncUnspokenVisualHoldTimer()
       this.emit()
     }
   }
@@ -754,9 +944,11 @@ export class LiveBeatBufferController {
   /** Immediately pause live playback and abort `N+1` prefetch when the learner raises a hand. */
   pauseForQa(): void {
     if (this.disposed) return
-    const nextReason = this.state.pauseReason === 'qa' ? 'qa' : 'qa-pending'
+    const nextReason: ActiveLiveBeatPauseReason = this.state.pauseReason === 'qa' ? 'qa' : 'qa-pending'
     this.state = pauseLiveBeatBuffer(this.state, nextReason)
     this.ttsQueue.pause({ abortPrefetch: true })
+    this.syncQaPendingTimer(nextReason === 'qa-pending')
+    this.syncUnspokenVisualHoldTimer()
     this.emit()
   }
 
@@ -764,15 +956,12 @@ export class LiveBeatBufferController {
   resumeFromQa(): void {
     if (this.disposed || (this.state.pauseReason !== 'qa' && this.state.pauseReason !== 'qa-pending')) return
     this.state = resumeLiveBeatBuffer(this.state)
+    this.clearQaPendingTimer()
     const idx = Math.max(0, Math.min(this.state.frames.length - 1, this.state.displayIndex))
     if (this.state.frames.length > 0) {
-      const snap = this.ttsQueue.getSnapshot()
-      if (snap.status === 'paused' && snap.currentIndex === idx) {
-        this.ttsQueue.resume()
-      } else if (!this.state.atTailIdle) {
-        this.ttsQueue.playFrom(idx)
-      }
+      this.resumeQueueAt(idx, { playIfStopped: !this.state.atTailIdle })
     }
+    this.syncUnspokenVisualHoldTimer()
     this.emit()
   }
 
@@ -786,15 +975,10 @@ export class LiveBeatBufferController {
     ) {
       return
     }
-    if (this.state.paused) {
+    if (isLiveBeatBufferPaused(this.state)) {
       this.state = resumeLiveBeatBuffer(this.state)
       const idx = Math.max(0, Math.min(this.state.frames.length - 1, this.state.displayIndex))
-      const snap = this.ttsQueue.getSnapshot()
-      if (snap.status === 'paused' && snap.currentIndex === idx) {
-        this.ttsQueue.resume()
-      } else {
-        this.ttsQueue.playFrom(idx)
-      }
+      this.resumeQueueAt(idx)
     } else if (this.state.atTailIdle && this.state.displayIndex >= this.state.frames.length - 1) {
       this.seekToBeat(0, { play: true })
       return
@@ -802,6 +986,7 @@ export class LiveBeatBufferController {
       this.state = pauseLiveBeatBuffer(this.state, 'manual')
       this.ttsQueue.pause()
     }
+    this.syncUnspokenVisualHoldTimer()
     this.emit()
   }
 
@@ -810,11 +995,12 @@ export class LiveBeatBufferController {
     if (this.disposed || this.state.frames.length === 0) return
     const next = jumpLiveBeatBufferToLatest(this.state)
     this.state = next
-    if (next.paused) {
+    if (isLiveBeatBufferPaused(next)) {
       this.ttsQueue.pause({ abortPrefetch: true })
     } else {
       this.ttsQueue.jumpTo(next.displayIndex)
     }
+    this.syncUnspokenVisualHoldTimer()
     this.emit()
   }
 
@@ -835,12 +1021,13 @@ export class LiveBeatBufferController {
     }
     const next = seekLiveBeatBufferTo(this.state, index, options)
     this.state = next
-    if (next.paused) {
+    if (isLiveBeatBufferPaused(next)) {
       this.ttsQueue.pause({ abortPrefetch: true })
     } else {
       this.ttsQueue.syncBeats(beatFramesToTtsBeats(next.frames))
       this.ttsQueue.jumpTo(next.displayIndex)
     }
+    this.syncUnspokenVisualHoldTimer()
     this.emit()
   }
 
@@ -866,28 +1053,39 @@ export class LiveBeatBufferController {
     this.state = {
       ...this.state,
       displayIndex: idx,
-      paused: false,
-      pauseReason: null,
+      ...pauseStateFor(null),
       atTailIdle: false,
     }
+    this.clearQaPendingTimer()
     this.ttsQueue.syncBeats(beatFramesToTtsBeats(this.state.frames))
     this.ttsQueue.jumpTo(idx)
+    this.syncUnspokenVisualHoldTimer()
     this.emit()
   }
 
   /** Stop active playback when leaving live mode (e.g. switching to Mock demo). */
   suspend(): void {
     if (this.disposed) return
+    this.clearQaPendingTimer()
+    this.clearUnspokenHoldTimer()
+    this.unspokenHoldKey = null
+    this.unspokenHoldReleasedKey = null
     this.ttsQueue.stop()
   }
 
-  /** Permanently dispose listeners and cached snapshots. */
+  /** Permanently dispose listeners, timers, and all cached snapshots. */
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
+    this.clearQaPendingTimer()
+    this.clearUnspokenHoldTimer()
+    this.unspokenHoldKey = null
+    this.unspokenHoldReleasedKey = null
     this.listeners.clear()
+    this.mathCache.clear()
     this.codeCache.clear()
     this.simCache.clear()
+    this.stageModuleCache.clear()
   }
 
   private emit(): void {

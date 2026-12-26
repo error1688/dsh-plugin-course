@@ -21,17 +21,28 @@ import {
   resolveVoiceForBeatSpeaker,
   streamHostBeatPcmFrames,
   streamHostSamplePcmFrames,
+  SttRateLimitError,
 } from './tts-host.ts'
 import type {
   CourseAbortRequest,
   CourseBeatAudioFrame,
   CourseBrainSnapshot,
+  CourseCancelReviewScheduleRequest,
+  CourseCancelReviewScheduleValue,
+  CourseClearBrainValue,
   CourseConfigureVoiceRequest,
   CourseCoStudyShareInfo,
   CourseCoStudyStatus,
+  CourseDeleteBrainEntryRequest,
+  CourseDeleteBrainEntryValue,
   CourseExportRequest,
   CourseExportValue,
   CourseGetCoStudyStatusRequest,
+  CourseGetSnapshotRequest,
+  CourseHistoricalSnapshot,
+  CourseListReviewSchedulesValue,
+  CourseNudgeStalledRequest,
+  CourseNudgeStalledValue,
   CourseRaiseHandRequest,
   CourseRaiseHandValue,
   CourseRemoteTransitionValue,
@@ -106,6 +117,12 @@ function synthesisFailure(error: unknown): RemoteError<'course/synthesis-failed'
 
 function mapCourseFailure(error: unknown): never {
   if (error instanceof RemoteError) throw error
+  if (error instanceof SttRateLimitError) {
+    throw new RemoteError('course/rate-limited', error.message, {
+      retryAfterMs: error.retryAfterMs,
+      reason: error.message,
+    })
+  }
   if (error instanceof CourseError) {
     if (error.code === 'COURSE_TTS_UNAVAILABLE') {
       throw synthesisFailure(error)
@@ -454,8 +471,9 @@ export class CourseRemoteController extends TypertRemoteService {
   }
 
   /**
-   * Export the Session's projected course content as Markdown notes, Anki CSV, or a self-contained offline HTML pack.
-   * @param request - target Session and export format.
+   * Export the Session's projected course content (or a historical `courseId` snapshot)
+   * as Markdown notes, Anki CSV, or a self-contained offline HTML pack.
+   * @param request - target Session, export format, optional language, and optional historical courseId.
    * @returns filename, MIME type, and file content.
    */
   @Remote({ resources: { session: request => request.sessionId } })
@@ -463,11 +481,43 @@ export class CourseRemoteController extends TypertRemoteService {
     return Promise.resolve().then(() => {
       const session = this.requireSession(request.sessionId)
       try {
-        return this.requireCourse().exportCourse(session, request.format, request.language)
+        return this.requireCourse().exportCourse(session, request.format, request.language, request.courseId)
       } catch (error) {
         mapCourseFailure(error)
       }
     })
+  }
+
+  /**
+   * Fetch a historical or active after-class course snapshot for `(sessionId, courseId)`
+   * so reopening an older course in a multi-course Session displays that exact course.
+   * @param request - target Session id and course id.
+   * @returns compact after-class CourseState, flashcards, and library metadata.
+   */
+  @Remote({ resources: { session: request => request.sessionId } })
+  async getCourseSnapshot(request: CourseGetSnapshotRequest): Promise<CourseHistoricalSnapshot> {
+    this.requireOwner('getCourseSnapshot')
+    try {
+      return await this.requireCourse().getCourseSnapshot(request.sessionId, request.courseId)
+    } catch (error) {
+      mapCourseFailure(error)
+    }
+  }
+
+  /**
+   * Prompt an idle tutor agent to deliver beat 1 when a course stalled in `TEACHING` or `PLANNING`.
+   * @param request - target Session id.
+   * @returns whether a recovery follow-up was sent.
+   */
+  @Remote({ resources: { session: request => request.sessionId } })
+  async nudgeStalledCourse(request: CourseNudgeStalledRequest): Promise<CourseNudgeStalledValue> {
+    this.requireOwner('nudgeStalledCourse')
+    const session = this.requireSession(request.sessionId)
+    try {
+      return await this.requireCourse().nudgeStalledCourse(session)
+    } catch (error) {
+      mapCourseFailure(error)
+    }
   }
 
   /**
@@ -576,6 +626,7 @@ export class CourseRemoteController extends TypertRemoteService {
     const course = this.requireCourse()
     let wake = Promise.withResolvers<void>()
     let dirty = true
+    let lastVersion = -1
     const notify = (): void => {
       dirty = true
       wake.resolve()
@@ -590,10 +641,43 @@ export class CourseRemoteController extends TypertRemoteService {
         }
         dirty = false
         wake = Promise.withResolvers<void>()
-        yield course.getBrainSnapshot()
+        const snapshot = course.getBrainSnapshot()
+        if (snapshot.version === lastVersion) continue
+        lastVersion = snapshot.version
+        yield snapshot
       }
     } finally {
       unsub()
+    }
+  }
+
+  /**
+   * Delete one learner memory entry (`analogy`, `errorNote`, `flashcard`, `masteryNode`, or `course`)
+   * from Personal Learning Brain (`course-brain`).
+   * @param request - discriminated entry target.
+   * @returns whether a matching entry was removed.
+   */
+  @Remote('deleteBrainEntry')
+  async deleteBrainEntry(request: CourseDeleteBrainEntryRequest): Promise<CourseDeleteBrainEntryValue> {
+    this.requireOwner('deleteBrainEntry')
+    try {
+      return await this.requireCourse().deleteBrainEntry(request)
+    } catch (error) {
+      mapCourseFailure(error)
+    }
+  }
+
+  /**
+   * Erase all Personal Learning Brain records and cancel plugin-managed review schedules.
+   * @returns confirmation and cancelled schedule count.
+   */
+  @Remote('clearBrain')
+  async clearBrain(): Promise<CourseClearBrainValue> {
+    this.requireOwner('clearBrain')
+    try {
+      return await this.requireCourse().clearBrain()
+    } catch (error) {
+      mapCourseFailure(error)
     }
   }
 
@@ -643,12 +727,13 @@ export class CourseRemoteController extends TypertRemoteService {
   }
 
   /**
-   * Create a spaced-repetition review reminder via optional Host `ctx.schedule`.
+   * Create or update a spaced-repetition review reminder via optional Host `ctx.schedule`.
+   * Scopes session resource authorization when `sourceSessionId` is provided and stays owner-only.
    * @param request - timing (`scheduledAt` or `dailyTime` + `timeZone`) and optional source session.
    * @param signal - cancellation signal.
    * @returns schedule receipt or `schedule-unavailable`.
    */
-  @Remote('scheduleReview')
+  @Remote({ resources: { session: request => request.sourceSessionId } })
   async scheduleReview(
     request: CourseScheduleReviewRequest,
     signal: AbortSignal,
@@ -657,6 +742,40 @@ export class CourseRemoteController extends TypertRemoteService {
     this.requireOwner('scheduleReview')
     try {
       return await this.requireCourse().scheduleReview(request, signal)
+    } catch (error) {
+      mapCourseFailure(error)
+    }
+  }
+
+  /**
+   * List active plugin-managed spaced-repetition review schedules tracked in `course-brain`.
+   * @returns schedule availability and active plugin-managed review schedules.
+   */
+  @Remote('listReviewSchedules')
+  async listReviewSchedules(): Promise<CourseListReviewSchedulesValue> {
+    this.requireOwner('listReviewSchedules')
+    try {
+      return await this.requireCourse().listReviewSchedules()
+    } catch (error) {
+      mapCourseFailure(error)
+    }
+  }
+
+  /**
+   * Cancel one plugin-managed spaced-repetition review schedule by persisted ID.
+   * @param request - target schedule id.
+   * @param signal - cancellation signal.
+   * @returns cancellation receipt.
+   */
+  @Remote('cancelReviewSchedule')
+  async cancelReviewSchedule(
+    request: CourseCancelReviewScheduleRequest,
+    signal: AbortSignal,
+  ): Promise<CourseCancelReviewScheduleValue> {
+    signal.throwIfAborted()
+    this.requireOwner('cancelReviewSchedule')
+    try {
+      return await this.requireCourse().cancelReviewSchedule(request.scheduleId, signal)
     } catch (error) {
       mapCourseFailure(error)
     }
@@ -678,8 +797,9 @@ export class CourseRemoteController extends TypertRemoteService {
   }
 
   /**
-   * Publish a LiveShare co-study classroom link (`allowsFork: true`, `sessionMode: 'view'`).
-   * @param request - target course Session id and optional title / TTL.
+   * Publish a LiveShare co-study classroom link (`sessionMode: 'view'`, `allowsFork: false` by default,
+   * bounded default TTL of 120 minutes).
+   * @param request - target course Session id and optional title / TTL / explicit `allowsFork` opt-in.
    * @returns created classroom share link metadata.
    */
   @Remote({ resources: { session: request => request.sessionId } })
@@ -690,6 +810,7 @@ export class CourseRemoteController extends TypertRemoteService {
       return await this.requireCourse().shareCoStudyClassroom(session, {
         ...(request.title === undefined ? {} : { title: request.title }),
         ...(request.ttlMinutes === undefined ? {} : { ttlMinutes: request.ttlMinutes }),
+        ...(request.allowsFork === undefined ? {} : { allowsFork: request.allowsFork }),
       })
     } catch (error) {
       mapCourseFailure(error)

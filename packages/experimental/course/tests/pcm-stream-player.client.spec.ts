@@ -418,14 +418,15 @@ describe('CourseAudioOutput seamless PCM streaming and Autoplay unlock state mac
     expect(opened[1]!.disposed).toBe(true)
     expect(opened.map(entry => entry.beatId)).toEqual(['beat-0', 'beat-1'])
 
-    // Jump to beat-3 -> immediately stops beat-0 source, disposes beat-0 stream, opens ONLY beat-3 & beat-4
+    // Jump to beat-3 -> immediately stops beat-0 source, opens ONLY beat-3 & beat-4;
+    // beat-0 stream may finish bounded background draining into cache until queue stops/disposes.
     queue.jumpTo(3)
     await flushMicrotasks()
     expect(fake.sources[0]!.stopped).toBe(true)
-    expect(opened[0]!.disposed).toBe(true)
     expect(opened.map(entry => entry.beatId)).toEqual(['beat-0', 'beat-1', 'beat-3', 'beat-4'])
 
     queue.dispose()
+    expect(opened[0]!.disposed).toBe(true)
     output.dispose()
 
     // 3-tier fallback check: Host PCM failure -> browser speechSynthesis -> silent-timer

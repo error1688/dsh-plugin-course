@@ -19,12 +19,34 @@ import type {
   TtsSynthesizeRequest,
 } from '../../tts-types.ts'
 import {
+  DEFAULT_TTS_CACHE_MAX_BYTES,
+  resolveTtsCacheMaxBytes,
+} from './audio-preferences.ts'
+import {
   createBrowserAudioPlayer,
   createBrowserSpeechSynthesisBackend,
   createPausableTimerHandle,
   createSilentTimerBackend,
+  disposePreparedAudio,
 } from './tts-backends.ts'
-import type { TtsPlaybackEngine, TtsPlaybackHandle } from './tts-backends.ts'
+import type {
+  DisposableTtsPreparedAudio,
+  TtsPlaybackEngine,
+  TtsPlaybackHandle,
+} from './tts-backends.ts'
+
+/** Default minimum recorded-to-estimated duration ratio required before caching a PCM stream. */
+export const DEFAULT_MIN_CACHE_DURATION_RATIO = 0.5
+
+/** Default maximum duration (ms) for bounded background draining of an interrupted PCM stream. */
+export const DEFAULT_BACKGROUND_DRAIN_TIMEOUT_MS = 15_000
+
+/** Read-only observability snapshot of the byte-budgeted TTS replay cache. */
+export interface TtsQueueCacheStats {
+  readonly entries: number
+  readonly byteLength: number
+  readonly maxBytes: number
+}
 
 /** One beat scheduled through {@link TtsQueue}. */
 export interface TtsQueueBeat {
@@ -83,16 +105,74 @@ export interface TtsQueueOptions {
   readonly playbackRate?: number | undefined
   /** Default voice preference passed to TTS backend when a beat does not specify one (e.g. `'dual' | 'stella' | 'tide'`). */
   readonly defaultVoice?: string | undefined
+  /**
+   * Maximum byte budget for the in-memory LRU audio cache (defaults to
+   * {@link DEFAULT_TTS_CACHE_MAX_BYTES}, 32 MiB). Set to `0` to disable caching.
+   */
+  readonly maxCacheBytes?: number | undefined
+  /**
+   * Whether synthesized primary audio is cached for same-session replays (defaults to `true`).
+   * Set to `false` for mock/demo queues so they never allocate cache memory.
+   */
+  readonly cacheEnabled?: boolean | undefined
+  /**
+   * Minimum ratio of recorded PCM duration to `estimatedDurationMs` required to accept a
+   * streamed beat into cache (clamped to `[0, 1]`, defaults to `0.5`).
+   */
+  readonly minCacheDurationRatio?: number | undefined
+  /**
+   * Maximum time (ms) a detached consumer stream may drain in the background to populate
+   * the replay cache (defaults to `15_000`; set to `0` to close immediately on early return).
+   */
+  readonly backgroundDrainTimeoutMs?: number | undefined
 }
 
-const MAX_AUDIO_CACHE_ENTRIES = 64
+interface CachedAudioEntry {
+  readonly audio: TtsPreparedAudio
+  readonly byteLength: number
+}
+
+interface ActiveBackgroundDrain {
+  readonly promise: Promise<void>
+  readonly cancel: () => void
+}
+
+function clampRatio(value: number | undefined, fallback: number): number {
+  if (value === undefined || !Number.isFinite(value)) return fallback
+  return Math.max(0, Math.min(1, value))
+}
+
+function resolveNonNegativeMs(value: number | undefined, fallback: number): number {
+  if (value === undefined || !Number.isFinite(value) || value < 0) return fallback
+  return Math.trunc(value)
+}
+
+function computePcmDurationMs(chunks: readonly PcmAudioChunk[]): number {
+  let durationMs = 0
+  for (const chunk of chunks) {
+    if (chunk.sampleRate <= 0) continue
+    const sampleCount = chunk.pcmBytes.byteLength >> 1
+    durationMs += (sampleCount / chunk.sampleRate) * 1000
+  }
+  return durationMs
+}
+
+function estimatePreparedByteLength(audio: TtsPreparedAudio): number {
+  if (audio.kind === 'pcm-s16le') return audio.pcmBytes.byteLength
+  if (audio.kind === 'browser-utterance') return audio.text.length * 2
+  return 0
+}
 
 function createReplayablePcmStream(
   base: Extract<TtsPreparedAudio, { readonly kind: 'pcm-stream' }>,
   recorded: readonly PcmAudioChunk[],
-): Extract<TtsPreparedAudio, { readonly kind: 'pcm-stream' }> {
+): DisposableTtsPreparedAudio {
   return {
-    ...base,
+    kind: 'pcm-stream',
+    sampleRate: base.sampleRate,
+    estimatedDurationMs: base.estimatedDurationMs,
+    ...(base.speechRate === undefined ? {} : { speechRate: base.speechRate }),
+    backend: base.backend,
     chunks: {
       [Symbol.asyncIterator](): AsyncIterator<PcmAudioChunk> {
         let index = 0
@@ -106,46 +186,249 @@ function createReplayablePcmStream(
         }
       },
     },
+    dispose(): void {
+      // Cached replayable chunks are immutable in-memory buffers with no upstream stream.
+    },
   }
+}
+
+interface RecordReplayableOptions {
+  readonly signal: AbortSignal
+  readonly maxEntryBytes: number
+  readonly minDurationRatio: number
+  readonly backgroundDrainTimeoutMs: number
+  readonly onComplete: (chunks: readonly PcmAudioChunk[], byteLength: number) => void
+  readonly onDrainStart: (drain: ActiveBackgroundDrain) => void
+  readonly onDrainEnd: (drain: ActiveBackgroundDrain) => void
 }
 
 function recordReplayablePcmStream(
   base: Extract<TtsPreparedAudio, { readonly kind: 'pcm-stream' }>,
-  onComplete: (chunks: readonly PcmAudioChunk[]) => void,
-): Extract<TtsPreparedAudio, { readonly kind: 'pcm-stream' }> {
+  options: RecordReplayableOptions,
+): DisposableTtsPreparedAudio {
+  let activeInner: AsyncIterator<PcmAudioChunk> | null = null
+  let pendingInnerNext: Promise<IteratorResult<PcmAudioChunk>> | null = null
+  const recorded: PcmAudioChunk[] = []
+  let recordedBytes = 0
+  let exceededCap = false
+  let finished = false
+  let failedOrAborted = false
+  let explicitlyDisposed = false
+  let detached = false
+  let drainStarted = false
+  let drainTimer: ReturnType<typeof setTimeout> | null = null
+
+  const clearDrainTimer = (): void => {
+    if (drainTimer !== null) {
+      clearTimeout(drainTimer)
+      drainTimer = null
+    }
+  }
+
+  const isDrainAborted = (): boolean => (
+    failedOrAborted || explicitlyDisposed || options.signal.aborted
+  )
+
+  const isDetached = (): boolean => detached
+
+  const closeInner = (): Promise<IteratorResult<PcmAudioChunk>> => {
+    const inner = activeInner
+    activeInner = null
+    pendingInnerNext = null
+    if (inner === null || typeof inner.return !== 'function') {
+      return Promise.resolve({ value: undefined, done: true })
+    }
+    return inner.return().catch((_closeErr: unknown) => ({ value: undefined, done: true as const }))
+  }
+
+  const abortUpstream = (): void => {
+    failedOrAborted = true
+    recorded.length = 0
+    clearDrainTimer()
+    void closeInner()
+    disposePreparedAudio(base)
+  }
+
+  const appendChunk = (chunk: PcmAudioChunk): boolean => {
+    if (exceededCap) return false
+    recordedBytes += chunk.pcmBytes.byteLength
+    if (recordedBytes > options.maxEntryBytes) {
+      exceededCap = true
+      recorded.length = 0
+      return false
+    }
+    recorded.push(chunk)
+    return true
+  }
+
+  const tryCommitCache = (): void => {
+    if (
+      finished
+      || isDrainAborted()
+      || exceededCap
+      || recorded.length === 0
+      || recordedBytes <= 0
+      || recordedBytes > options.maxEntryBytes
+    ) {
+      return
+    }
+    const recordedDurationMs = computePcmDurationMs(recorded)
+    const minRequiredMs = base.estimatedDurationMs > 0
+      ? base.estimatedDurationMs * options.minDurationRatio
+      : 0
+    if (recordedDurationMs <= 0 || recordedDurationMs < minRequiredMs) {
+      return
+    }
+    finished = true
+    options.onComplete(recorded, recordedBytes)
+  }
+
+  const startBackgroundDrain = (inner: AsyncIterator<PcmAudioChunk>): void => {
+    drainStarted = true
+    detached = true
+    const onSignalAbort = (): void => {
+      abortUpstream()
+    }
+    const drain: ActiveBackgroundDrain = {
+      promise: Promise.resolve(),
+      cancel: abortUpstream,
+    }
+    const drainPromise = (async (): Promise<void> => {
+      options.signal.addEventListener('abort', onSignalAbort, { once: true })
+      drainTimer = setTimeout(() => {
+        drainTimer = null
+        abortUpstream()
+      }, options.backgroundDrainTimeoutMs)
+      try {
+        while (!isDrainAborted() && !exceededCap) {
+          let step: IteratorResult<PcmAudioChunk>
+          if (pendingInnerNext !== null) {
+            const inFlight = pendingInnerNext
+            pendingInnerNext = null
+            step = await inFlight
+          } else {
+            step = await inner.next()
+          }
+          if (isDrainAborted()) {
+            abortUpstream()
+            return
+          }
+          if (step.done) {
+            tryCommitCache()
+            return
+          }
+          if (!appendChunk(step.value)) {
+            abortUpstream()
+            return
+          }
+        }
+      } catch (_drainErr: unknown) {
+        // Upstream abort or transport error during background drain discards partial audio safely.
+        failedOrAborted = true
+        recorded.length = 0
+      } finally {
+        clearDrainTimer()
+        options.signal.removeEventListener('abort', onSignalAbort)
+        if (activeInner === inner) activeInner = null
+        options.onDrainEnd(drain)
+      }
+    })()
+    const registered: ActiveBackgroundDrain = { promise: drainPromise, cancel: abortUpstream }
+    // Keep reference identity consistent between start and end notifications.
+    Object.assign(drain, registered)
+    options.onDrainStart(drain)
+  }
+
   return {
-    ...base,
+    kind: 'pcm-stream',
+    sampleRate: base.sampleRate,
+    estimatedDurationMs: base.estimatedDurationMs,
+    ...(base.speechRate === undefined ? {} : { speechRate: base.speechRate }),
+    backend: base.backend,
     chunks: {
       [Symbol.asyncIterator](): AsyncIterator<PcmAudioChunk> {
         const inner = base.chunks[Symbol.asyncIterator]()
-        const recorded: PcmAudioChunk[] = []
-        let finished = false
-        let failedOrAborted = false
+        activeInner = inner
         return {
           async next(): Promise<IteratorResult<PcmAudioChunk>> {
+            if (isDetached()) {
+              return { value: undefined, done: true }
+            }
+            const stepPromise = inner.next()
+            pendingInnerNext = stepPromise
             try {
-              const step = await inner.next()
+              const step = await stepPromise
+              if (pendingInnerNext === stepPromise) pendingInnerNext = null
+              if (isDetached()) {
+                return { value: undefined, done: true }
+              }
               if (step.done) {
-                if (!finished && !failedOrAborted && recorded.length > 0) {
-                  finished = true
-                  onComplete(recorded)
+                if (options.signal.aborted || explicitlyDisposed) {
+                  failedOrAborted = true
+                  recorded.length = 0
+                } else {
+                  tryCommitCache()
                 }
+                if (activeInner === inner) activeInner = null
                 return step
               }
-              recorded.push(step.value)
+              appendChunk(step.value)
               return step
             } catch (err) {
+              if (pendingInnerNext === stepPromise) pendingInnerNext = null
+              if (isDetached()) {
+                return { value: undefined, done: true }
+              }
               failedOrAborted = true
+              recorded.length = 0
+              if (activeInner === inner) activeInner = null
               throw err
             }
           },
           return(): Promise<IteratorResult<PcmAudioChunk>> {
+            if (finished) {
+              if (activeInner === inner) activeInner = null
+              return Promise.resolve({ value: undefined, done: true })
+            }
+            const canBackgroundDrain =
+              !isDrainAborted()
+              && !exceededCap
+              && recorded.length > 0
+              && options.backgroundDrainTimeoutMs > 0
+              && options.maxEntryBytes > 0
+              && !drainStarted
+            if (canBackgroundDrain) {
+              startBackgroundDrain(inner)
+              return Promise.resolve({ value: undefined, done: true })
+            }
             failedOrAborted = true
-            return inner.return?.() ?? Promise.resolve({ value: undefined, done: true })
+            recorded.length = 0
+            const closing = closeInner()
+            disposePreparedAudio(base)
+            return closing
           },
         }
       },
     },
+    dispose(): void {
+      explicitlyDisposed = true
+      abortUpstream()
+    },
+  }
+}
+
+async function waitForDrainOrAbort(
+  drainPromise: Promise<void>,
+  signal: AbortSignal,
+): Promise<void> {
+  if (signal.aborted) return
+  const abortGate = Promise.withResolvers<void>()
+  const onAbort = (): void => { abortGate.resolve() }
+  signal.addEventListener('abort', onAbort, { once: true })
+  try {
+    await Promise.race([drainPromise, abortGate.promise])
+  } finally {
+    signal.removeEventListener('abort', onAbort)
   }
 }
 
@@ -155,6 +438,8 @@ interface PrefetchEntry {
   readonly voiceEnabled: boolean
   readonly controller: AbortController
   readonly promise: Promise<{ readonly audio: TtsPreparedAudio; readonly degraded: boolean; readonly warning: string | null }>
+  preparedAudio: TtsPreparedAudio | null
+  claimedByGen: number | null
   settled: boolean
   degraded: boolean
 }
@@ -174,16 +459,21 @@ export class TtsQueue {
   private readonly player: TtsPlaybackEngine
   private readonly callbacks: TtsQueueCallbacks
   private readonly maxSpokenChars: number
+  private readonly cacheEnabled: boolean
+  private readonly minCacheDurationRatio: number
+  private readonly backgroundDrainTimeoutMs: number
 
   private beats: readonly TtsQueueBeat[] = []
   private readonly prefetches = new Map<number, PrefetchEntry>()
-  private readonly audioCache = new Map<string, TtsPreparedAudio>()
+  private readonly audioCache = new Map<string, CachedAudioEntry>()
+  private readonly activeDrains = new Map<string, ActiveBackgroundDrain>()
   private readonly listeners = new Set<() => void>()
 
   private status: TtsQueueStatus = 'idle'
   private voiceEnabled: boolean
   private playbackRate: number
   private defaultVoice: string | undefined
+  private maxCacheBytes: number
   private currentIndex = -1
   private prefetchedIndex: number | null = null
   private prefetchStatus: TtsPrefetchStatus = 'idle'
@@ -194,6 +484,8 @@ export class TtsQueue {
   private generation = 0
   private activePlayback: TtsPlaybackHandle | null = null
   private activePlayAbort: AbortController | null = null
+  private activePreparedAudio: TtsPreparedAudio | null = null
+  private activePreparedController: AbortController | null = null
   private activeDwell: TtsPlaybackHandle | null = null
   private resumeWaiter: PromiseWithResolvers<void> | null = null
   private disposed = false
@@ -209,6 +501,13 @@ export class TtsQueue {
     this.playbackRate = clampSpeechRate(options.playbackRate)
     this.defaultVoice = options.defaultVoice
     this.maxSpokenChars = options.maxSpokenChars ?? 600
+    this.cacheEnabled = options.cacheEnabled ?? true
+    this.maxCacheBytes = resolveTtsCacheMaxBytes(options.maxCacheBytes, DEFAULT_TTS_CACHE_MAX_BYTES)
+    this.minCacheDurationRatio = clampRatio(options.minCacheDurationRatio, DEFAULT_MIN_CACHE_DURATION_RATIO)
+    this.backgroundDrainTimeoutMs = resolveNonNegativeMs(
+      options.backgroundDrainTimeoutMs,
+      DEFAULT_BACKGROUND_DRAIN_TIMEOUT_MS,
+    )
   }
 
   /** Subscribe to snapshot changes. Returns an unsubscribe disposer. */
@@ -234,6 +533,78 @@ export class TtsQueue {
       }
     }
     return this.snapshotCache
+  }
+
+  /**
+   * Read current cache entry count, occupied byte size, and configured byte cap.
+   * @returns read-only cache occupancy statistics.
+   */
+  getCacheStats(): TtsQueueCacheStats {
+    return {
+      entries: this.audioCache.size,
+      byteLength: this.totalCachedBytes(),
+      maxBytes: this.cacheEnabled ? this.maxCacheBytes : 0,
+    }
+  }
+
+  /**
+   * Update the byte budget for the in-memory replay cache and evict any excess entries.
+   * @param bytes - new byte cap (`0` disables caching and clears stored audio).
+   */
+  setMaxCacheBytes(bytes: number): void {
+    if (this.disposed) return
+    this.maxCacheBytes = resolveTtsCacheMaxBytes(bytes, DEFAULT_TTS_CACHE_MAX_BYTES)
+    if (!this.isCacheActive()) {
+      this.audioCache.clear()
+      this.cancelAllBackgroundDrains()
+      return
+    }
+    const maxSingleEntryBytes = Math.floor(this.maxCacheBytes / 2)
+    for (const [key, entry] of [...this.audioCache.entries()]) {
+      if (entry.byteLength > maxSingleEntryBytes) {
+        this.audioCache.delete(key)
+      }
+    }
+    this.evictCacheToBudget(this.maxCacheBytes)
+  }
+
+  private isCacheActive(): boolean {
+    return this.cacheEnabled && this.maxCacheBytes > 0
+  }
+
+  private totalCachedBytes(): number {
+    let total = 0
+    for (const entry of this.audioCache.values()) {
+      total += entry.byteLength
+    }
+    return total
+  }
+
+  private evictCacheToBudget(targetBytes: number): void {
+    while (this.audioCache.size > 0 && this.totalCachedBytes() > targetBytes) {
+      const oldestKey = this.audioCache.keys().next().value
+      if (oldestKey === undefined) break
+      this.audioCache.delete(oldestKey)
+    }
+  }
+
+  private storeCachedAudio(cacheKey: string, audio: TtsPreparedAudio, byteLength: number): void {
+    if (this.disposed || !this.isCacheActive() || byteLength <= 0) return
+    const maxSingleEntryBytes = Math.floor(this.maxCacheBytes / 2)
+    if (byteLength > maxSingleEntryBytes) return
+    this.audioCache.delete(cacheKey)
+    this.evictCacheToBudget(this.maxCacheBytes - byteLength)
+    if (this.totalCachedBytes() + byteLength <= this.maxCacheBytes) {
+      this.audioCache.set(cacheKey, { audio, byteLength })
+    }
+  }
+
+  private cancelAllBackgroundDrains(): void {
+    const drains = [...this.activeDrains.values()]
+    this.activeDrains.clear()
+    for (const drain of drains) {
+      drain.cancel()
+    }
   }
 
   private emit(): void {
@@ -277,9 +648,11 @@ export class TtsQueue {
       return
     }
     this.beats = [...beats]
-    if (this.status === 'playing' && this.currentIndex >= 0 && this.currentIndex + 1 < this.beats.length) {
-      if (!this.prefetches.has(this.currentIndex + 1)) {
-        this.ensurePrefetch(this.currentIndex + 1)
+    if (this.status === 'playing' && this.currentIndex >= 0) {
+      const nextIndex = this.currentIndex + 1
+      const nextBeat = this.beats[nextIndex]
+      if (nextBeat !== undefined && !this.prefetches.has(nextIndex)) {
+        this.ensurePrefetch(nextIndex, nextBeat)
       }
     }
   }
@@ -291,7 +664,7 @@ export class TtsQueue {
     // Abort cached prefetches from the previous voice mode so upcoming beats use the new setting.
     for (const [index, entry] of [...this.prefetches.entries()]) {
       if (index !== this.currentIndex && entry.voiceEnabled !== enabled) {
-        entry.controller.abort()
+        this.abortPrefetchEntry(entry)
         this.prefetches.delete(index)
       }
     }
@@ -300,22 +673,27 @@ export class TtsQueue {
       this.jumpTo(this.currentIndex)
       return
     }
-    if (this.status === 'playing' && this.currentIndex >= 0 && this.currentIndex + 1 < this.beats.length) {
-      this.ensurePrefetch(this.currentIndex + 1)
-    }
+    this.armLookaheadIfPlaying()
     this.emit()
+  }
+
+  private armLookaheadIfPlaying(): void {
+    if (this.status !== 'playing' || this.currentIndex < 0) return
+    const nextIndex = this.currentIndex + 1
+    const nextBeat = this.beats[nextIndex]
+    if (nextBeat !== undefined) {
+      this.ensurePrefetch(nextIndex, nextBeat)
+    }
   }
 
   private invalidateLookaheadPrefetches(): void {
     for (const [index, entry] of [...this.prefetches.entries()]) {
       if (index !== this.currentIndex) {
-        entry.controller.abort()
+        this.abortPrefetchEntry(entry)
         this.prefetches.delete(index)
       }
     }
-    if (this.status === 'playing' && this.currentIndex >= 0 && this.currentIndex + 1 < this.beats.length) {
-      this.ensurePrefetch(this.currentIndex + 1)
-    }
+    this.armLookaheadIfPlaying()
   }
 
   /** Update user playback speed multiplier (WSOLA pitch-preserved); invalidates pending lookahead prefetches. */
@@ -352,14 +730,14 @@ export class TtsQueue {
     this.generation += 1
     const gen = this.generation
 
-    // Cancel active playback & dwell
+    // Cancel active playback & dwell (detaching any recording stream so bounded background drain can finish)
     this.cancelActiveHandles()
     this.releaseResumeWaiter()
 
     // Abort every stale in-flight/cached prefetch except `target` (if it already matches current voice mode)
     for (const [cachedIndex, entry] of [...this.prefetches.entries()]) {
       if (cachedIndex !== target || entry.voiceEnabled !== this.voiceEnabled) {
-        entry.controller.abort()
+        this.abortPrefetchEntry(entry)
         this.prefetches.delete(cachedIndex)
       }
     }
@@ -384,7 +762,7 @@ export class TtsQueue {
     if (options?.abortPrefetch === true) {
       for (const [cachedIndex, entry] of [...this.prefetches.entries()]) {
         if (cachedIndex !== this.currentIndex) {
-          entry.controller.abort()
+          this.abortPrefetchEntry(entry)
           this.prefetches.delete(cachedIndex)
         }
       }
@@ -410,17 +788,17 @@ export class TtsQueue {
     this.status = 'playing'
     this.activePlayback?.resume()
     this.activeDwell?.resume()
-    if (this.currentIndex >= 0 && this.currentIndex + 1 < this.beats.length) {
-      this.ensurePrefetch(this.currentIndex + 1)
-    }
+    this.armLookaheadIfPlaying()
     this.releaseResumeWaiter()
     this.emit()
   }
 
-  /** Stop playback, abort all in-flight prefetches, and clear queue state. */
+  /** Stop playback, abort all in-flight prefetches and drains, and clear queue state. */
   stop(): void {
     this.generation += 1
+    this.disposeActivePrepared()
     this.cancelActiveHandles()
+    this.cancelAllBackgroundDrains()
     this.releaseResumeWaiter()
     this.abortAllPrefetches()
     this.status = 'stopped'
@@ -440,6 +818,17 @@ export class TtsQueue {
     this.listeners.clear()
   }
 
+  private disposeActivePrepared(): void {
+    const controller = this.activePreparedController
+    const audio = this.activePreparedAudio
+    this.activePreparedController = null
+    this.activePreparedAudio = null
+    controller?.abort()
+    if (audio !== null) {
+      disposePreparedAudio(audio)
+    }
+  }
+
   private cancelActiveHandles(): void {
     this.activePlayback?.cancel()
     this.activePlayback = null
@@ -449,9 +838,16 @@ export class TtsQueue {
     this.activePlayAbort = null
   }
 
+  private abortPrefetchEntry(entry: PrefetchEntry): void {
+    entry.controller.abort()
+    if (entry.preparedAudio !== null) {
+      disposePreparedAudio(entry.preparedAudio)
+    }
+  }
+
   private abortAllPrefetches(): void {
     for (const entry of this.prefetches.values()) {
-      entry.controller.abort()
+      this.abortPrefetchEntry(entry)
     }
     this.prefetches.clear()
   }
@@ -474,11 +870,7 @@ export class TtsQueue {
   }
 
   /** Ensure beat `index` has a single-flight prefetch entry; never double-requests the same beat. */
-  private ensurePrefetch(index: number): PrefetchEntry | null {
-    const beat = this.beats[index]
-    /* v8 ignore next -- callers only pass indices within [0, beats.length - 1] */
-    if (beat === undefined) return null
-
+  private ensurePrefetch(index: number, beat: TtsQueueBeat): PrefetchEntry {
     const existing = this.prefetches.get(index)
     if (
       existing !== undefined &&
@@ -496,6 +888,8 @@ export class TtsQueue {
       beatId: beat.beatId,
       voiceEnabled: voiceEnabledAtRequest,
       controller,
+      preparedAudio: null,
+      claimedByGen: null,
       settled: false,
       degraded: false,
       promise: this.synthesizeWithFallback(beat, voiceEnabledAtRequest, controller.signal),
@@ -509,11 +903,16 @@ export class TtsQueue {
       this.emit()
     }
 
-    // Track settlement without creating unhandled rejections
+    // Track settlement without creating unhandled rejections; dispose immediately if already aborted.
     void entry.promise.then((res) => {
+      entry.preparedAudio = res.audio
       entry.settled = true
       entry.degraded = res.degraded
-      if (!controller.signal.aborted && this.prefetchedIndex === index) {
+      if (controller.signal.aborted || this.disposed) {
+        disposePreparedAudio(res.audio)
+        return
+      }
+      if (this.prefetchedIndex === index) {
         this.prefetchStatus = res.degraded ? 'fallback' : 'ready'
         this.emit()
       }
@@ -558,11 +957,30 @@ export class TtsQueue {
     }
 
     const cacheKey = `${request.beatId}\0${request.voice ?? ''}\0${speechRate.toFixed(2)}\0${request.text}`
-    const cached = this.audioCache.get(cacheKey)
-    if (cached !== undefined) {
-      this.audioCache.delete(cacheKey)
-      this.audioCache.set(cacheKey, cached)
-      return { audio: cached, degraded: false, warning: null }
+    if (this.isCacheActive()) {
+      const cached = this.audioCache.get(cacheKey)
+      if (cached !== undefined) {
+        this.audioCache.delete(cacheKey)
+        this.audioCache.set(cacheKey, cached)
+        return { audio: cached.audio, degraded: false, warning: null }
+      }
+      const pendingDrain = this.activeDrains.get(cacheKey)
+      if (pendingDrain !== undefined) {
+        await waitForDrainOrAbort(pendingDrain.promise, signal)
+        if (signal.aborted || this.disposed) {
+          return {
+            audio: { kind: 'silent', durationMs: 0, backend: 'silent-timer' },
+            degraded: false,
+            warning: null,
+          }
+        }
+        const drained = this.audioCache.get(cacheKey)
+        if (drained !== undefined) {
+          this.audioCache.delete(cacheKey)
+          this.audioCache.set(cacheKey, drained)
+          return { audio: drained.audio, degraded: false, warning: null }
+        }
+      }
     }
 
     let warning: string | null = null
@@ -577,22 +995,42 @@ export class TtsQueue {
       if (!backend.isAvailable()) continue
       try {
         const audio = await backend.synthesize(request, signal)
-        if (primary && audio.kind !== 'silent') {
-          const storeCached = (entry: TtsPreparedAudio): void => {
-            if (this.disposed) return
-            if (this.audioCache.size >= MAX_AUDIO_CACHE_ENTRIES) {
-              const oldestKey = this.audioCache.keys().next().value
-              if (oldestKey !== undefined) this.audioCache.delete(oldestKey)
-            }
-            this.audioCache.set(cacheKey, entry)
+        if (signal.aborted || this.disposed) {
+          disposePreparedAudio(audio)
+          return {
+            audio: { kind: 'silent', durationMs: 0, backend: 'silent-timer' },
+            degraded: false,
+            warning: null,
           }
+        }
+        if (primary && audio.kind !== 'silent' && this.isCacheActive()) {
           if (audio.kind === 'pcm-stream') {
-            const wrapped = recordReplayablePcmStream(audio, (chunks) => {
-              storeCached(createReplayablePcmStream(audio, chunks))
-            })
-            return { audio: wrapped, degraded: false, warning: null }
+            const maxEntryBytes = Math.floor(this.maxCacheBytes / 2)
+            if (maxEntryBytes > 0) {
+              const wrapped = recordReplayablePcmStream(audio, {
+                signal,
+                maxEntryBytes,
+                minDurationRatio: this.minCacheDurationRatio,
+                backgroundDrainTimeoutMs: this.backgroundDrainTimeoutMs,
+                onComplete: (chunks, byteLength) => {
+                  this.storeCachedAudio(cacheKey, createReplayablePcmStream(audio, chunks), byteLength)
+                },
+                onDrainStart: (drain) => {
+                  const prev = this.activeDrains.get(cacheKey)
+                  if (prev !== undefined && prev !== drain) prev.cancel()
+                  this.activeDrains.set(cacheKey, drain)
+                },
+                onDrainEnd: (drain) => {
+                  if (this.activeDrains.get(cacheKey) === drain) {
+                    this.activeDrains.delete(cacheKey)
+                  }
+                },
+              })
+              return { audio: wrapped, degraded: false, warning: null }
+            }
+          } else {
+            this.storeCachedAudio(cacheKey, audio, estimatePreparedByteLength(audio))
           }
-          storeCached(audio)
         }
         return { audio, degraded: primary ? false : degraded, warning: primary ? null : warning }
       } catch (error) {
@@ -628,9 +1066,11 @@ export class TtsQueue {
       this.currentIndex = idx
 
       // Acquire current beat (reuses N+1 prefetch from previous beat without re-fetching!)
-      const currentEntry = this.ensurePrefetch(idx)
+      const currentEntry = this.ensurePrefetch(idx, beat)
+      currentEntry.claimedByGen = gen
       // Immediately start N+1 prefetch in parallel while current beat prepares/plays
-      const nextEntry = idx + 1 < this.beats.length ? this.ensurePrefetch(idx + 1) : null
+      const nextBeat = this.beats[idx + 1]
+      const nextEntry = nextBeat === undefined ? null : this.ensurePrefetch(idx + 1, nextBeat)
       if (nextEntry === null) {
         this.prefetchedIndex = null
         this.prefetchStatus = 'idle'
@@ -642,19 +1082,29 @@ export class TtsQueue {
 
       this.callbacks.onBeatStart?.(idx, beat)
 
-      /* v8 ignore next 7 -- ensurePrefetch(idx) always returns an entry when idx < beats.length */
-      const prepared = currentEntry !== null
-        ? await currentEntry.promise
-        : {
-          audio: { kind: 'silent' as const, durationMs: estimateSpokenDurationMs(beat.spokenScript, beat.speechRate), backend: 'silent-timer' as const },
-          degraded: false,
-          warning: null,
-        }
-      // Consume cache entry once taken for playback
-      this.prefetches.delete(idx)
+      const prepared = await currentEntry.promise
 
-      if (this.isStale(gen)) return
-      if (!(await this.waitWhilePaused(gen))) return
+      if (this.isStale(gen)) {
+        if (currentEntry.claimedByGen === gen) {
+          if (this.prefetches.get(idx) === currentEntry) {
+            this.prefetches.delete(idx)
+          }
+          currentEntry.controller.abort()
+          disposePreparedAudio(prepared.audio)
+        }
+        return
+      }
+
+      // Consume prefetch entry once taken for playback
+      if (this.prefetches.get(idx) === currentEntry) {
+        this.prefetches.delete(idx)
+      }
+
+      if (!(await this.waitWhilePaused(gen))) {
+        currentEntry.controller.abort()
+        disposePreparedAudio(prepared.audio)
+        return
+      }
 
       this.activeBackend = prepared.audio.backend
       this.degraded = prepared.degraded
@@ -664,6 +1114,8 @@ export class TtsQueue {
       // Play beat audio; if browser playback rejects (e.g. autoplay policy), fall back to silent timer
       const playAbort = new AbortController()
       this.activePlayAbort = playAbort
+      this.activePreparedAudio = prepared.audio
+      this.activePreparedController = currentEntry.controller
       let currentHandle: TtsPlaybackHandle = this.player.play(prepared.audio, playAbort.signal)
       this.activePlayback = currentHandle
       if (this.status === 'paused') currentHandle.pause()
@@ -685,6 +1137,8 @@ export class TtsQueue {
       } finally {
         if (this.activePlayback === currentHandle) this.activePlayback = null
         if (this.activePlayAbort === playAbort) this.activePlayAbort = null
+        if (this.activePreparedAudio === prepared.audio) this.activePreparedAudio = null
+        if (this.activePreparedController === currentEntry.controller) this.activePreparedController = null
       }
 
       if (this.isStale(gen)) return

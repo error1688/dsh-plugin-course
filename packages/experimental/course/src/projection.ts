@@ -415,10 +415,13 @@ const activeQaStateSchema = z.object({
   answerStatus: qaAnswerStatusSchema.default('idle'),
   answerText: z.string().optional(),
   resumeCursor: resumeCursorSchema,
+  interruptedPresentModuleId: z.string().optional(),
 }).strict()
 
 const courseStateBaseFields = {
   phase: coursePhaseSchema,
+  startedAtSeq: z.number().int().nonnegative().optional(),
+  teachingStartedAt: z.number().int().nonnegative().optional(),
   planningTopic: z.string().nullable(),
   planningGoal: z.string().nullable(),
   planningTargetLevel: z.string().nullable(),
@@ -834,17 +837,70 @@ export function createCourseProjection(): CourseProjection & {
       const parsed = courseRecordSchema.safeParse(record.data)
       if (!parsed.success) return unit
       if (parsed.data.version === 1) {
+        const isStart = parsed.data.eventType === 'START_PLANNING' || parsed.data.eventType === 'START_INSTANT_TEACHING'
+        const state = isStart && parsed.data.state.startedAtSeq === undefined
+          ? { ...parsed.data.state, startedAtSeq: Number(event.seq) }
+          : parsed.data.state
         return {
-          state: parsed.data.state,
+          state,
           handledCallIds: unit.handledCallIds,
         }
       }
-      const nextState = hydrateCompactCourseState(unit.state, parsed.data.state)
-      if (nextState === null) return unit
+      const hydrated = hydrateCompactCourseState(unit.state, parsed.data.state)
+      if (hydrated === null) return unit
+      const isStart = parsed.data.eventType === 'START_PLANNING' || parsed.data.eventType === 'START_INSTANT_TEACHING'
+      const nextState = isStart && hydrated.startedAtSeq === undefined
+        ? { ...hydrated, startedAtSeq: Number(event.seq) }
+        : hydrated
       return {
         state: nextState,
         handledCallIds: appendCallId(unit.handledCallIds, parsed.data.callId),
       }
     },
+  }
+}
+
+/**
+ * Re-fold a Session event log to recover the latest committed {@link CourseState}
+ * belonging to a specific `courseId` (supporting multi-course sessions where a newer
+ * course later replaced the active projection).
+ * @param events - ordered Session events from `session.readEvents()`.
+ * @param courseId - target course identifier to recover.
+ * @returns last committed state for `courseId` (with live QA/checkpoint locks cleared), or `null` if absent.
+ */
+export function foldHistoricalCourseFromEvents(
+  events: readonly SessionEvent[],
+  courseId: string,
+): CourseState | null {
+  let current: CourseState | null = null
+  let matched: CourseState | null = null
+
+  for (const event of events) {
+    const record = pluginRecordOf(event)
+    if (record?.type !== COURSE_STATE_RECORD) continue
+    const parsed = courseRecordSchema.safeParse(record.data)
+    if (!parsed.success) continue
+    let nextState: CourseState | null
+    if (parsed.data.version === 1) {
+      nextState = parsed.data.state
+    } else {
+      nextState = hydrateCompactCourseState(current, parsed.data.state)
+    }
+    if (nextState === null) continue
+    const isStart = parsed.data.eventType === 'START_PLANNING' || parsed.data.eventType === 'START_INSTANT_TEACHING'
+    if (isStart && nextState.startedAtSeq === undefined) {
+      nextState = { ...nextState, startedAtSeq: Number(event.seq) }
+    }
+    current = nextState
+    if (nextState.outline?.courseId === courseId) {
+      matched = nextState
+    }
+  }
+
+  if (matched === null) return null
+  return {
+    ...matched,
+    activeCheckpoint: null,
+    activeQa: null,
   }
 }

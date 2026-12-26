@@ -52,20 +52,20 @@ class StubAttachmentStore extends AttachmentStore {
   saveImage(input: SaveImageAttachment): Promise<ImageAttachmentRef> {
     this.saved.push(input)
     return Promise.resolve({
-      id: AttachmentId(`att-${this.saved.length}`),
+      attachmentId: AttachmentId(`att-${this.saved.length}`),
       mediaType: input.mediaType,
       bytes: input.data.byteLength,
       width: 240,
       height: 160,
       ...(input.name === undefined ? {} : { name: input.name }),
-    } as unknown as ImageAttachmentRef)
+    })
   }
 
   readImage(ref: ImageAttachmentRef): Promise<StoredImageAttachment> {
     return Promise.resolve({
-      attachment: ref,
+      ref,
       data: new Uint8Array([1, 2, 3]),
-    } as unknown as StoredImageAttachment)
+    })
   }
 }
 

@@ -13,6 +13,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client';
 import { type ObservableSnapshot } from '@deepseek-ai/dsh-client-store';
+import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol';
 import type { CourseBrainSnapshot, CoursePhase, CourseSttStatus, CourseTtsStatus } from '../types.ts';
 /** Global keyboard shortcut identifier opening the interactive course stage. */
@@ -35,6 +36,23 @@ export declare function isCourseAutoOpenPhase(phase: CoursePhase | undefined): b
  * @returns cleanup function detaching all observers.
  */
 export declare function observeCourseAutoOpen(ctx: Context): () => void;
+/**
+ * Validate and normalize a document resource URI so `openDocumentResource` never
+ * passes parent-directory traversal (`..`) or cross-session `dsh-resource://` targets
+ * to the Host document viewer (Security L4).
+ * @param sessionId - active Session id owning the course stage.
+ * @param uri - raw relative path or `dsh-resource://` URI supplied by a stage module.
+ * @returns canonical current-session `dsh-resource://file/session/<sid>/...` URI, or `null` when rejected.
+ */
+export declare function resolveSafeDocumentResourceUri(sessionId: SessionId, uri: string): string | null;
+/**
+ * Resolve the active Session id for Learning Hub actions (`onOpenStage`, `onAskConcept`):
+ * prefers the currently mounted right-sidebar Session, then the main-view retained Session,
+ * then the first listed Session id (never random `Object.keys(byId)[0]`).
+ * @param ctx - Client Cordis context carrying `sidebarRight` and `sessions`.
+ * @returns active {@link SessionId}, or `undefined` when no Session exists.
+ */
+export declare function resolveActiveSessionId(ctx: Context): SessionId | undefined;
 /**
  * Mirror Host `course.followTtsStatus` into a reconnecting observable snapshot store
  * (mirrors `packages/experimental/client-ui-read-aloud/src/client/status.ts`).

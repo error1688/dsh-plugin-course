@@ -37,11 +37,22 @@ kind: "package-reference"
 | `maxSpokenScriptChars` | `600` | 单条 `speak_beat` 口语讲稿的最大字符数。 |
 | `sttMaxWavBytes` | `10485760` | `course.transcribeVoice` 接受的最大解码后 WAV 字节数。 |
 | `sttMaxDurationSeconds` | `120` | `course.transcribeVoice` 接受的最大 WAV 录音时长（秒）。 |
+| `sttRateLimitMaxRequests` | `20` | `course.transcribeVoice` 在单个滑动限流窗口内允许的最大请求次数。 |
+| `sttRateLimitWindowMs` | `60000` | `course.transcribeVoice` 滑动限流窗口时长（毫秒）。 |
 | `labRunTimeoutMs` | `10000` | 宿主 `ctx.shell` 实操代码运行的超时时间（毫秒）。 |
 | `labRunMaxOutputBytes` | `32768` | 宿主 `ctx.shell` 实操运行捕获的 stdout/stderr 最大字节数。 |
 | `widgetSnapshotMaxBytes` | `1500000` | 微组件视觉快照接受的最大解码后图片字节数。 |
+| `coStudyDefaultTtlMinutes` | `120` | 新建共学 LiveShare 链接的默认有效时长（分钟）。 |
 | `enableLegacyStemTools` | `true` | 授课阶段是否在通用舞台工具之外同时披露经典数理工具（`math_append_step`、`code_apply_patch`、`stage_mount_sim`）。 |
 | `customSkillsDir` | *（未设置）* | 可选本地目录，自动加载用户自定义的 Markdown 学科教学法 Skill（`*.md`）。 |
+
+### LiveShare 观看者安全端点
+
+通过 LiveShare 分享课程会话时，共学链接默认使用 `sessionMode: 'view'`、`allowsFork: false`（需显式开启）以及 120 分钟默认有效期。仅只读与播报类端点（`course/exportCourse`、`course/getCoStudyStatus`、`course/synthesizeBeat`、`course/followTtsStatus` 与 `course/followSttStatus`）对观看者安全；其余所有变更、实操代码执行、个人学习大脑、复习日程与计费语音端点（`runLabCode`、`scheduleReview`、`getBrainSnapshot`、`followBrain`、`clearBrain`、`deleteBrainEntry`、`transcribeVoice`、`startCourse`、`raiseHand`、`nudgeStalledCourse` 等）均强制限制为宿主主人调用（`course/owner-only`）。请勿向 LiveShare 观看者开放仅限主人的端点。
+
+### 学习者数据存储路径与清理方式
+
+个人学习大脑数据（画像、知识掌握图谱、课程库、精简历史课后快照、FSRS 闪卡与插件托管的复习日程 ID）以明文形式保存在 `<DSH_HOME>/storages/course_brain`（权限 `0700`/`0600`）。浏览器音频与复习时间偏好保存在 `localStorage`（`dsh-course:*`），单会话课程状态记录在会话日志（`plugin:course/state`），每日复习提醒保存在 `ctx.schedule`。可在 **学习中心 -> 画像** 删除单条记忆或执行清空（`course.deleteBrainEntry` / `course.clearBrain`，清空时会同时取消插件托管的复习提醒），或在 **学习中心 -> 复习** 取消日程（`course.cancelReviewSchedule`）。由于 `dsh plugin remove` 不会自动删除存储域目录与外部宿主定时任务，卸载插件后如需彻底清理，请手动删除 `<DSH_HOME>/storages/course_brain` 并检查 **日程** 面板。
 
 -----
 
@@ -72,7 +83,7 @@ kind: "package-reference"
 
 #### 模型可见内容
 
-工具通过 `AgentToolRegistry` 按 Agent 渐进披露。在 `IDLE` 阶段，普通会话仅可见精简的 `course_start_planning` 入口工具，`side`/`subagent` 子会话不可见任何课程工具。会话进入 `PLANNING` 或 `TEACHING` 后，其余生命周期工具、通用舞台工具（`stage_present`、`stage_patch`、`stage_layout`、`speak_beat`、`checkpoint_prompt`）、`learner_memory` 及可选经典数理工具会一次性披露并在本节课程会话内保持稳定以保护提示前缀缓存。变更类工具具备 `exec.callId` 幂等保护与阶段校验（`COURSE_TOOL_FORBIDDEN_IN_STATE`）。在 `PLANNING` 与 `TEACHING` 阶段，`course:phase-guidance` 系统提示区会注入当前教学法、体感调节信号与 `course-brain` 摘要，`IDLE` 与 `COMPLETED` 阶段保持为空。
+工具通过 `AgentToolRegistry` 按 Agent 渐进披露。在 `IDLE` 阶段，普通会话仅可见精简的 `course_start_planning` 入口工具，`side`/`subagent` 子会话不可见任何课程工具。会话进入 `PLANNING` 或 `TEACHING` 后，其余生命周期工具、通用舞台工具（`stage_present`、`stage_patch`、`stage_layout`、`speak_beat`、`checkpoint_prompt`）、`learner_memory`、`course_review_due` 及可选经典数理工具会一次性披露并在本节课程会话内保持稳定以保护提示前缀缓存。变更类工具具备 `exec.callId` 幂等保护与阶段校验（`COURSE_TOOL_FORBIDDEN_IN_STATE`）。在 `PLANNING` 与 `TEACHING` 阶段，`course:phase-guidance` 系统提示区会注入当前教学法、体感调节信号以及带非指令数据边界声明的 `course-brain` 摘要，`IDLE` 与 `COMPLETED` 阶段保持为空。
 
 #### Token 影响
 

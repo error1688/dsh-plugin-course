@@ -7,6 +7,16 @@
  */
 import type { TtsBackend, TtsBackendKind } from '../../tts-types.ts';
 import type { TtsPlaybackEngine } from './tts-backends.ts';
+/** Default minimum recorded-to-estimated duration ratio required before caching a PCM stream. */
+export declare const DEFAULT_MIN_CACHE_DURATION_RATIO = 0.5;
+/** Default maximum duration (ms) for bounded background draining of an interrupted PCM stream. */
+export declare const DEFAULT_BACKGROUND_DRAIN_TIMEOUT_MS = 15000;
+/** Read-only observability snapshot of the byte-budgeted TTS replay cache. */
+export interface TtsQueueCacheStats {
+    readonly entries: number;
+    readonly byteLength: number;
+    readonly maxBytes: number;
+}
 /** One beat scheduled through {@link TtsQueue}. */
 export interface TtsQueueBeat {
     readonly beatId: string;
@@ -59,6 +69,26 @@ export interface TtsQueueOptions {
     readonly playbackRate?: number | undefined;
     /** Default voice preference passed to TTS backend when a beat does not specify one (e.g. `'dual' | 'stella' | 'tide'`). */
     readonly defaultVoice?: string | undefined;
+    /**
+     * Maximum byte budget for the in-memory LRU audio cache (defaults to
+     * {@link DEFAULT_TTS_CACHE_MAX_BYTES}, 32 MiB). Set to `0` to disable caching.
+     */
+    readonly maxCacheBytes?: number | undefined;
+    /**
+     * Whether synthesized primary audio is cached for same-session replays (defaults to `true`).
+     * Set to `false` for mock/demo queues so they never allocate cache memory.
+     */
+    readonly cacheEnabled?: boolean | undefined;
+    /**
+     * Minimum ratio of recorded PCM duration to `estimatedDurationMs` required to accept a
+     * streamed beat into cache (clamped to `[0, 1]`, defaults to `0.5`).
+     */
+    readonly minCacheDurationRatio?: number | undefined;
+    /**
+     * Maximum time (ms) a detached consumer stream may drain in the background to populate
+     * the replay cache (defaults to `15_000`; set to `0` to close immediately on early return).
+     */
+    readonly backgroundDrainTimeoutMs?: number | undefined;
 }
 /**
  * Sequential beat audio queue with `N+1` lookahead prefetching:
@@ -75,14 +105,19 @@ export declare class TtsQueue {
     private readonly player;
     private readonly callbacks;
     private readonly maxSpokenChars;
+    private readonly cacheEnabled;
+    private readonly minCacheDurationRatio;
+    private readonly backgroundDrainTimeoutMs;
     private beats;
     private readonly prefetches;
     private readonly audioCache;
+    private readonly activeDrains;
     private readonly listeners;
     private status;
     private voiceEnabled;
     private playbackRate;
     private defaultVoice;
+    private maxCacheBytes;
     private currentIndex;
     private prefetchedIndex;
     private prefetchStatus;
@@ -92,6 +127,8 @@ export declare class TtsQueue {
     private generation;
     private activePlayback;
     private activePlayAbort;
+    private activePreparedAudio;
+    private activePreparedController;
     private activeDwell;
     private resumeWaiter;
     private disposed;
@@ -101,6 +138,21 @@ export declare class TtsQueue {
     subscribe(listener: () => void): () => void;
     /** Read the current immutable queue snapshot. */
     getSnapshot(): TtsQueueSnapshot;
+    /**
+     * Read current cache entry count, occupied byte size, and configured byte cap.
+     * @returns read-only cache occupancy statistics.
+     */
+    getCacheStats(): TtsQueueCacheStats;
+    /**
+     * Update the byte budget for the in-memory replay cache and evict any excess entries.
+     * @param bytes - new byte cap (`0` disables caching and clears stored audio).
+     */
+    setMaxCacheBytes(bytes: number): void;
+    private isCacheActive;
+    private totalCachedBytes;
+    private evictCacheToBudget;
+    private storeCachedAudio;
+    private cancelAllBackgroundDrains;
     private emit;
     private isStale;
     private matchesBeatPrefix;
@@ -116,6 +168,7 @@ export declare class TtsQueue {
     syncBeats(beats: readonly TtsQueueBeat[]): void;
     /** Toggle audible voice vs silent word-count timer; drops stale prefetches and immediately mutes active audible playback. */
     setVoiceEnabled(enabled: boolean): void;
+    private armLookaheadIfPlaying;
     private invalidateLookaheadPrefetches;
     /** Update user playback speed multiplier (WSOLA pitch-preserved); invalidates pending lookahead prefetches. */
     setPlaybackRate(rate: number): void;
@@ -139,11 +192,13 @@ export declare class TtsQueue {
     }): void;
     /** Resume paused playback, re-arm `N+1` lookahead prefetch if it was aborted, and unblock advancement. */
     resume(): void;
-    /** Stop playback, abort all in-flight prefetches, and clear queue state. */
+    /** Stop playback, abort all in-flight prefetches and drains, and clear queue state. */
     stop(): void;
     /** Permanently dispose the queue, aborting all network/playback work and clearing listeners. */
     dispose(): void;
+    private disposeActivePrepared;
     private cancelActiveHandles;
+    private abortPrefetchEntry;
     private abortAllPrefetches;
     private releaseResumeWaiter;
     private waitWhilePaused;

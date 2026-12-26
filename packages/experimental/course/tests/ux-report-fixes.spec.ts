@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import Storage from '@deepseek-ai/dsh-storage'
 import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
 import * as StorageJson from '@deepseek-ai/dsh-storage-json'
@@ -87,12 +88,13 @@ describe('UX report fixes — Host persistence, state, exports, and lab runner',
     ctx.provide('storageDomain', storage.facility as never)
 
     const brain = new CourseBrainStore()
+    const sessMulti = SessionId('sess-multi')
     // Pre-open write should be merged when storageDomain attaches later.
     await brain.upsertCard({
       cardId: 'course-1:term-傅里叶',
       front: 'Fourier',
       back: 'Frequency decomposition',
-      sourceSessionId: 'sess-multi',
+      sourceSessionId: sessMulti,
       sourceCourseTitle: '信号分析',
     })
     const listener = vi.fn()
@@ -114,7 +116,7 @@ describe('UX report fixes — Host persistence, state, exports, and lab runner',
       topic: '傅里叶变换',
       pedagogyMode: 'socratic',
     }).state
-    brain.syncCourseState('sess-multi', c1, 'START_PLANNING')
+    brain.syncCourseState(sessMulti, c1, 'START_PLANNING')
     c1 = transitionCourseState(c1, {
       type: 'COMMIT_OUTLINE',
       courseId: 'fourier-101',
@@ -130,8 +132,8 @@ describe('UX report fixes — Host persistence, state, exports, and lab runner',
       type: 'COMPLETE_COURSE',
       summary: '掌握了频域直觉。',
     }).state
-    brain.syncCourseState('sess-multi', c1, 'COMPLETE_COURSE')
-    await brain.recordErrorNote('sess-multi', '忘记乘归一化系数')
+    brain.syncCourseState(sessMulti, c1, 'COMPLETE_COURSE')
+    await brain.recordErrorNote(sessMulti, '忘记乘归一化系数')
 
     // Second course in SAME session must NOT overwrite the first entry or inherit summary/errorNotes.
     const c2: CourseState = transitionCourseState(c1, {
@@ -140,7 +142,7 @@ describe('UX report fixes — Host persistence, state, exports, and lab runner',
       courseId: 'bayes-101',
       title: 'Bayes Intuition',
     }).state
-    brain.syncCourseState('sess-multi', c2, 'START_INSTANT_TEACHING')
+    brain.syncCourseState(sessMulti, c2, 'START_INSTANT_TEACHING')
     await brain.flush()
 
     expect(brain.getLastPersistError()).toBeNull()
@@ -166,15 +168,15 @@ describe('UX report fixes — Host persistence, state, exports, and lab runner',
     expect(bayes?.errorNotes).toEqual([])
 
     const fourierNode = snap.masteryNodes.find(n => n.conceptId === '傅里叶变换')
-    expect(fourierNode?.domain).toBe('course') // Never overwritten by pedagogyMode ('socratic').
+    expect(fourierNode?.domain).toBe('general') // Never overwritten by pedagogyMode ('socratic') or 'course'.
     expect(snap.masteryEdges.some(e => e.edgeId === '正弦波->傅里叶变换')).toBe(true)
-    expect(reopened.getCardsForSession('sess-multi').some(c => c.id === 'course-1:term-傅里叶')).toBe(true)
+    expect(reopened.getCardsForSession(sessMulti).some(c => c.id === 'course-1:term-傅里叶')).toBe(true)
 
     await brain.close()
     await reopened.close()
   })
 
-  it('deduplicates active daily review schedules in CourseService.scheduleReview', async () => {
+  it('deduplicates active daily review schedules strictly by persisted reviewScheduleId', async () => {
     const ctx = new Context()
     const create = vi.fn(async () => ({
       id: 'sched-new',
@@ -200,6 +202,7 @@ describe('UX report fixes — Host persistence, state, exports, and lab runner',
     ctx.provide('schedule', { create, list } as never)
 
     const service = new CourseService(ctx)
+    await service.brain.recordReviewScheduleId('sched-existing', true)
     const res = await service.scheduleReview({
       title: '每日互动课程 FSRS 微复习',
       dailyTime: '20:00',
@@ -207,6 +210,7 @@ describe('UX report fixes — Host persistence, state, exports, and lab runner',
     })
     expect(res.scheduled).toBe(true)
     expect(res.alreadyExists).toBe(true)
+    expect(res.updated).toBe(false)
     expect(res.scheduleId).toBe('sched-existing')
     expect(create).not.toHaveBeenCalled()
   })
@@ -421,7 +425,7 @@ describe('UX report fixes — Host persistence, state, exports, and lab runner',
     }
   })
 
-  it('updates an existing daily review schedule instead of creating a duplicate when the time changes', async () => {
+  it('updates an existing daily review schedule by persisted reviewScheduleId instead of creating a duplicate when the time changes', async () => {
     const ctx = new Context()
     const create = vi.fn(async () => ({
       id: 'sched-new',
@@ -452,12 +456,14 @@ describe('UX report fixes — Host persistence, state, exports, and lab runner',
     ctx.provide('schedule', { create, edit, list } as never)
 
     const service = new CourseService(ctx)
+    await service.brain.recordReviewScheduleId('sched-existing', true)
     const res = await service.scheduleReview({
       title: '每日互动课程 FSRS 微复习',
       dailyTime: '21:15',
       timeZone: 'Asia/Shanghai',
     })
     expect(res.scheduled).toBe(true)
+    expect(res.updated).toBe(true)
     expect(res.scheduleId).toBe('sched-existing')
     expect(create).not.toHaveBeenCalled()
     expect(edit).toHaveBeenCalledOnce()
@@ -498,11 +504,11 @@ describe('UX report fixes — Host persistence, state, exports, and lab runner',
     expect(mod?.kind === 'lab' ? Object.keys(mod.files) : []).toEqual(['fib.js', 'shapes.ts'])
   })
 
-  it('localizes /course refusal without raw enum and localizes attachment outlineGoal', () => {
-    let registered: { handler: (arg: unknown) => { kind: string; text: string } } | undefined
+  it('returns sourceEventSeq on /course launch, avoids raw enum in refusal, and uses brain.profile.preferredLanguage for attachment outlineGoal', () => {
+    let registered: { handler: (arg: unknown) => { kind: string; text?: string; sourceEventSeq?: SessionSeq } } | undefined
     const fakeCtx = {
       commands: {
-        register: (def: { handler: (arg: unknown) => { kind: string; text: string } }) => {
+        register: (def: { handler: (arg: unknown) => { kind: string; text?: string; sourceEventSeq?: SessionSeq } }) => {
           registered = def
           return () => {}
         },
@@ -511,26 +517,54 @@ describe('UX report fixes — Host persistence, state, exports, and lab runner',
     let startedOutlineGoal: string | undefined
     const fakeService = {
       getState: () => ({ phase: 'TEACHING', outline: { title: '光合作用' }, planningTopic: null }),
-      startPlanning: vi.fn((_s: unknown, input: { outlineGoal?: string }) => { startedOutlineGoal = input.outlineGoal }),
+      startPlanning: vi.fn((_s: unknown, input: { outlineGoal?: string }) => {
+        startedOutlineGoal = input.outlineGoal
+        return { eventSeq: SessionSeq(12) }
+      }),
       startInstantTeaching: vi.fn(),
+      brain: { getSnapshot: () => ({ profile: { preferredLanguage: 'en' } }) },
     }
     registerCourseCommand(fakeCtx as never, fakeService as never)
     const activeRes = registered!.handler({ agent: { session: {}, followup: vi.fn() }, rawInput: 'Fourier', attachments: [] })
     expect(activeRes.kind).toBe('success')
     expect(activeRes.text).not.toContain('TEACHING')
+    expect(activeRes.sourceEventSeq).toBeUndefined()
 
-    const idleService = {
+    const idleZhService = {
       getState: () => ({ phase: 'IDLE', outline: null, planningTopic: null }),
-      startPlanning: vi.fn((_s: unknown, input: { outlineGoal?: string }) => { startedOutlineGoal = input.outlineGoal }),
+      startPlanning: vi.fn((_s: unknown, input: { outlineGoal?: string }) => {
+        startedOutlineGoal = input.outlineGoal
+        return { eventSeq: SessionSeq(7) }
+      }),
       startInstantTeaching: vi.fn(),
+      brain: { getSnapshot: () => ({ profile: { preferredLanguage: 'zh' } }) },
     }
-    registerCourseCommand(fakeCtx as never, idleService as never)
-    registered!.handler({
+    registerCourseCommand(fakeCtx as never, idleZhService as never)
+    const zhStartRes = registered!.handler({
       agent: { session: {}, followup: vi.fn() },
       rawInput: '经济学教材',
       attachments: [{ type: 'text', text: 'pdf' }],
     })
     expect(startedOutlineGoal).toContain('附件学习资料')
+    expect(zhStartRes.sourceEventSeq).toBe(SessionSeq(7))
+
+    const idleEnService = {
+      getState: () => ({ phase: 'IDLE', outline: null, planningTopic: null }),
+      startPlanning: vi.fn((_s: unknown, input: { outlineGoal?: string }) => {
+        startedOutlineGoal = input.outlineGoal
+        return { eventSeq: SessionSeq(9) }
+      }),
+      startInstantTeaching: vi.fn(),
+      brain: { getSnapshot: () => ({ profile: { preferredLanguage: 'en' } }) },
+    }
+    registerCourseCommand(fakeCtx as never, idleEnService as never)
+    const enStartRes = registered!.handler({
+      agent: { session: {}, followup: vi.fn() },
+      rawInput: '经济学教材',
+      attachments: [{ type: 'text', text: 'pdf' }],
+    })
+    expect(startedOutlineGoal).toContain('attached study item')
+    expect(enStartRes.sourceEventSeq).toBe(SessionSeq(9))
   })
 
   it('wraps legacy math flashcards in math delimiters, localizes pedagogy mode & mindmap headings, shifts canvas headings, and centers offline display math', () => {

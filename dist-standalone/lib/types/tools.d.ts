@@ -10,9 +10,9 @@ export declare const COURSE_LIFECYCLE_TOOL_NAMES: readonly ["course_start_planni
 /** Teaching-stage tool names unlocked exclusively during `TEACHING`. */
 export declare const COURSE_TEACHING_TOOL_NAMES: readonly ["math_append_step", "code_apply_patch", "stage_mount_sim", "stage_present", "stage_patch", "stage_layout", "speak_beat", "checkpoint_prompt"];
 /** Cross-session personal learning memory tool names. */
-export declare const COURSE_MEMORY_TOOL_NAMES: readonly ["learner_memory"];
+export declare const COURSE_MEMORY_TOOL_NAMES: readonly ["learner_memory", "course_review_due"];
 /** All tool names registered by `@deepseek-ai/dsh-course`. */
-export declare const COURSE_TOOL_NAMES: readonly ["course_start_planning", "course_commit_outline", "course_complete", "math_append_step", "code_apply_patch", "stage_mount_sim", "stage_present", "stage_patch", "stage_layout", "speak_beat", "checkpoint_prompt", "learner_memory"];
+export declare const COURSE_TOOL_NAMES: readonly ["course_start_planning", "course_commit_outline", "course_complete", "math_append_step", "code_apply_patch", "stage_mount_sim", "stage_present", "stage_patch", "stage_layout", "speak_beat", "checkpoint_prompt", "learner_memory", "course_review_due"];
 /**
  * Register all course lifecycle and teaching tools on `ctx.tools` within one composite Cordis effect.
  * Disposing the returned function or unloading the fiber removes every tool atomically.

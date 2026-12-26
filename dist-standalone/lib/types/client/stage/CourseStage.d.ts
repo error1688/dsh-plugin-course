@@ -9,7 +9,7 @@
  */
 import type { ReactNode } from 'react';
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client';
-import type { CourseCoStudyShareInfo, CourseCoStudyStatus, CourseExportFormat, CourseExportValue, CourseOutlineChapter, CourseState, CourseSteeringSignal, CourseSttStatus, CourseTtsStatus, PedagogyMode, QaAnchor, SimParamValue } from '../../types.ts';
+import type { CourseCoStudyShareInfo, CourseCoStudyStatus, CourseExportFormat, CourseExportValue, CourseHistoricalSnapshot, CourseLibraryEntry, CourseNudgeStalledValue, CourseOutlineChapter, CourseState, CourseSteeringSignal, CourseSttStatus, CourseTtsStatus, PedagogyMode, QaAnchor, SimParamValue } from '../../types.ts';
 import { type CourseStudyCard } from '../../export.ts';
 import type { MockCourseScript } from '../beat-player.ts';
 import { type TtsPlaybackEngine } from '../audio/tts-backends.ts';
@@ -22,13 +22,17 @@ import type { NS } from '../locales.ts';
 import type { LiveQaHost } from '../qa-live-session.ts';
 import type { CourseVoiceTranscriber } from './CourseVoiceButton.tsx';
 import { type SimHostTheme } from './SimStage.tsx';
-import { type CourseStartPreferences } from './CoursePanels.tsx';
+import { type CourseCoStudyShareOptions, type CourseStartPreferences } from './CoursePanels.tsx';
 import { type CourseStageSurfaceCallbacks } from './stage-shared.ts';
 export { resolveDisplayedTtsBackend } from './stage-helpers.ts';
 /** Standalone props for {@link CourseStageView}. */
 export interface CourseStageViewProps extends PropsLocale<typeof NS>, CourseStageSurfaceCallbacks {
     /** Live backend projection from `useProjection('course')`; absent/null shows the Idle landing view. */
     readonly projection?: CourseState | null | undefined;
+    /** Whether the active Session's Host agent is currently running (drives stalled-lesson recovery). */
+    readonly sessionRunning?: boolean | undefined;
+    /** Indexed courses in the same Session from `course-brain`, used as fallback when viewing a historical course. */
+    readonly sessionLibraryEntries?: readonly CourseLibraryEntry[] | undefined;
     /** Optional session-scoped flashcards stored in `course-brain` (e.g. `learner_memory`). */
     readonly extraFlashcards?: readonly CourseStudyCard[] | undefined;
     /** Initial data source preference (`'auto'` uses live projection when active, else Idle hero). */
@@ -62,11 +66,17 @@ export interface CourseStageViewProps extends PropsLocale<typeof NS>, CourseStag
     /** Optional callback sending a mid-lesson ambient learner steering cue to the Host. */
     readonly onSteerCourse?: ((signal: CourseSteeringSignal, note?: string) => void | Promise<void>) | undefined;
     /** Optional callback exporting the course via Host `course.exportCourse`. */
-    readonly onExportCourse?: ((format: CourseExportFormat) => Promise<CourseExportValue>) | undefined;
+    readonly onExportCourse?: ((format: CourseExportFormat, courseId?: string) => Promise<CourseExportValue>) | undefined;
+    /** Optional callback loading a historical course snapshot from Host `course.getCourseSnapshot`. */
+    readonly onLoadCourseSnapshot?: ((courseId: string) => Promise<CourseHistoricalSnapshot | null>) | undefined;
+    /** Optional callback nudging an idle tutor that has not started beat 1 (`course.nudgeStalledCourse`). */
+    readonly onNudgeStalledCourse?: (() => Promise<CourseNudgeStalledValue | null> | void) | undefined;
+    /** Optional override for the idle stalled-lesson grace window in ms (defaults to 6000ms). */
+    readonly stalledGraceMs?: number | undefined;
     /** Optional LiveShare Co-Study availability & active classroom share links. */
     readonly coStudyStatus?: CourseCoStudyStatus | undefined;
-    /** Optional callback publishing a LiveShare Co-Study classroom link. */
-    readonly onShareCoStudy?: (() => Promise<CourseCoStudyShareInfo | null>) | undefined;
+    /** Optional callback publishing a LiveShare Co-Study classroom link after user confirmation. */
+    readonly onShareCoStudy?: ((options?: CourseCoStudyShareOptions) => Promise<CourseCoStudyShareInfo | null>) | undefined;
     /** Optional callback opening the account sign-in / settings dialog on `sign-in-required`. */
     readonly onSignInForTts?: (() => void) | undefined;
     /**
@@ -119,4 +129,4 @@ export interface CourseStageViewProps extends PropsLocale<typeof NS>, CourseStag
  * @param props - optional backend projection, mock script, host theme, localized translator, and callbacks.
  * @returns interactive classroom stage shell.
  */
-export declare function CourseStageView({ projection, extraFlashcards, initialSourcePreference, script, theme, voiceEnabled: controlledVoiceEnabled, initialVoiceEnabled, onVoiceEnabledChange, ttsBackend, ttsPlayer, audioOutput, hostTtsStatus, hostSttStatus, onTranscribeVoice, audioPreferences, onSetPedagogyMode, onSteerCourse, onExportCourse, coStudyStatus, onShareCoStudy, onSignInForTts, skipHistoricalOnAttach, onStartCourse, onAbortCourse, onRaiseHand, onResumeFromQa, onSubmitCheckpoint, onSkipCheckpoint, onUpdateOutlineChapters, onRunLabCode, onSubmitLabWork, onOpenDocument, onOpenWeb, onOpenTerminal, onWidgetAction, liveQaHost, remoteError, onDismissRemoteError, isFullscreen, onToggleFullscreen, isFloating, onToggleFloat, navigationRequest, t, }: CourseStageViewProps): ReactNode;
+export declare function CourseStageView({ projection, sessionRunning, sessionLibraryEntries, extraFlashcards, initialSourcePreference, script, theme, voiceEnabled: controlledVoiceEnabled, initialVoiceEnabled, onVoiceEnabledChange, ttsBackend, ttsPlayer, audioOutput, hostTtsStatus, hostSttStatus, onTranscribeVoice, audioPreferences, onSetPedagogyMode, onSteerCourse, onExportCourse, onLoadCourseSnapshot, onNudgeStalledCourse, stalledGraceMs, coStudyStatus, onShareCoStudy, onSignInForTts, skipHistoricalOnAttach, onStartCourse, onAbortCourse, onRaiseHand, onResumeFromQa, onSubmitCheckpoint, onSkipCheckpoint, onUpdateOutlineChapters, onRunLabCode, onSubmitLabWork, onOpenDocument, onOpenWeb, onOpenTerminal, onWidgetAction, liveQaHost, remoteError, onDismissRemoteError, isFullscreen, onToggleFullscreen, isFloating, onToggleFloat, navigationRequest, t, }: CourseStageViewProps): ReactNode;

@@ -50,30 +50,102 @@ import css from './CourseMultiView.module.css'
 type NotesSegment =
   | { readonly kind: 'markdown'; readonly text: string }
   | { readonly kind: 'image'; readonly alt: string; readonly src: string }
+  | { readonly kind: 'remote-image'; readonly alt: string; readonly src: string }
 
-function isRenderableInlineImage(src: string): boolean {
+function isImmediateInlineImage(src: string): boolean {
   const trimmed = src.trim()
-  return /^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=\s]+$/i.test(trimmed)
+  return /^data:image\/[a-z0-9.+-]+(?:;[^,\s]+)*,/i.test(trimmed)
     || /^blob:/i.test(trimmed)
-    || /^https?:\/\//i.test(trimmed)
+}
+
+function isRemoteHttpImage(src: string): boolean {
+  return /^https?:\/\//i.test(src.trim())
+}
+
+function extractMarkdownImageDestination(rawTarget: string): string {
+  const trimmed = rawTarget.trim()
+  if (trimmed.startsWith('<')) {
+    const close = trimmed.indexOf('>')
+    if (close > 1) return trimmed.slice(1, close).trim()
+  }
+  const spaceIdx = trimmed.search(/\s/)
+  return spaceIdx > 0 ? trimmed.slice(0, spaceIdx) : trimmed
+}
+
+function collectRemoteReferenceDefinitions(markdown: string): ReadonlyMap<string, string> {
+  const defs = new Map<string, string>()
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n')
+  let inFence = false
+  for (const line of lines) {
+    if (line.trim().startsWith('```')) {
+      inFence = !inFence
+      continue
+    }
+    if (inFence) continue
+    const match = /^\s*\[([^\]]+)\]:\s*<?(https?:\/\/[^\s>]+)>?(?:\s+.*)?$/i.exec(line)
+    const label = match?.[1]
+    const url = match?.[2]
+    if (label !== undefined && url !== undefined) {
+      defs.set(label.trim().toLowerCase(), url.trim())
+    }
+  }
+  return defs
 }
 
 function splitNotesMarkdownImages(markdown: string): readonly NotesSegment[] {
+  const remoteDefs = collectRemoteReferenceDefinitions(markdown)
   const segments: NotesSegment[] = []
-  const pattern = /!\[([^\]]*)\]\(([^)\s]+)\)/g
-  let lastIndex = 0
-  let match: RegExpExecArray | null
-  while ((match = pattern.exec(markdown)) !== null) {
-    const src = match[2] ?? ''
-    if (!isRenderableInlineImage(src)) continue
-    if (match.index > lastIndex) {
-      segments.push({ kind: 'markdown', text: markdown.slice(lastIndex, match.index) })
+  const pushMarkdown = (chunk: string) => {
+    if (chunk.length === 0) return
+    const prev = segments[segments.length - 1]
+    if (prev !== undefined && prev.kind === 'markdown') {
+      segments[segments.length - 1] = { kind: 'markdown', text: `${prev.text}${chunk}` }
+    } else {
+      segments.push({ kind: 'markdown', text: chunk })
     }
-    segments.push({ kind: 'image', alt: match[1] ?? '', src: src.trim() })
-    lastIndex = match.index + match[0].length
   }
-  if (lastIndex < markdown.length) {
-    segments.push({ kind: 'markdown', text: markdown.slice(lastIndex) })
+
+  // Walk line-by-line so fenced code blocks are never split as images.
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n')
+  const inlineOrRefPattern = /!\[([^\]]*)\](?:\(([^)\n]+)\)|\[([^\]]*)\])/g
+  let inFence = false
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx += 1) {
+    const line = lines[lineIdx] ?? ''
+    const suffix = lineIdx < lines.length - 1 ? '\n' : ''
+    if (line.trim().startsWith('```')) {
+      inFence = !inFence
+      pushMarkdown(`${line}${suffix}`)
+      continue
+    }
+    if (inFence) {
+      pushMarkdown(`${line}${suffix}`)
+      continue
+    }
+    let lastIndex = 0
+    inlineOrRefPattern.lastIndex = 0
+    let match: RegExpExecArray | null
+    while ((match = inlineOrRefPattern.exec(line)) !== null) {
+      const alt = match[1] ?? ''
+      const inlineRaw = match[2]
+      const refRaw = match[3]
+      let src = ''
+      if (inlineRaw !== undefined) {
+        src = extractMarkdownImageDestination(inlineRaw)
+      } else if (refRaw !== undefined) {
+        const refKey = (refRaw.trim().length > 0 ? refRaw : alt).trim().toLowerCase()
+        src = remoteDefs.get(refKey) ?? ''
+      }
+      if (isImmediateInlineImage(src)) {
+        if (match.index > lastIndex) pushMarkdown(line.slice(lastIndex, match.index))
+        segments.push({ kind: 'image', alt, src: src.trim() })
+        lastIndex = match.index + match[0].length
+      } else if (isRemoteHttpImage(src)) {
+        if (match.index > lastIndex) pushMarkdown(line.slice(lastIndex, match.index))
+        segments.push({ kind: 'remote-image', alt, src: src.trim() })
+        lastIndex = match.index + match[0].length
+      }
+    }
+    pushMarkdown(`${line.slice(lastIndex)}${suffix}`)
   }
   return segments
 }
@@ -108,6 +180,47 @@ function speakerTone(speaker: BeatSpeaker | undefined): 'info' | 'success' | 'ne
   if (speaker === 'cohost' || speaker === 'character_b') return 'success'
   if (speaker === 'character_a') return 'info'
   return 'neutral'
+}
+
+function NotesRemoteImagePlaceholder({
+  remoteKey,
+  alt,
+  src,
+  notice,
+  loadLabel,
+  onLoad,
+}: {
+  readonly remoteKey: string
+  readonly alt: string
+  readonly src: string
+  readonly notice: string
+  readonly loadLabel: string
+  readonly onLoad: (key: string) => void
+}): ReactNode {
+  const handleClick = useCallback(() => {
+    onLoad(remoteKey)
+  }, [onLoad, remoteKey])
+  return (
+    <div
+      className={css.remoteImageCard}
+      data-testid="course-notes-remote-image-placeholder"
+      data-remote-src={src}
+    >
+      <div className={css.remoteImageMeta}>
+        <span className={css.remoteImageNotice}>{notice}</span>
+        {alt.length > 0 && <span className={css.remoteImageAlt}>{alt}</span>}
+        <code className={css.remoteImageUrl}>{src}</code>
+      </div>
+      <Button
+        variant="outline"
+        size="sm"
+        data-testid="course-notes-load-remote-image"
+        onClick={handleClick}
+      >
+        {loadLabel}
+      </Button>
+    </div>
+  )
 }
 
 function AudioBeatRow({
@@ -172,6 +285,7 @@ export function CourseMultiView({
 }: CourseMultiViewProps): ReactNode {
   const [copiedNotes, setCopiedNotes] = useState(false)
   const [lightboxImage, setLightboxImage] = useState<{ readonly src: string; readonly alt: string } | null>(null)
+  const [loadedRemoteImages, setLoadedRemoteImages] = useState<ReadonlySet<string>>(() => new Set())
   const activeLanguage = t('settings.sampleLanguage')
   const { lightboxLabels } = useStageMarkdownAndLightboxLabels(t)
 
@@ -216,6 +330,15 @@ export function CourseMultiView({
     setLightboxImage(null)
   }, [])
 
+  const handleLoadRemoteImage = useCallback((remoteKey: string) => {
+    setLoadedRemoteImages((prev) => {
+      if (prev.has(remoteKey)) return prev
+      const next = new Set(prev)
+      next.add(remoteKey)
+      return next
+    })
+  }, [])
+
   const handleCopyMarkdown = useCallback(() => {
     if (typeof globalThis.navigator === 'undefined') return
     const nav: { readonly clipboard?: Partial<Clipboard> } = globalThis.navigator
@@ -224,7 +347,9 @@ export function CourseMultiView({
     void clip.writeText(markdownNotes).then(() => {
       setCopiedNotes(true)
       setTimeout(() => { setCopiedNotes(false) }, 1600)
-    }, () => {})
+    }).catch((_clipboardErr: unknown) => {
+      // Clipboard write may be denied in unfocused or restricted contexts; ignore silently.
+    })
   }, [markdownNotes])
 
   const handleExportMd = useCallback(() => {
@@ -267,23 +392,53 @@ export function CourseMultiView({
           </div>
         </header>
         <div className={css.notesBody}>
-          {noteSegments.map((seg, idx) => (
-            seg.kind === 'image' ? (
-              <figure key={`img-${idx}`} className={css.noteFigure}>
-                <button
-                  type="button"
-                  className={css.noteImageBtn}
-                  aria-label={seg.alt || t('canvas.zoomImage')}
-                  onClick={() => { setLightboxImage({ src: seg.src, alt: seg.alt }) }}
-                >
-                  <img className={css.noteImage} src={seg.src} alt={seg.alt} />
-                </button>
-                {seg.alt.length > 0 && <figcaption className={css.noteCaption}>{seg.alt}</figcaption>}
-              </figure>
-            ) : (
-              <MarkdownText key={`md-${idx}`} text={seg.text} labels={markdownLabels} />
-            )
-          ))}
+          {noteSegments.map((seg, idx) => {
+            if (seg.kind === 'image') {
+              return (
+                <figure key={`img-${idx}`} className={css.noteFigure}>
+                  <button
+                    type="button"
+                    className={css.noteImageBtn}
+                    aria-label={seg.alt || t('canvas.zoomImage')}
+                    onClick={() => { setLightboxImage({ src: seg.src, alt: seg.alt }) }}
+                  >
+                    <img className={css.noteImage} src={seg.src} alt={seg.alt} />
+                  </button>
+                  {seg.alt.length > 0 && <figcaption className={css.noteCaption}>{seg.alt}</figcaption>}
+                </figure>
+              )
+            }
+            if (seg.kind === 'remote-image') {
+              const remoteKey = `${idx}:${seg.src}`
+              if (loadedRemoteImages.has(remoteKey)) {
+                return (
+                  <figure key={`remote-img-${idx}`} className={css.noteFigure}>
+                    <button
+                      type="button"
+                      className={css.noteImageBtn}
+                      aria-label={seg.alt || t('canvas.zoomImage')}
+                      onClick={() => { setLightboxImage({ src: seg.src, alt: seg.alt }) }}
+                    >
+                      <img className={css.noteImage} src={seg.src} alt={seg.alt} />
+                    </button>
+                    {seg.alt.length > 0 && <figcaption className={css.noteCaption}>{seg.alt}</figcaption>}
+                  </figure>
+                )
+              }
+              return (
+                <NotesRemoteImagePlaceholder
+                  key={`remote-ph-${idx}`}
+                  remoteKey={remoteKey}
+                  alt={seg.alt}
+                  src={seg.src}
+                  notice={t('view.remoteImageNotice')}
+                  loadLabel={t('view.loadRemoteImage')}
+                  onLoad={handleLoadRemoteImage}
+                />
+              )
+            }
+            return <MarkdownText key={`md-${idx}`} text={seg.text} labels={markdownLabels} />
+          })}
         </div>
         {lightboxImage !== null && (
           <ImageLightbox

@@ -1008,16 +1008,22 @@ describe('CourseStageTab uncovered remote wiring & voice STT coverage', () => {
         expect(view.getByTestId('course-costudy-banner')).toBeTruthy()
       })
       fireEvent.click(view.getByTestId('course-costudy-copy'))
+      // First share: open popover -> confirm (ok)
+      fireEvent.click(view.getByTestId('course-costudy-share-btn'))
       await act(async () => {
-        fireEvent.click(view.getByTestId('course-costudy-share-btn'))
+        fireEvent.click(view.getByTestId('course-costudy-confirm'))
       })
+      // Second share: open popover -> confirm (error result)
+      fireEvent.click(view.getByTestId('course-costudy-share-btn'))
       await act(async () => {
-        fireEvent.click(view.getByTestId('course-costudy-share-btn'))
+        fireEvent.click(view.getByTestId('course-costudy-confirm'))
       })
+      // Third share: popover remains open on error -> confirm again (rejected promise)
       await act(async () => {
-        fireEvent.click(view.getByTestId('course-costudy-share-btn'))
+        fireEvent.click(view.getByTestId('course-costudy-confirm'))
       })
       expect(view.getByTestId('course-remote-error').textContent).toContain('plain share reject')
+      fireEvent.click(view.getByTestId('course-costudy-cancel'))
 
       // Lab run ok -> wait for output -> submit (with runOutput) -> lab run !ok
       fireEvent.click(view.getByTestId('course-lab-run'))
@@ -1276,10 +1282,15 @@ describe('CourseStageTab uncovered remote wiring & voice STT coverage', () => {
       await waitFor(() => {
         expect(coStudyDirectView.getByTestId('course-costudy-share-btn')).toBeTruthy()
       })
+      fireEvent.click(coStudyDirectView.getByTestId('course-costudy-share-btn'))
       await act(async () => {
-        fireEvent.click(coStudyDirectView.getByTestId('course-costudy-share-btn'))
+        fireEvent.click(coStudyDirectView.getByTestId('course-costudy-confirm'))
       })
-      expect(edgeActions.shareCoStudyClassroom).toHaveBeenCalledWith('Fallback Plan')
+      expect(edgeActions.shareCoStudyClassroom).toHaveBeenCalledWith({
+        title: 'Fallback Plan',
+        allowsFork: false,
+        ttlMinutes: 120,
+      })
       coStudyDirectView.rerender(createElement(CourseStageTab, makeCourseStageTabProps({
         projection: { ...noOutlinePlan, phase: 'TEACHING', outline: null, planningTopic: null },
         actions: {
@@ -1287,10 +1298,14 @@ describe('CourseStageTab uncovered remote wiring & voice STT coverage', () => {
           getCoStudyStatus: () => Promise.resolve({ ok: true as const, value: { available: true, activeShares: [] } }),
         },
       })))
+      fireEvent.click(coStudyDirectView.getByTestId('course-costudy-share-btn'))
       await act(async () => {
-        fireEvent.click(coStudyDirectView.getByTestId('course-costudy-share-btn'))
+        fireEvent.click(coStudyDirectView.getByTestId('course-costudy-confirm'))
       })
-      expect(edgeActions.shareCoStudyClassroom).toHaveBeenLastCalledWith(undefined)
+      expect(edgeActions.shareCoStudyClassroom).toHaveBeenLastCalledWith({
+        allowsFork: false,
+        ttlMinutes: 120,
+      })
       coStudyDirectView.unmount()
 
       // Also test widget action without payload & with snapshotImage via dynamic canvas_sketch / roleplay
@@ -1652,8 +1667,9 @@ describe('CourseStage deep branch & lifecycle coverage', () => {
 
       // Co-study share with clipboard undefined + export-html
       Object.defineProperty(globalThis.navigator, 'clipboard', { value: undefined, configurable: true })
+      fireEvent.click(view.getByTestId('course-costudy-share-btn'))
       await act(async () => {
-        fireEvent.click(view.getByTestId('course-costudy-share-btn'))
+        fireEvent.click(view.getByTestId('course-costudy-confirm'))
       })
       fireEvent.click(view.getByTestId('course-costudy-copy'))
       fireEvent.click(view.getByTestId('course-more-menu-button'))
@@ -1959,8 +1975,9 @@ describe('CourseStage deep branch & lifecycle coverage', () => {
       fireEvent.keyDown(liveRoot, { key: 'ArrowLeft' })
 
       // Co-study share rejects cleanly
+      fireEvent.click(liveView.getByTestId('course-costudy-share-btn'))
       await act(async () => {
-        fireEvent.click(liveView.getByTestId('course-costudy-share-btn'))
+        fireEvent.click(liveView.getByTestId('course-costudy-confirm'))
       })
 
       // Sim telemetry readout with key already in simParams

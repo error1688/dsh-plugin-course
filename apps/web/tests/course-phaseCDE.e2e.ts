@@ -404,8 +404,8 @@ describe.skipIf(MODE === 'record')('web e2e: course Phases C, D & E acceptance a
   it('3 · Phase E Personal Learning Brain, Left-Sidebar Learning Hub & Phase D2 Bundle Settings', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-course-phasecde-3'))
 
-    // Verify FSRS due badge appears on the left-sidebar Learning Hub entry
-    await expect.poll(() => page.getByTestId('course-hub-due-badge').count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(1)
+    // Verify FSRS due badge matches the full set of due cards (22) on the left-sidebar Learning Hub entry
+    await expect.poll(() => page.getByTestId('course-hub-due-badge').textContent(), { timeout: 15_000 }).toBe('22')
 
     // Open Learning Hub from left sidebar
     const hubNavBtn = page.getByRole('button', { name: /Learning Hub/i }).first()
@@ -430,9 +430,9 @@ describe.skipIf(MODE === 'record')('web e2e: course Phases C, D & E acceptance a
     expect(await receipt.textContent()).toContain('Daily review scheduled')
     await shot(page, '11-phaseE-hub-fsrs-reviews.png')
 
-    // Rate card Good (3) to verify live FSRS update
+    // Rate card Good (3) to verify live FSRS update (22 -> 21)
     await hub.getByTestId('course-hub-rate-3').click()
-    await page.waitForTimeout(300)
+    await expect.poll(() => page.getByTestId('course-hub-due-badge').textContent(), { timeout: 10_000 }).toBe('21')
 
     // 12: Learning Hub — Knowledge Star Map tab
     await hub.getByTestId('course-hub-tab-starmap').click()

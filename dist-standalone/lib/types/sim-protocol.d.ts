@@ -54,10 +54,10 @@ export declare const incomingSimMessageSchema: z.ZodDiscriminatedUnion<[z.ZodObj
     capabilities: z.ZodObject<{
         renderer: z.ZodEnum<{
             canvas: "canvas";
+            audio: "audio";
             svg: "svg";
             html: "html";
             webgl: "webgl";
-            audio: "audio";
         }>;
         supportsStep: z.ZodBoolean;
     }, z.core.$strip>;
@@ -92,8 +92,8 @@ export declare const incomingSimMessageSchema: z.ZodDiscriminatedUnion<[z.ZodObj
 }, z.core.$strip>, z.ZodObject<{
     type: z.ZodLiteral<"SIM_ERROR">;
     phase: z.ZodEnum<{
-        runtime: "runtime";
         boot: "boot";
+        runtime: "runtime";
     }>;
     message: z.ZodString;
     fatal: z.ZodBoolean;
@@ -224,6 +224,24 @@ export declare function validateIncomingSimMessage(raw: RawSimMessageEvent, ctx:
  * @returns 32-character lowercase hex nonce.
  */
 export declare function generateSimMountNonce(): string;
+/** Minimal iframe reference inspected by {@link isSimIframeSafeForHandshake}. */
+export interface SimIframeNavigationCheckTarget {
+    readonly src?: string | undefined;
+    readonly contentWindow?: unknown;
+}
+/**
+ * Verify that a sandboxed `srcDoc` simulation iframe still resides on its initial
+ * `about:srcdoc` document before transferring a `MessageChannel` port.
+ *
+ * Rejects immediately when self-navigation was detected (`navigationBlocked` or
+ * `loadCount > 1`), when the iframe element carries a non-srcdoc `src`, or when a
+ * readable `contentWindow.location.href` is neither `about:srcdoc` nor `about:blank`.
+ * @param iframe - mounted iframe element reference, or `null`.
+ * @param loadCount - number of `load` events fired since this `srcDoc` mount began.
+ * @param navigationBlocked - whether the watchdog has already tripped for this mount.
+ * @returns `true` only when handing a `MessagePort` to the iframe is safe.
+ */
+export declare function isSimIframeSafeForHandshake(iframe: SimIframeNavigationCheckTarget | null, loadCount: number, navigationBlocked: boolean): boolean;
 /** Inputs for {@link buildSandboxedSimDocument}. */
 export interface BuildSimDocumentInput {
     readonly simId: string;

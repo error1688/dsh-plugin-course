@@ -8,12 +8,12 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
+import clsx from 'clsx'
 import {
   Button,
   IconPlayOutlineRegular,
   IconStopFillRegular,
-  SegmentedControl,
   Switch,
   Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -63,6 +63,114 @@ const KNOWN_VOICE_KEYS: ReadonlyMap<string, CourseLocaleKey> = new Map<string, C
 ])
 
 const FALLBACK_VOICES: readonly string[] = ['stella', 'tide']
+
+interface SegmentedOption<Value extends string | number> {
+  readonly value: Value
+  readonly label: string
+}
+
+function SegmentedOptionButton<Value extends string | number>({
+  id,
+  option,
+  active,
+  onSelect,
+  onKeyDown,
+}: {
+  readonly id: string
+  readonly option: SegmentedOption<Value>
+  readonly active: boolean
+  readonly onSelect: (value: Value) => void
+  readonly onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void
+}): ReactNode {
+  const handleClick = useCallback(() => {
+    if (!active) onSelect(option.value)
+  }, [active, onSelect, option.value])
+  return (
+    <button
+      id={id}
+      type="button"
+      aria-pressed={active}
+      className={clsx(css.segmentedBtn, active && css.segmentedBtnActive)}
+      onClick={handleClick}
+      onKeyDown={onKeyDown}
+    >
+      {option.label}
+    </button>
+  )
+}
+
+/**
+ * Accessible preference selector rendered as an `aria-pressed` button group
+ * without WAI-ARIA `role="tab"` / `aria-controls` panel references.
+ */
+function SegmentedOptionGroup<Value extends string | number>({
+  id,
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  readonly id: string
+  readonly label: string
+  readonly value: Value
+  readonly options: readonly SegmentedOption<Value>[]
+  readonly onChange: (next: Value) => void
+}): ReactNode {
+  const groupRef = useRef<HTMLDivElement | null>(null)
+  const selectedIndex = Math.max(0, options.findIndex(option => option.value === value))
+
+  const handleKeyDown = useCallback((event: KeyboardEvent<HTMLButtonElement>) => {
+    const count = options.length
+    if (count <= 1) return
+    let nextIndex = -1
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      nextIndex = (selectedIndex + 1) % count
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      nextIndex = (selectedIndex - 1 + count) % count
+    } else if (event.key === 'Home') {
+      nextIndex = 0
+    } else if (event.key === 'End') {
+      nextIndex = count - 1
+    } else {
+      return
+    }
+    const target = options[nextIndex]
+    if (target === undefined) return
+    event.preventDefault()
+    if (target.value !== value) onChange(target.value)
+    const buttons = groupRef.current === null
+      ? []
+      : Array.from(groupRef.current.querySelectorAll<HTMLButtonElement>('button'))
+    buttons.at(nextIndex)?.focus()
+  }, [options, selectedIndex, value, onChange])
+
+  const indicatorStyle = {
+    '--course-segment-count': String(options.length),
+    '--course-segment-index': String(selectedIndex),
+  } as CSSProperties
+
+  return (
+    <div
+      ref={groupRef}
+      role="group"
+      aria-label={label}
+      className={css.segmentedGroup}
+      style={indicatorStyle}
+    >
+      <span aria-hidden="true" className={css.segmentedIndicator} />
+      {options.map(option => (
+        <SegmentedOptionButton
+          key={String(option.value)}
+          id={`${id}-${String(option.value)}`}
+          option={option}
+          active={option.value === value}
+          onSelect={onChange}
+          onKeyDown={handleKeyDown}
+        />
+      ))}
+    </div>
+  )
+}
 
 /**
  * Interactive Course plugin settings panel displayed inside DSH's Plugin Manager
@@ -131,9 +239,9 @@ export function CourseBundleSettings({
     return options
   }, [reportedVoices, t])
 
-  const rateOptions = useMemo<readonly { readonly value: string; readonly label: string }[]>(
+  const rateOptions = useMemo<readonly SegmentedOption<CoursePlaybackRate>[]>(
     () => COURSE_PLAYBACK_RATES.map(rate => ({
-      value: String(rate),
+      value: rate,
       label: t('stage.speedBadge', { rate: String(rate) }),
     })),
     [t],
@@ -149,12 +257,8 @@ export function CourseBundleSettings({
     }
   }, [updatePreferences, configureVoice])
 
-  const handleRateChange = useCallback((raw: string) => {
-    const num = Number(raw) as CoursePlaybackRate
-    /* v8 ignore next -- SegmentedControl only emits COURSE_PLAYBACK_RATES values */
-    if ((COURSE_PLAYBACK_RATES as readonly number[]).includes(num)) {
-      updatePreferences?.({ playbackRate: num })
-    }
+  const handleRateChange = useCallback((rate: CoursePlaybackRate) => {
+    updatePreferences?.({ playbackRate: rate })
   }, [updatePreferences])
 
   const handleSilentChange = useCallback((checked: boolean) => {
@@ -244,7 +348,7 @@ export function CourseBundleSettings({
           <span className={css.fieldHint}>{t('settings.voiceHint')}</span>
         </div>
         <div className={css.controls}>
-          <SegmentedControl
+          <SegmentedOptionGroup
             id="course-settings-voice"
             label={t('settings.voiceLabel')}
             value={effectiveVoice}
@@ -277,10 +381,10 @@ export function CourseBundleSettings({
           <span className={css.fieldLabel}>{t('settings.speedLabel')}</span>
           <span className={css.fieldHint}>{t('settings.speedHint')}</span>
         </div>
-        <SegmentedControl
+        <SegmentedOptionGroup
           id="course-settings-speed"
           label={t('settings.speedLabel')}
-          value={String(prefs.playbackRate)}
+          value={prefs.playbackRate}
           options={rateOptions}
           onChange={handleRateChange}
         />

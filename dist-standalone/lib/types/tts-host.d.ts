@@ -6,6 +6,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { SpeechSnapshot } from '@deepseek-ai/dsh-experimental-speech-to-text';
 import type { SynthesisSnapshot } from '@deepseek-ai/dsh-text-to-speech/types';
+import { CourseError } from './errors.ts';
 import type { BeatSpeaker, CourseBeatAudioFrame, CourseSttStatus, CourseSynthesizeSampleRequest, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTtsStatus } from './types.ts';
 import type { TtsBackend } from './tts-types.ts';
 /** Audio duration per streamed 16-bit mono PCM frame, in milliseconds (matches `read-aloud`). */
@@ -16,6 +17,42 @@ export declare const PCM_SAMPLE_BYTES = 2;
 export declare const STT_MAX_WAV_BYTES: number;
 /** Default maximum accepted PCM recording duration for `course.transcribeVoice` (120 seconds). */
 export declare const STT_MAX_DURATION_SECONDS = 120;
+/** Default maximum `course.transcribeVoice` calls allowed within one sliding rate-limit window. */
+export declare const STT_RATE_LIMIT_MAX_REQUESTS = 20;
+/** Default sliding rate-limit window duration in milliseconds for `course.transcribeVoice`. */
+export declare const STT_RATE_LIMIT_WINDOW_MS = 60000;
+/** Typed rate-limit failure raised when `course.transcribeVoice` exceeds its sliding-window budget. */
+export declare class SttRateLimitError extends CourseError {
+    readonly retryAfterMs: number;
+    /**
+     * @param retryAfterMs - minimum wait time in milliseconds before the next request fits in the window.
+     * @param maxRequests - configured maximum requests per window.
+     * @param windowMs - configured sliding window duration in milliseconds.
+     */
+    constructor(retryAfterMs: number, maxRequests: number, windowMs: number);
+}
+/** In-memory sliding-window rate limiter protecting billable Host STT calls. */
+export declare class SlidingWindowRateLimiter {
+    private readonly timestamps;
+    private readonly maxRequests;
+    private readonly windowMs;
+    private readonly now;
+    /**
+     * @param options - request cap, window size in ms, and optional clock source for deterministic testing.
+     */
+    constructor(options?: {
+        readonly maxRequests?: number | undefined;
+        readonly windowMs?: number | undefined;
+        readonly now?: (() => number) | undefined;
+    });
+    /**
+     * Record one request if within budget, or throw {@link SttRateLimitError} when the window is full.
+     * @param nowMs - optional explicit timestamp override in epoch milliseconds.
+     */
+    consume(nowMs?: number): void;
+    /** Clear recorded request timestamps. */
+    reset(): void;
+}
 /**
  * Host-owned sample sentences used for plugin-settings voice auditioning, keyed by
  * primary language tag. The Host owns every sample sentence so Clients cannot submit
@@ -122,14 +159,16 @@ export declare function validateCourseWave(audio: Uint8Array, maxDurationSeconds
 export interface TranscribeHostVoiceLimits {
     readonly maxWavBytes?: number | undefined;
     readonly maxDurationSeconds?: number | undefined;
+    readonly rateLimiter?: SlidingWindowRateLimiter | undefined;
 }
 /**
  * Transcribe recorded 16-bit mono WAV audio through Host `ctx.speechToText`.
- * Enforces encoded length caps before decoding, canonical base64, and WAV header/duration checks.
+ * Enforces sliding-window rate limiting, encoded length caps before decoding,
+ * canonical base64, and WAV header/duration checks.
  * @param ctx - Host Cordis context.
  * @param request - canonical base64-encoded WAV payload and optional language hint.
  * @param signal - cancellation signal.
- * @param limits - optional byte and duration limits from plugin config.
+ * @param limits - optional byte, duration, and rate limits from plugin config.
  * @returns transcribed text and timing metadata.
  */
 export declare function transcribeHostVoice(ctx: Context, request: CourseTranscribeVoiceRequest, signal: AbortSignal, limits?: TranscribeHostVoiceLimits): Promise<CourseTranscribeVoiceValue>;

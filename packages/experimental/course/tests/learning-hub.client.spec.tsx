@@ -13,16 +13,18 @@ import type { TranslateNS } from '@deepseek-ai/dsh-client-locale/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { SessionId } from '@deepseek-ai/dsh-session/types'
 import { CourseStageView } from '../src/client/stage/CourseStage.tsx'
 import { createFsrsCard } from '../src/fsrs.ts'
 import { LearningHubDueBadge, LearningHubPage } from '../src/client/hub/LearningHub.tsx'
 import { zh } from '../src/client/locales.ts'
-import type { CourseLocaleKey } from '../src/client/locales.ts'
+import type { NS } from '../src/client/locales.ts'
 import { createInitialCourseState } from '../src/state-machine.ts'
 import type { CourseBrainSnapshot, CourseState } from '../src/types.ts'
 
-function translateImpl(key: CourseLocaleKey, params?: Record<string, unknown>): string {
-  let text: string = zh[key] ?? key
+const translate: TranslateNS<typeof NS> = (key, params) => {
+  const dict: Readonly<Record<string, string>> = zh
+  let text = dict[key] ?? key
   if (params !== undefined) {
     for (const [k, v] of Object.entries(params)) {
       text = text.replaceAll(`{${k}}`, String(v))
@@ -30,16 +32,15 @@ function translateImpl(key: CourseLocaleKey, params?: Record<string, unknown>): 
   }
   return text
 }
-const translate = translateImpl as unknown as TranslateNS<'course'>
 
 /** Host slot props beyond the badge's own are unused by the badge, so tests pass only its own. */
 function badgeProps(props: {
   wide: boolean
   active: boolean
   useBrain: <S>(sel: (s: CourseBrainSnapshot) => S) => S
-  t: TranslateNS<'course'>
+  t: TranslateNS<typeof NS>
 }): ComponentProps<typeof LearningHubDueBadge> {
-  return props as unknown as ComponentProps<typeof LearningHubDueBadge>
+  return props as never as ComponentProps<typeof LearningHubDueBadge>
 }
 
 afterEach(() => {
@@ -49,6 +50,7 @@ afterEach(() => {
 describe('Phase E Client — Learning Hub, FSRS Reviews, Star Map, Profile, and Co-Study UI', () => {
   it('renders left-sidebar FSRS due badge in wide and rail modes and hides when zero', () => {
     const brainStore = createSnapshotStore<CourseBrainSnapshot>({
+      version: 1,
       profile: {
         displayName: 'Alex',
         background: '',
@@ -89,6 +91,7 @@ describe('Phase E Client — Learning Hub, FSRS Reviews, Star Map, Profile, and 
     }, Date.now() - 60_000)
 
     const snapshot: CourseBrainSnapshot = {
+      version: 3,
       profile: {
         displayName: 'Alex',
         background: 'Frontend developer',
@@ -120,7 +123,7 @@ describe('Phase E Client — Learning Hub, FSRS Reviews, Star Map, Profile, and 
       ],
       courses: [
         {
-          sessionId: 'sess-sig-1',
+          sessionId: SessionId('sess-sig-1'),
           courseId: 'c-sig-1',
           title: '信号处理与傅里叶直觉',
           topic: 'Fourier',
@@ -166,10 +169,10 @@ describe('Phase E Client — Learning Hub, FSRS Reviews, Star Map, Profile, and 
       />,
     )
 
-    // 1. Course Library tab renders course card & resumes session
+    // 1. Course Library tab renders completed course card with Review CTA & passes branded (sessionId, courseId)
     expect(screen.getByTestId('course-hub-item-c-sig-1')).toBeTruthy()
-    fireEvent.click(screen.getByText('继续学习'))
-    expect(onOpenCourseSession).toHaveBeenCalledWith('sess-sig-1')
+    fireEvent.click(screen.getByText('复习 / 查看'))
+    expect(onOpenCourseSession).toHaveBeenCalledWith(SessionId('sess-sig-1'), 'c-sig-1')
 
     // 2. Reviews tab flips card, grades FSRS Good (3), and schedules daily review
     fireEvent.click(screen.getByTestId('course-hub-tab-reviews'))
@@ -240,8 +243,14 @@ describe('Phase E Client — Learning Hub, FSRS Reviews, Star Map, Profile, and 
     )
 
     fireEvent.click(screen.getByTestId('course-costudy-share-btn'))
+    expect(screen.getByTestId('course-costudy-popover')).toBeTruthy()
+    expect(screen.getByTestId<HTMLInputElement>('course-costudy-allows-fork').checked).toBe(false)
+    expect(screen.getByTestId<HTMLSelectElement>('course-costudy-ttl').value).toBe('120')
+    expect(onShareCoStudy).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByTestId('course-costudy-confirm'))
     await vi.waitFor(() => {
-      expect(onShareCoStudy).toHaveBeenCalledOnce()
+      expect(onShareCoStudy).toHaveBeenCalledExactlyOnceWith({ allowsFork: false, ttlMinutes: 120 })
       expect(screen.getByTestId('course-costudy-banner')).toBeTruthy()
     })
   })

@@ -473,6 +473,63 @@ function safeInlineJson(value: unknown): string {
     .replace(/\u2029/g, '\\u2029')
 }
 
+const META_REFRESH_TAG_RE = /<meta\b[^>]*\bhttp-equiv\s*=\s*(?:"refresh"|'refresh'|refresh\b)[^>]*>/gi
+
+/** Minimal iframe reference inspected by {@link isSimIframeSafeForHandshake}. */
+export interface SimIframeNavigationCheckTarget {
+  readonly src?: string | undefined
+  readonly contentWindow?: unknown
+}
+
+function readLocationHref(win: object): unknown {
+  const loc: unknown = Reflect.get(win, 'location')
+  return typeof loc === 'object' && loc !== null ? Reflect.get(loc, 'href') : undefined
+}
+
+function readSameOriginIframeHref(contentWindow: unknown): string | undefined {
+  if (typeof contentWindow !== 'object' || contentWindow === null) return undefined
+  let rawHref: unknown
+  try {
+    rawHref = readLocationHref(contentWindow)
+  } catch (_crossOriginLocationErr) {
+    // Opaque sandboxed iframes throw SecurityError on cross-origin location reads;
+    // the caller enforces the load-event watchdog and event.origin === 'null'.
+  }
+  return typeof rawHref === 'string' ? rawHref : undefined
+}
+
+/**
+ * Verify that a sandboxed `srcDoc` simulation iframe still resides on its initial
+ * `about:srcdoc` document before transferring a `MessageChannel` port.
+ *
+ * Rejects immediately when self-navigation was detected (`navigationBlocked` or
+ * `loadCount > 1`), when the iframe element carries a non-srcdoc `src`, or when a
+ * readable `contentWindow.location.href` is neither `about:srcdoc` nor `about:blank`.
+ * @param iframe - mounted iframe element reference, or `null`.
+ * @param loadCount - number of `load` events fired since this `srcDoc` mount began.
+ * @param navigationBlocked - whether the watchdog has already tripped for this mount.
+ * @returns `true` only when handing a `MessagePort` to the iframe is safe.
+ */
+export function isSimIframeSafeForHandshake(
+  iframe: SimIframeNavigationCheckTarget | null,
+  loadCount: number,
+  navigationBlocked: boolean,
+): boolean {
+  if (navigationBlocked || loadCount > 1) return false
+  if (iframe === null || iframe.contentWindow === null || iframe.contentWindow === undefined) {
+    return false
+  }
+  const attrSrc = typeof iframe.src === 'string' ? iframe.src.trim() : ''
+  if (attrSrc.length > 0 && attrSrc !== 'about:srcdoc') {
+    return false
+  }
+  const href = readSameOriginIframeHref(iframe.contentWindow)
+  if (href !== undefined && href.length > 0 && href !== 'about:srcdoc' && href !== 'about:blank') {
+    return false
+  }
+  return true
+}
+
 /** Inputs for {@link buildSandboxedSimDocument}. */
 export interface BuildSimDocumentInput {
   readonly simId: string
@@ -715,6 +772,7 @@ export function buildSandboxedSimDocument(input: BuildSimDocumentInput): string 
   const docLang = (input.locale ?? 'en').replace(/[^A-Za-z0-9-]/g, '') || 'en'
   const allowScroll = input.scrollable ?? input.renderer === 'html'
   const overflowRule = allowScroll ? 'auto' : 'hidden'
+  const safeHtmlBundle = input.htmlBundle.replace(META_REFRESH_TAG_RE, '')
   return `<!DOCTYPE html>
 <html lang="${docLang}">
 <head>
@@ -737,7 +795,7 @@ export function buildSandboxedSimDocument(input: BuildSimDocumentInput): string 
 ${bridgeScript}
 </head>
 <body>
-${input.htmlBundle}
+${safeHtmlBundle}
 </body>
 </html>`
 }

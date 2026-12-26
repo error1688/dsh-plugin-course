@@ -207,8 +207,16 @@ describe.skipIf(MODE === 'record')('web e2e: interactive course stage, streamed 
 
     // Switch from narrow-sidebar auto-Focus to Split layout so Math, Code, and Sim are simultaneously visible.
     const splitTab = stageRoot.getByRole('tab', { name: 'Split', exact: true })
-    await splitTab.waitFor({ timeout: 15_000 })
-    await splitTab.click()
+    const moreMenuBtn = stageRoot.getByTestId('course-more-menu-button')
+    await moreMenuBtn.waitFor({ timeout: 15_000 })
+    if (await splitTab.isVisible()) {
+      await splitTab.click()
+    } else {
+      await moreMenuBtn.click()
+      const splitItem = page.getByRole('menuitem', { name: 'Split', exact: true })
+      await splitItem.waitFor({ timeout: 10_000 })
+      await splitItem.click()
+    }
 
     // 4. Verify Math / Code / Sim 3-pane rendering.
     const mathPane = stageRoot.locator('section[aria-label="Math board"]')

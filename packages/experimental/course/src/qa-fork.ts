@@ -83,11 +83,22 @@ interface OptionalAgentDefaultModelService {
   }
 }
 
-interface DynamicOptionalContext extends Context {
-  readonly agentPresets?: OptionalAgentPresetsService
-  readonly workspaceRegistry?: OptionalWorkspaceRegistryService
-  readonly sessionQuery?: OptionalSessionQueryService
-  readonly agentDefaultModel?: OptionalAgentDefaultModelService
+interface OptionalServiceMap {
+  agentPresets: OptionalAgentPresetsService
+  workspaceRegistry: OptionalWorkspaceRegistryService
+  sessionQuery: OptionalSessionQueryService
+  agentDefaultModel: OptionalAgentDefaultModelService
+}
+
+function getOptionalService<K extends keyof OptionalServiceMap>(
+  ctx: Context,
+  name: K,
+): OptionalServiceMap[K] | undefined {
+  const key: string = name
+  const candidate: unknown = ctx.get(key)
+  return typeof candidate === 'object' && candidate !== null
+    ? candidate as OptionalServiceMap[K]
+    : undefined
 }
 
 const FORBIDDEN_QA_TOOLS: ReadonlySet<string> = new Set(COURSE_TOOL_NAMES)
@@ -214,15 +225,15 @@ function dropInheritedQaControlState(
 
 /** Resolve the Workspace that owns `source` (or its nearest ancestor when `sessionQuery` is mounted). */
 async function resolveSourceWorkspace(
-  ctx: DynamicOptionalContext,
+  ctx: Context,
   source: SessionHeader,
 ): Promise<OptionalWorkspaceEntry | undefined> {
-  const registry = ctx.get('workspaceRegistry')
+  const registry = getOptionalService(ctx, 'workspaceRegistry')
   if (registry === undefined) return undefined
   const workspaces = registry.list()
   const direct = workspaces.find(workspace => workspace.sessionIds.includes(source.id))
   if (direct !== undefined || source.parentSession === undefined) return direct
-  const query = ctx.get('sessionQuery')
+  const query = getOptionalService(ctx, 'sessionQuery')
   if (query === undefined) return undefined
   try {
     const lineage = await query.traceSession(source.id)
@@ -287,8 +298,7 @@ export async function forkCourseQaSession(
     options.simParamsSnapshot,
   )
 
-  const dynCtx = ctx as DynamicOptionalContext
-  const presets = dynCtx.get('agentPresets')
+  const presets = getOptionalService(ctx, 'agentPresets')
   let resolvedPresetId: string | undefined
   if (presets !== undefined) {
     const projectedValues: unknown = ctx.get('sessionProjections')
@@ -302,7 +312,7 @@ export async function forkCourseQaSession(
     }
   }
 
-  const workspace = await resolveSourceWorkspace(dynCtx, mainSession.header)
+  const workspace = await resolveSourceWorkspace(ctx, mainSession.header)
   const hasUnfinishedTodo = hasUnfinishedTodoInEvents(sourceEvents.slice(0, boundary + 1))
 
   let childData: SessionData
@@ -328,7 +338,7 @@ export async function forkCourseQaSession(
   const parentAgent = agents.get(mainSession.id)
   const inheritedRoute = parentAgent?.model.current()
     ?? mainSession.requestHeader()?.config
-    ?? dynCtx.get('agentDefaultModel')?.currentSelection()
+    ?? getOptionalService(ctx, 'agentDefaultModel')?.currentSelection()
   const inheritedMaxTokens = parentAgent?.options.maxTokens
 
   let handle: AgentHandle

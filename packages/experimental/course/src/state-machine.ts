@@ -54,9 +54,12 @@ export const DEFAULT_COURSE_CONFIG: CourseConfig = {
   maxSpokenScriptChars: 600,
   sttMaxWavBytes: 10 * 1024 * 1024,
   sttMaxDurationSeconds: 120,
+  sttRateLimitMaxRequests: 20,
+  sttRateLimitWindowMs: 60_000,
   labRunTimeoutMs: 10_000,
   labRunMaxOutputBytes: 32_768,
   widgetSnapshotMaxBytes: 1_500_000,
+  coStudyDefaultTtlMinutes: 120,
   enableLegacyStemTools: true,
   customSkillsDir: '',
 }
@@ -976,6 +979,7 @@ export function transitionCourseState(
       const next: CourseState = {
         ...createInitialCourseState(state.lastSummary),
         phase: 'PLANNING',
+        ...(event.startedAtSeq === undefined ? {} : { startedAtSeq: event.startedAtSeq }),
         startMode: 'planned',
         ...(event.pedagogyMode === undefined ? {} : { pedagogyMode: event.pedagogyMode }),
         planningTopic: topic,
@@ -1001,6 +1005,8 @@ export function transitionCourseState(
       const next: CourseState = {
         ...createInitialCourseState(state.lastSummary),
         phase: 'TEACHING',
+        ...(event.startedAtSeq === undefined ? {} : { startedAtSeq: event.startedAtSeq }),
+        ...(event.teachingStartedAt === undefined ? {} : { teachingStartedAt: event.teachingStartedAt }),
         startMode: 'instant',
         ...(event.pedagogyMode === undefined ? {} : { pedagogyMode: event.pedagogyMode }),
         planningTopic: topic,
@@ -1082,6 +1088,8 @@ export function transitionCourseState(
       const next: CourseState = {
         ...createInitialCourseState(state.lastSummary),
         phase: 'TEACHING',
+        ...(state.startedAtSeq === undefined ? {} : { startedAtSeq: state.startedAtSeq }),
+        ...(event.teachingStartedAt === undefined ? {} : { teachingStartedAt: event.teachingStartedAt }),
         startMode: state.startMode ?? 'planned',
         ...(resolvedPedagogyMode === undefined ? {} : { pedagogyMode: resolvedPedagogyMode }),
         outline: {
@@ -1435,6 +1443,9 @@ export function transitionCourseState(
           ...(event.serializedContext === undefined ? {} : { serializedContext: event.serializedContext }),
           answerStatus: event.answerStatus ?? 'streaming',
           resumeCursor,
+          ...(event.interruptedPresentModuleId === undefined
+            ? {}
+            : { interruptedPresentModuleId: event.interruptedPresentModuleId }),
         },
       }
       return { state: next, previousPhase, nextPhase: next.phase, eventType: event.type }

@@ -28,7 +28,7 @@ import {
 } from '../src/export.ts'
 import { createInitialCourseState } from '../src/state-machine.ts'
 import { COURSE_TOOL_NAMES, registerCourseTools } from '../src/tools.ts'
-import type { CourseConfig, CourseState, StageModule } from '../src/types.ts'
+import type { CourseConfig, CourseState } from '../src/types.ts'
 import {
   formatWidgetActionSummary,
   isCourseWave1WidgetType,
@@ -313,8 +313,10 @@ describe('export.ts full branch coverage', () => {
                 runnable: false,
               },
             },
+            mode: 'editable',
+            runnable: true,
             revision: 1,
-          } as unknown as StageModule,
+          },
           'src-1': {
             kind: 'source',
             moduleId: 'src-1',
@@ -969,7 +971,9 @@ describe('index.ts full branch coverage', () => {
     await ctx.course.scheduleReview({ dailyTime: '09:30:15' })
     await ctx.course.scheduleReview({})
     expect(createSchedule).toHaveBeenCalledTimes(3)
-    expect((createSchedule.mock.calls[0]?.[0] as { prompt: string }).prompt).toContain('Forgot sign flip')
+    const scheduledPrompt = (createSchedule.mock.calls[0]?.[0] as { prompt: string }).prompt
+    expect(scheduledPrompt).not.toContain('Forgot sign flip')
+    expect(scheduledPrompt).toContain('course_review_due')
 
     // getCoStudyStatus filtering & shareCoStudyClassroom errors/fallbacks
     await expect(ctx.course.shareCoStudyClassroom(session)).rejects.toBeInstanceOf(CourseError)

@@ -21,13 +21,13 @@ import { CourseStageView } from '../src/client/stage/CourseStage.tsx'
 import { CourseVoiceButton } from '../src/client/stage/CourseVoiceButton.tsx'
 import { encodeWavPcm16 } from '../src/client/audio/voice-recorder.ts'
 import { StreamingWsolaTimeScaler, timeScalePcmWsola } from '../src/client/audio/wsola.ts'
-import { zh } from '../src/client/locales.ts'
-import type { CourseLocaleKey } from '../src/client/locales.ts'
+import { zh, type NS } from '../src/client/locales.ts'
 import { createInitialCourseState } from '../src/state-machine.ts'
 import type { CourseState } from '../src/types.ts'
 
-function translateImpl(key: CourseLocaleKey, params?: Record<string, unknown>): string {
-  let text: string = zh[key] ?? key
+const translate: TranslateNS<typeof NS> = (key, params) => {
+  const dict: Readonly<Record<string, string>> = zh
+  let text = dict[key] ?? key
   if (params !== undefined) {
     for (const [k, v] of Object.entries(params)) {
       text = text.replaceAll(`{${k}}`, String(v))
@@ -35,7 +35,6 @@ function translateImpl(key: CourseLocaleKey, params?: Record<string, unknown>): 
   }
   return text
 }
-const translate = translateImpl as unknown as TranslateNS<'course'>
 
 /** Estimate fundamental frequency via positive-going zero-crossing rate in Hz. */
 function estimateZeroCrossingHz(samples: Float32Array, sampleRate: number): number {

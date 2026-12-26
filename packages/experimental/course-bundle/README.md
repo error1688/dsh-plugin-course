@@ -56,7 +56,7 @@ Enable the bundle in **Plugins** or attach it to a profile. The bundle mounts th
 
 #### What the model sees
 
-Delegates all model-visible progressive tool declarations (`course_start_planning`, `course_commit_outline`, `course_complete`, `stage_present`, `stage_patch`, `stage_layout`, `speak_beat`, `checkpoint_prompt`, `learner_memory`, and optional legacy STEM tools) and `course`-sourced follow-up messages to [`@deepseek-ai/dsh-course`](../course/README.md#model-experience). The bundled synthesis rows return transient audio outside model requests.
+Delegates all model-visible progressive tool declarations (`course_start_planning`, `course_commit_outline`, `course_complete`, `stage_present`, `stage_patch`, `stage_layout`, `speak_beat`, `checkpoint_prompt`, `learner_memory`, `course_review_due`, and optional legacy STEM tools) and `course`-sourced follow-up messages to [`@deepseek-ai/dsh-course`](../course/README.md#model-experience). The bundled synthesis rows return transient audio outside model requests.
 
 #### Token effect
 

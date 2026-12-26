@@ -56,7 +56,7 @@ kind: "package-bundle"
 
 #### 模型可见内容
 
-全部面向模型的渐进式工具声明（`course_start_planning`、`course_commit_outline`、`course_complete`、`stage_present`、`stage_patch`、`stage_layout`、`speak_beat`、`checkpoint_prompt`、`learner_memory` 及可选经典数理工具）与 `course` 来源后续消息均委托给 [`@deepseek-ai/dsh-course`](../course/README.zh.md#model-experience)。组合的语音合成行只返回临时音频，不进入模型请求。
+全部面向模型的渐进式工具声明（`course_start_planning`、`course_commit_outline`、`course_complete`、`stage_present`、`stage_patch`、`stage_layout`、`speak_beat`、`checkpoint_prompt`、`learner_memory`、`course_review_due` 及可选经典数理工具）与 `course` 来源后续消息均委托给 [`@deepseek-ai/dsh-course`](../course/README.zh.md#model-experience)。组合的语音合成行只返回临时音频，不进入模型请求。
 
 #### Token 影响
 

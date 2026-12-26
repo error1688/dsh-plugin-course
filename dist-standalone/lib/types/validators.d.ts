@@ -5,6 +5,18 @@
 import { isValidHexColor, parseXyPadValue } from './sim-protocol.ts';
 import type { AnnotatedBlock, CodeHunk, CourseOutlineChapter, SimControl, SimParamValue, SimReferenceImage, SourceKind } from './types.ts';
 /**
+ * Sanitize untrusted learner-brain text before persisting or injecting into prompts:
+ * removes ASCII control characters, strips backticks (preventing Markdown/fence breakout),
+ * neutralizes `<learner_data>` boundary tags, normalizes whitespace, and enforces `maxChars`.
+ * @param raw - untrusted string from tool arguments, user input, or course state.
+ * @param maxChars - positive maximum character length ceiling.
+ * @param options - pass `{ allowNewlines: true }` for multiline study fields such as flashcards.
+ * @returns sanitized string of length `<= maxChars`.
+ */
+export declare function sanitizeBrainText(raw: string, maxChars: number, options?: {
+    readonly allowNewlines?: boolean;
+}): string;
+/**
  * Compute exact UTF-8 byte length of a string.
  * @param value - text to measure.
  * @returns UTF-8 byte count.

@@ -22,6 +22,8 @@ export const COURSE_STAGE_DEMO_ADDRESS = 'dsh-resource://course-stage/demo'
 
 /** Navigation parameters accepted when opening or revealing the `course-stage` tab. */
 export interface CourseStageTabParams {
+  /** Optional target course id (used when reviewing a historical course in a multi-course session). */
+  readonly courseId?: string | undefined
   /** Optional delivered beat id to seek the live stage buffer to. */
   readonly beatId?: string | undefined
   /** Optional stage pane (`math`, `code`, or `sim`) to focus on arrival. */
@@ -30,6 +32,8 @@ export interface CourseStageTabParams {
   readonly moduleId?: string | undefined
   /** Optional highlighted chat excerpt used to seed a raise-hand prompt or idle topic. */
   readonly pendingSelectionExcerpt?: string | undefined
+  /** True when the highlighted chat excerpt originates from a message predating the active course. */
+  readonly selectionPredatesCourse?: boolean | undefined
 }
 
 declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {

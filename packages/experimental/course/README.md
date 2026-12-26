@@ -37,11 +37,22 @@ Configurable plugin limits in `cordis.yml`:
 | `maxSpokenScriptChars` | `600` | Maximum character count of one `speak_beat` narration. |
 | `sttMaxWavBytes` | `10485760` | Maximum decoded WAV byte length accepted by `course.transcribeVoice`. |
 | `sttMaxDurationSeconds` | `120` | Maximum WAV recording duration in seconds accepted by `course.transcribeVoice`. |
+| `sttRateLimitMaxRequests` | `20` | Maximum `course.transcribeVoice` requests permitted per sliding rate-limit window. |
+| `sttRateLimitWindowMs` | `60000` | Sliding rate-limit window duration in milliseconds for `course.transcribeVoice`. |
 | `labRunTimeoutMs` | `10000` | Execution timeout in milliseconds for Host `ctx.shell` lab runs. |
 | `labRunMaxOutputBytes` | `32768` | Maximum captured stdout/stderr bytes for Host `ctx.shell` lab runs. |
 | `widgetSnapshotMaxBytes` | `1500000` | Maximum decoded image bytes accepted for widget visual snapshots. |
+| `coStudyDefaultTtlMinutes` | `120` | Default time-to-live in minutes for newly created LiveShare co-study links. |
 | `enableLegacyStemTools` | `true` | Whether to disclose legacy STEM stage tools (`math_append_step`, `code_apply_patch`, `stage_mount_sim`) alongside universal stage tools during teaching. |
 | `customSkillsDir` | *(unset)* | Optional filesystem directory loading custom user Markdown pedagogy skills (`*.md`). |
+
+### LiveShare viewer-safe endpoints
+
+When sharing a course Session via LiveShare, co-study links default to `sessionMode: 'view'`, `allowsFork: false` (explicit opt-in), and a 120-minute TTL. Only the read and playback endpoints (`course/exportCourse`, `course/getCoStudyStatus`, `course/synthesizeBeat`, `course/followTtsStatus`, and `course/followSttStatus`) are viewer-safe; every mutating, lab execution, personal-brain, review-schedule, and billable speech endpoint (`runLabCode`, `scheduleReview`, `getBrainSnapshot`, `followBrain`, `clearBrain`, `deleteBrainEntry`, `transcribeVoice`, `startCourse`, `raiseHand`, `nudgeStalledCourse`, etc.) is enforced as host-owner-only (`course/owner-only`). Never expose owner-only endpoints to LiveShare viewers.
+
+### Learner data storage and cleanup
+
+Personal Learning Brain data (profile, mastery graph, course library, compact historical course snapshots, FSRS flashcards, and plugin-managed review schedule IDs) is stored in plaintext with `0700`/`0600` permissions under `<DSH_HOME>/storages/course_brain`. Browser audio and reminder UI preferences are stored in `localStorage` (`dsh-course:*`), per-session state lives in Session logs (`plugin:course/state`), and scheduled daily reviews live in `ctx.schedule`. Delete individual items or erase all data in **Learning Hub -> Profile** (`course.deleteBrainEntry` / `course.clearBrain`, which also cancels plugin-managed review schedules) and **Learning Hub -> Reviews** (`course.cancelReviewSchedule`). Because `dsh plugin remove` does not wipe plugin storage domains or external Host schedules, manually remove `<DSH_HOME>/storages/course_brain` and check **Schedules** after uninstalling if you want zero residual data.
 
 -----
 
@@ -72,7 +83,7 @@ Configurable plugin limits in `cordis.yml`:
 
 #### What the model sees
 
-Tools are disclosed progressively per Agent through `AgentToolRegistry`. In `IDLE`, normal Sessions see only the compact `course_start_planning` entry tool, and `side`/`subagent` Sessions see zero course tools. Once a Session enters `PLANNING` or `TEACHING`, the remaining lifecycle, universal stage (`stage_present`, `stage_patch`, `stage_layout`, `speak_beat`, `checkpoint_prompt`), `learner_memory`, and optional legacy STEM tools are disclosed and retained for the rest of the course Session to preserve prompt prefix caching. Tool mutations enforce per-call `exec.callId` idempotency and phase guards (`COURSE_TOOL_FORBIDDEN_IN_STATE`). During `PLANNING` and `TEACHING`, the `course:phase-guidance` prompt section injects active pedagogy guidance, recent steering cues, and `course-brain` profile/analogy context while remaining empty in `IDLE` and `COMPLETED`.
+Tools are disclosed progressively per Agent through `AgentToolRegistry`. In `IDLE`, normal Sessions see only the compact `course_start_planning` entry tool, and `side`/`subagent` Sessions see zero course tools. Once a Session enters `PLANNING` or `TEACHING`, the remaining lifecycle, universal stage (`stage_present`, `stage_patch`, `stage_layout`, `speak_beat`, `checkpoint_prompt`), `learner_memory`, `course_review_due`, and optional legacy STEM tools are disclosed and retained for the rest of the course Session to preserve prompt prefix caching. Tool mutations enforce per-call `exec.callId` idempotency and phase guards (`COURSE_TOOL_FORBIDDEN_IN_STATE`). During `PLANNING` and `TEACHING`, the `course:phase-guidance` prompt section injects active pedagogy guidance, recent steering cues, and `course-brain` profile/analogy context wrapped in an untrusted-data boundary notice while remaining empty in `IDLE` and `COMPLETED`.
 
 #### Token effect
 

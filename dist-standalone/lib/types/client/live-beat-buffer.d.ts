@@ -12,14 +12,34 @@
 import type { CodeFileState, CourseBeatFrame, CourseState, MathStep, SimStageState, StageModule } from '../types.ts';
 import type { TtsQueue, TtsQueueBeat } from './audio/tts-queue.ts';
 /**
+ * Default maximum duration (ms) to keep holding the previous beat's stage frame at tail-idle
+ * while an unspoken visual update (`unspokenVisualCount > 0`) awaits its matching `speak_beat`.
+ */
+export declare const DEFAULT_UNSPOKEN_VISUAL_HOLD_TIMEOUT_MS = 1500;
+/**
+ * Default maximum duration (ms) to remain in `'qa-pending'` waiting for Host `PAUSED_QA`
+ * before automatically resuming live playback so a slow/failed raise-hand RPC never freezes the stage.
+ */
+export declare const DEFAULT_QA_PENDING_TIMEOUT_MS = 15000;
+/**
  * Why automatic live beat advancement is currently paused:
  * - `'qa-pending'`: learner clicked raise-hand locally; waiting for Host projection to enter `PAUSED_QA`.
  * - `'qa'`: Host projection is in `PAUSED_QA`; leaving `PAUSED_QA` automatically resumes.
  * - `'manual'`: learner clicked Pause in the Live toolbar.
  */
 export type LiveBeatPauseReason = 'qa-pending' | 'qa' | 'manual' | null;
+/** Active pause reason discriminant (non-null). */
+export type ActiveLiveBeatPauseReason = Exclude<LiveBeatPauseReason, null>;
+/** Discriminated pause state enforcing that `paused` and `pauseReason` never disagree. */
+export type LiveBeatPauseState = {
+    readonly paused: false;
+    readonly pauseReason: null;
+} | {
+    readonly paused: true;
+    readonly pauseReason: ActiveLiveBeatPauseReason;
+};
 /** Pure immutable state of the ordered per-beat visual buffer. */
-export interface LiveBeatBufferState {
+export type LiveBeatBufferState = {
     /** Course identity key used to reset the cursor when a brand-new course begins. */
     readonly courseKey: string | null;
     /** Whether an initial projection baseline has been observed (distinguishes refresh/attach from live arrival). */
@@ -35,13 +55,9 @@ export interface LiveBeatBufferState {
     readonly frames: readonly CourseBeatFrame[];
     /** Index of the beat frame currently presented on screen (`-1` when none / legacy). */
     readonly displayIndex: number;
-    /** Whether automatic beat advancement is paused. */
-    readonly paused: boolean;
-    /** Pause ownership so returning from Q&A resumes without clobbering manual pause. */
-    readonly pauseReason: LiveBeatPauseReason;
     /** True once playback finished the final known beat and is idle waiting for new beats. */
     readonly atTailIdle: boolean;
-}
+} & LiveBeatPauseState;
 /** Configuration options for {@link reconcileLiveBeatBuffer} and {@link LiveBeatBufferController}. */
 export interface LiveBeatBufferOptions {
     /**
@@ -49,7 +65,25 @@ export interface LiveBeatBufferOptions {
      * (e.g. browser refresh or switching back to an in-progress session). Defaults to `true`.
      */
     readonly skipHistoricalOnAttach?: boolean | undefined;
+    /**
+     * Maximum hold duration (ms) at tail-idle when `unspokenVisualCount > 0` before releasing
+     * pure-visual stage updates. Defaults to {@link DEFAULT_UNSPOKEN_VISUAL_HOLD_TIMEOUT_MS} (`1500` ms).
+     * Set to `0` to release immediately at tail-idle.
+     */
+    readonly unspokenVisualHoldTimeoutMs?: number | undefined;
+    /**
+     * Maximum duration (ms) to stay in `'qa-pending'` waiting for Host `PAUSED_QA` before
+     * recovering via `resumeFromQa()`. Defaults to {@link DEFAULT_QA_PENDING_TIMEOUT_MS} (`15_000` ms).
+     * Set to `0` to disable automatic timeout fallback.
+     */
+    readonly qaPendingTimeoutMs?: number | undefined;
 }
+/**
+ * Derive whether the live beat buffer is paused from its authoritative `pauseReason` field.
+ * @param state - immutable buffer state.
+ * @returns `true` when `state.pauseReason !== null`.
+ */
+export declare function isLiveBeatBufferPaused(state: LiveBeatBufferState): boolean;
 /** Snapshot cache of historical math steps, code-file revisions, sim mounts, and stage modules observed on the client. */
 export interface LiveVisualSnapshotCache {
     readonly mathSteps?: ReadonlyMap<string, MathStep> | undefined;
@@ -115,7 +149,7 @@ export declare function advanceLiveBeatBufferTo(state: LiveBeatBufferState, inde
 /** Pure transition when `TtsQueue` completes the last buffered beat. */
 export declare function markLiveBeatBufferTailIdle(state: LiveBeatBufferState): LiveBeatBufferState;
 /** Pure transition pausing the buffer (for Q&A raise-hand or manual pause). */
-export declare function pauseLiveBeatBuffer(state: LiveBeatBufferState, reason: 'qa-pending' | 'qa' | 'manual'): LiveBeatBufferState;
+export declare function pauseLiveBeatBuffer(state: LiveBeatBufferState, reason: ActiveLiveBeatPauseReason): LiveBeatBufferState;
 /** Pure transition resuming the buffer from pause. */
 export declare function resumeLiveBeatBuffer(state: LiveBeatBufferState): LiveBeatBufferState;
 /** Pure transition jumping immediately to the latest committed beat frame. */
@@ -154,6 +188,8 @@ export declare function sliceProjectionToBeatFrame(projection: CourseState, fram
 export declare class LiveBeatBufferController {
     private readonly ttsQueue;
     private readonly options;
+    private readonly unspokenHoldTimeoutMs;
+    private readonly qaPendingTimeoutMs;
     private readonly mathCache;
     private readonly codeCache;
     private readonly simCache;
@@ -162,14 +198,26 @@ export declare class LiveBeatBufferController {
     private state;
     private rawProjection;
     private snapshotCache;
+    private unspokenHoldKey;
+    private unspokenHoldReleasedKey;
+    private unspokenHoldTimer;
+    private qaPendingTimer;
     private disposed;
     /**
      * @param ttsQueue - beat audio/timer queue whose `onBeatStart`/`onQueueComplete` drive advancement.
-     * @param options - optional historical-skip configuration (defaults to `{ skipHistoricalOnAttach: true }`).
+     * @param options - optional historical-skip and hold/recovery timeout configuration.
      */
     constructor(ttsQueue: TtsQueue, options?: LiveBeatBufferOptions);
     /** Subscribe to snapshot updates. Returns an unsubscribe disposer. */
     subscribe(listener: () => void): () => void;
+    private resolvePrimaryModuleAhead;
+    private resolveTailUnspokenHoldKey;
+    private clearUnspokenHoldTimer;
+    private syncUnspokenVisualHoldTimer;
+    private clearQaPendingTimer;
+    private syncQaPendingTimer;
+    private pruneStageModuleCache;
+    private resumeQueueAt;
     /** Read the current immutable buffer snapshot (cached for React `useSyncExternalStore`). */
     getSnapshot(): LiveBeatBufferSnapshot;
     /**
@@ -210,7 +258,7 @@ export declare class LiveBeatBufferController {
     replayCurrentBeat(): void;
     /** Stop active playback when leaving live mode (e.g. switching to Mock demo). */
     suspend(): void;
-    /** Permanently dispose listeners and cached snapshots. */
+    /** Permanently dispose listeners, timers, and all cached snapshots. */
     dispose(): void;
     private emit;
 }

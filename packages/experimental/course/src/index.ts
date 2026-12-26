@@ -9,10 +9,12 @@
 import { Context, FiberState, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-agent'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import type {} from '@deepseek-ai/dsh-experimental-liveshare'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ImageBlock, TextBlock } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-schedule'
+import type { ScheduleCatalogEntry, ScheduleId } from '@deepseek-ai/dsh-schedule/client'
 import type {} from '@deepseek-ai/dsh-storage-domain'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
@@ -24,6 +26,7 @@ import {
   compactCourseStateForRecord,
   COURSE_STATE_RECORD,
   createCourseProjection,
+  foldHistoricalCourseFromEvents,
 } from './projection.ts'
 import {
   canTransition,
@@ -38,9 +41,13 @@ import { registerCoursePrompts, registerCourseSkills } from './prompts.ts'
 import { forkCourseQaSession, serializeHostQaContext } from './qa-fork.ts'
 import { CourseRemoteController } from './remote.ts'
 import { registerCourseTools } from './tools.ts'
-import { createHostTextToSpeechBackend, transcribeHostVoice } from './tts-host.ts'
+import {
+  createHostTextToSpeechBackend,
+  SlidingWindowRateLimiter,
+  transcribeHostVoice,
+} from './tts-host.ts'
 import { CourseBrainStore } from './brain-store.ts'
-import { buildCourseExportArtifact } from './export.ts'
+import { buildCourseExportArtifact, extractCourseFlashcards } from './export.ts'
 import type { TtsBackend, TtsPreparedAudio, TtsSynthesizeRequest } from './tts-types.ts'
 import { persistWidgetSnapshotAttachment } from './widget-vision.ts'
 import type { WidgetActionType, WidgetSnapshotImage } from './widget-protocol.ts'
@@ -53,20 +60,29 @@ import type {
   CodeApplyPatchPayload,
   CodeRunOutput,
   CourseBrainSnapshot,
+  CourseCancelReviewScheduleValue,
+  CourseClearBrainValue,
   CourseConfig,
   CourseCoStudyShareInfo,
   CourseCoStudyStatus,
+  CourseDeleteBrainEntryRequest,
+  CourseDeleteBrainEntryValue,
   CourseEvent,
   CourseExportFormat,
   CourseExportValue,
+  CourseHistoricalSnapshot,
+  CourseListReviewSchedulesValue,
+  CourseNudgeStalledValue,
   CourseOutlineChapter,
   CourseProjectionUnitState,
   CourseReviewCardRequest,
   CourseReviewCardValue,
+  CourseReviewScheduleItem,
   CourseRunLabValue,
   CourseScheduleReviewRequest,
   CourseScheduleReviewValue,
   CourseShareCoStudyRequest,
+  CourseSnapshotFlashcard,
   CourseState,
   CourseSteeringSignal,
   CourseSubmitWidgetActionValue,
@@ -97,6 +113,67 @@ declare module '@deepseek-ai/cordis' {
   interface Context {
     /** Course state machine and teaching tool coordinator. */
     course: CourseService
+  }
+}
+
+/** Optional Host `sessionTitle` service surface resolved dynamically without a hard package dependency. */
+interface OptionalSessionTitleService {
+  rename(session: Session, title: string): unknown
+}
+
+function getOptionalSessionTitle(ctx: Context): OptionalSessionTitleService | undefined {
+  const key: string = 'sessionTitle'
+  const candidate: unknown = ctx.get(key)
+  if (typeof candidate !== 'object' || candidate === null || !('rename' in candidate)) return undefined
+  if (typeof candidate.rename !== 'function') return undefined
+  return candidate as OptionalSessionTitleService
+}
+
+/** Default time-to-live (minutes) applied to newly created co-study LiveShare links. */
+export const DEFAULT_CO_STUDY_TTL_MINUTES = 120
+
+/** Stable, data-free prompt instructing the scheduled review agent to fetch live due cards at runtime. */
+const REVIEW_SCHEDULE_PROMPT = [
+  '[Course Micro-Review · FSRS Spaced Repetition] Run a focused 3-minute interactive spaced-repetition review session.',
+  'If no course is active in this session yet, call `course_start_planning` with `start_mode="instant"` and `pedagogy_mode="drill"`.',
+  'Then call `course_review_due` (or `learner_memory` with `action="list_due_cards"`) to fetch the learner\'s currently due FSRS flashcards and recent review notes at runtime, and guide the review using `practice_cards` with progressive hints.',
+].join('\n')
+
+function parseStagePresentModuleId(rawArguments: string): string | undefined {
+  try {
+    const parsed: unknown = JSON.parse(rawArguments)
+    if (typeof parsed !== 'object' || parsed === null || !('module_id' in parsed)) return undefined
+    const candidate = (parsed as { readonly module_id?: unknown }).module_id
+    if (typeof candidate !== 'string') return undefined
+    const trimmed = candidate.trim()
+    return trimmed.length > 0 ? trimmed : undefined
+  } catch (_parseErr) {
+    // Malformed or partial tool-call arguments cannot identify a module id.
+    return undefined
+  }
+}
+
+function mapScheduleEntryToReviewItem(entry: ScheduleCatalogEntry): CourseReviewScheduleItem {
+  const sourceSessionId = entry.target.kind === 'session' ? entry.target.sessionId : undefined
+  if (entry.kind === 'daily') {
+    return {
+      scheduleId: entry.id,
+      title: entry.title,
+      kind: 'daily',
+      dailyTime: entry.time.slice(0, 5),
+      timeZone: entry.timeZone,
+      scheduledAt: entry.scheduledAt,
+      status: entry.status,
+      ...(sourceSessionId === undefined ? {} : { sourceSessionId }),
+    }
+  }
+  return {
+    scheduleId: entry.id,
+    title: entry.title,
+    kind: entry.kind === 'at' ? 'at' : 'other',
+    scheduledAt: entry.scheduledAt,
+    status: entry.status,
+    ...(sourceSessionId === undefined ? {} : { sourceSessionId }),
   }
 }
 
@@ -249,12 +326,21 @@ export class CourseService extends Service {
       .description('Maximum decoded WAV byte length accepted by course.transcribeVoice.'),
     sttMaxDurationSeconds: z.number().min(1).default(DEFAULT_COURSE_CONFIG.sttMaxDurationSeconds)
       .description('Maximum WAV recording duration in seconds accepted by course.transcribeVoice.'),
+    sttRateLimitMaxRequests: z.number().step(1).min(1)
+      .default(DEFAULT_COURSE_CONFIG.sttRateLimitMaxRequests)
+      .description('Maximum course.transcribeVoice requests allowed per sliding rate-limit window.'),
+    sttRateLimitWindowMs: z.number().step(1).min(1000)
+      .default(DEFAULT_COURSE_CONFIG.sttRateLimitWindowMs)
+      .description('Sliding rate-limit window duration in milliseconds for course.transcribeVoice.'),
     labRunTimeoutMs: z.number().step(1).min(500).default(DEFAULT_COURSE_CONFIG.labRunTimeoutMs)
       .description('Execution timeout in milliseconds for Host ctx.shell lab runs.'),
     labRunMaxOutputBytes: z.number().step(1).min(1024).default(DEFAULT_COURSE_CONFIG.labRunMaxOutputBytes)
       .description('Maximum captured stdout/stderr bytes for Host ctx.shell lab runs.'),
     widgetSnapshotMaxBytes: z.number().step(1).min(4096).default(DEFAULT_COURSE_CONFIG.widgetSnapshotMaxBytes)
       .description('Maximum decoded image byte size accepted for widget visual snapshots.'),
+    coStudyDefaultTtlMinutes: z.number().step(1).min(1)
+      .default(DEFAULT_COURSE_CONFIG.coStudyDefaultTtlMinutes)
+      .description('Default time-to-live in minutes for newly created co-study LiveShare links.'),
     enableLegacyStemTools: z.boolean().default(DEFAULT_COURSE_CONFIG.enableLegacyStemTools)
       .description('Whether to disclose legacy STEM stage tools alongside universal stage tools during teaching.'),
     customSkillsDir: z.string().default(DEFAULT_COURSE_CONFIG.customSkillsDir)
@@ -265,12 +351,14 @@ export class CourseService extends Service {
   private readonly ownerCtx: Context
   private readonly sessionLocks = new Map<SessionId, Promise<void>>()
   private readonly qaInterruptedSessions = new WeakSet<Session>()
+  private readonly inFlightPresentModules = new Map<SessionId, { readonly callId: string; readonly moduleId: string }>()
   private readonly activeQaHandles = new Map<
     SessionId,
     { readonly qaSessionId: SessionId; readonly handle: { dispose(): Promise<void> } }
   >()
   private readonly pendingCleanups = new Set<Promise<void>>()
   private readonly config: CourseConfig
+  private readonly sttRateLimiter: SlidingWindowRateLimiter
   /** Host TTS backend backed by optional `ctx.textToSpeech`. */
   readonly ttsBackend: TtsBackend
   /** Cross-session Personal Learning Brain store backed by optional `ctx.storageDomain`. */
@@ -290,12 +378,19 @@ export class CourseService extends Service {
       maxSpokenScriptChars: config.maxSpokenScriptChars,
       sttMaxWavBytes: config.sttMaxWavBytes,
       sttMaxDurationSeconds: config.sttMaxDurationSeconds,
+      sttRateLimitMaxRequests: config.sttRateLimitMaxRequests,
+      sttRateLimitWindowMs: config.sttRateLimitWindowMs,
       labRunTimeoutMs: config.labRunTimeoutMs,
       labRunMaxOutputBytes: config.labRunMaxOutputBytes,
       widgetSnapshotMaxBytes: config.widgetSnapshotMaxBytes,
+      coStudyDefaultTtlMinutes: config.coStudyDefaultTtlMinutes,
       enableLegacyStemTools: config.enableLegacyStemTools,
       customSkillsDir: config.customSkillsDir.trim(),
     }
+    this.sttRateLimiter = new SlidingWindowRateLimiter({
+      maxRequests: this.config.sttRateLimitMaxRequests,
+      windowMs: this.config.sttRateLimitWindowMs,
+    })
     this.ttsBackend = createHostTextToSpeechBackend(ctx, this.config.maxSpokenScriptChars)
     this.brain = new CourseBrainStore()
   }
@@ -344,6 +439,25 @@ export class CourseService extends Service {
     })
 
     const disposeTools = registerCourseTools(this.ctx, this)
+    const offSessionEvent = this.ctx.on('session/event', (session, event) => {
+      if (event.type === 'tool/call' && event.data.name === 'stage_present') {
+        const moduleId = parseStagePresentModuleId(event.data.arguments)
+        if (moduleId !== undefined) {
+          this.inFlightPresentModules.set(session.id, {
+            callId: String(event.data.callId),
+            moduleId,
+          })
+        }
+      } else if (event.type === 'tool/result' && !event.data.message.isError) {
+        const tracked = this.inFlightPresentModules.get(session.id)
+        if (tracked !== undefined && tracked.callId === String(event.data.message.toolCallId)) {
+          this.inFlightPresentModules.delete(session.id)
+        }
+      }
+    })
+    const offSessionDisposed = this.ctx.on('session/disposed', (session) => {
+      this.inFlightPresentModules.delete(session.id)
+    })
     this.ctx.inject(['systemPrompt'], (scope) => {
       registerCoursePrompts(scope, this)
     })
@@ -379,6 +493,11 @@ export class CourseService extends Service {
         while (this.sessionLocks.size > 0) {
           await Promise.allSettled([...this.sessionLocks.values()])
         }
+      }
+      yield () => {
+        offSessionDisposed()
+        offSessionEvent()
+        this.inFlightPresentModules.clear()
       }
       yield () => remoteOwner.dispose()
       yield disposeTools
@@ -428,15 +547,76 @@ export class CourseService extends Service {
         eventType: event.type,
       }
     }
-    const result = transitionCourseState(current, event, this.config)
-    appendPluginRecord(session, COURSE_STATE_RECORD, {
+    // Preserve a compact historical after-class snapshot before a new course replaces an existing one.
+    if (
+      (event.type === 'START_PLANNING' || event.type === 'START_INSTANT_TEACHING' || event.type === 'ABORT_COURSE')
+      && current.outline !== null
+      && current.phase !== 'IDLE'
+    ) {
+      this.brain.saveCourseSnapshot(session.id, current)
+    }
+
+    let enrichedEvent: CourseEvent = event
+    if (event.type === 'START_PLANNING') {
+      enrichedEvent = {
+        ...event,
+        startedAtSeq: event.startedAtSeq ?? Number(session.seq),
+      }
+    } else if (event.type === 'START_INSTANT_TEACHING') {
+      enrichedEvent = {
+        ...event,
+        startedAtSeq: event.startedAtSeq ?? Number(session.seq),
+        teachingStartedAt: event.teachingStartedAt ?? Date.now(),
+      }
+    } else if (event.type === 'COMMIT_OUTLINE') {
+      enrichedEvent = {
+        ...event,
+        teachingStartedAt: event.teachingStartedAt ?? Date.now(),
+      }
+    }
+
+    const result = transitionCourseState(current, enrichedEvent, this.config)
+    const eventSeq = appendPluginRecord(session, COURSE_STATE_RECORD, {
       version: 2,
-      eventType: event.type,
+      eventType: enrichedEvent.type,
       state: compactCourseStateForRecord(projected, result.state),
       ...(callId === undefined || callId.length === 0 ? {} : { callId }),
     })
-    this.brain.syncCourseState(session.id, result.state, event.type)
-    return result
+
+    if (enrichedEvent.type === 'STAGE_MUTATION' && enrichedEvent.tool === 'stage_present') {
+      const tracked = this.inFlightPresentModules.get(session.id)
+      if (tracked !== undefined && tracked.moduleId === enrichedEvent.payload.moduleId.trim()) {
+        this.inFlightPresentModules.delete(session.id)
+      }
+    } else if (enrichedEvent.type === 'COMPLETE_COURSE' || enrichedEvent.type === 'ABORT_COURSE') {
+      this.inFlightPresentModules.delete(session.id)
+    }
+
+    this.brain.syncCourseState(session.id, result.state, enrichedEvent.type)
+
+    if (
+      (enrichedEvent.type === 'COMMIT_OUTLINE' || enrichedEvent.type === 'START_INSTANT_TEACHING')
+      && result.state.outline !== null
+    ) {
+      this.tryRenameSessionTitle(session, result.state.outline.title)
+    }
+
+    return {
+      ...result,
+      eventSeq,
+    }
+  }
+
+  private tryRenameSessionTitle(session: Session, title: string): void {
+    const normalized = title.trim()
+    if (normalized.length === 0) return
+    const sessionTitle = getOptionalSessionTitle(this.ownerCtx)
+    if (sessionTitle === undefined) return
+    try {
+      sessionTitle.rename(session, normalized)
+    } catch (error: unknown) {
+      this.ctx.logger.warn(`course: failed to rename session "${session.id}" to "${normalized}": ${String(error)}`)
+    }
   }
 
   /**
@@ -1031,6 +1211,11 @@ export class CourseService extends Service {
           }
           throw new CourseError('raiseHand aborted', 'COURSE_FORK_FAILED')
         }
+        const trackedPresent = this.inFlightPresentModules.get(session.id)
+        const interruptedPresentModuleId = trackedPresent !== undefined
+          && current.stage?.modules[trackedPresent.moduleId] === undefined
+          ? trackedPresent.moduleId
+          : undefined
         const result = this.dispatch(session, {
           type: 'RAISE_HAND',
           qaSessionId: resolvedQaSessionId,
@@ -1041,6 +1226,7 @@ export class CourseService extends Service {
           answerStatus: 'streaming',
           ...(input.simParamsSnapshot === undefined ? {} : { simParamsSnapshot: input.simParamsSnapshot }),
           audioOffsetMs: input.audioOffsetMs,
+          ...(interruptedPresentModuleId === undefined ? {} : { interruptedPresentModuleId }),
         })
         if (forkedHandle !== undefined) {
           const prior = this.activeQaHandles.get(session.id)
@@ -1104,6 +1290,7 @@ export class CourseService extends Service {
    */
   resumeFromQa(session: Session, input: ResumeFromQaInput): Promise<CourseTransitionResult> {
     return this.runSerialized(session, async () => {
+      const interruptedModuleId = this.getState(session).activeQa?.interruptedPresentModuleId
       const result = this.dispatch(session, {
         type: 'RESUME_FROM_QA',
         qaSessionId: input.qaSessionId,
@@ -1111,14 +1298,23 @@ export class CourseService extends Service {
       })
       await this.disposeActiveQaHandle(session.id, input.qaSessionId)
       const wasInterrupted = this.qaInterruptedSessions.delete(session)
+      const trackedPresent = this.inFlightPresentModules.get(session.id)
+      const resolvedInterruptedModuleId = interruptedModuleId ?? (
+        trackedPresent !== undefined && result.state.stage?.modules[trackedPresent.moduleId] === undefined
+          ? trackedPresent.moduleId
+          : undefined
+      )
+      this.inFlightPresentModules.delete(session.id)
       const note = input.summaryNote?.trim()
       const agent = this.ctx.get('agents')?.get(session.id)
       if (agent !== undefined && result.nextPhase === 'TEACHING') {
-        if (wasInterrupted) {
-          let text = '[Course QA resolved] Learner returned to class. If a stage_present call was interrupted when the learner raised their hand, re-present that module before calling speak_beat for it; otherwise continue teaching from the paused beat.'
-          if (note !== undefined && note.length > 0) {
-            text = `[Course QA resolved] ${note} If a stage_present call was interrupted when the learner raised their hand, re-present that module before calling speak_beat for it; otherwise continue teaching from the paused beat.`
-          }
+        if (wasInterrupted || resolvedInterruptedModuleId !== undefined) {
+          const resumeCue = resolvedInterruptedModuleId !== undefined
+            ? `The stage_present call for module "${resolvedInterruptedModuleId}" was interrupted when the learner raised their hand. Re-present module "${resolvedInterruptedModuleId}" via stage_present before calling speak_beat for it.`
+            : 'If a stage_present call was interrupted when the learner raised their hand, re-present that module before calling speak_beat for it; otherwise continue teaching from the paused beat.'
+          const text = note !== undefined && note.length > 0
+            ? `[Course QA resolved] ${note} ${resumeCue}`
+            : `[Course QA resolved] Learner returned to class. ${resumeCue}`
           agent.followup(createUserMessage({
             content: [{ type: 'text', text }],
             source: { kind: 'course', reason: 'qa-resume' },
@@ -1206,20 +1402,174 @@ export class CourseService extends Service {
   }
 
   /**
-   * Generate a take-away export artifact (`markdown`, `anki_csv`, or `offline_html`) from the Session's course state.
+   * Generate a take-away export artifact (`markdown`, `anki_csv`, or `offline_html`) from the
+   * Session's active course state or a persisted historical `courseId` snapshot.
    * @param session - target Session.
    * @param format - desired export format.
    * @param language - optional BCP-47 language tag for localized headings and chrome.
+   * @param courseId - optional historical courseId in a multi-course Session.
    * @returns downloadable filename, MIME type, and file content.
    */
-  exportCourse(session: Session, format: CourseExportFormat, language?: string): CourseExportValue {
-    const state = this.getState(session)
-    const extraCards = this.brain.getCardsForSession(session.id)
-    return buildCourseExportArtifact(state, format, language, extraCards)
+  exportCourse(
+    session: Session,
+    format: CourseExportFormat,
+    language?: string,
+    courseId?: string,
+  ): CourseExportValue {
+    const liveState = this.getState(session)
+    const useHistorical = courseId !== undefined
+      && courseId.trim().length > 0
+      && liveState.outline?.courseId !== courseId
+    const targetState = useHistorical
+      ? (this.brain.getCourseSnapshot(session.id, courseId) ?? liveState)
+      : liveState
+    const extraCards = useHistorical
+      ? this.brain.getCardsForCourse(session.id, courseId)
+      : this.brain.getCardsForSession(session.id)
+    return buildCourseExportArtifact(targetState, format, language, extraCards)
   }
 
   /**
-   * Transcribe recorded learner speech via Host `ctx.speechToText`.
+   * Resolve a historical or active after-class course snapshot for `(sessionId, courseId)`
+   * so reopening an older course in a multi-course Session shows that exact course's
+   * outline, beats, notes, mindmap, and flashcards instead of the Session's newest course.
+   * @param sessionId - Session that hosted the course.
+   * @param courseId - target course identifier.
+   * @returns snapshot payload with `found: true` when recovered from live projection, persisted snapshot, session log, or library metadata.
+   */
+  async getCourseSnapshot(sessionId: SessionId, courseId: string): Promise<CourseHistoricalSnapshot> {
+    const trimmedCourseId = courseId.trim()
+    if (trimmedCourseId.length === 0) {
+      throw new CourseError('courseId must be a non-empty string', 'COURSE_INVALID_INPUT')
+    }
+    const entry = this.brain.getLibraryEntry(sessionId, trimmedCourseId)
+    const liveSession = this.ctx.get('sessions')?.get(sessionId)
+    const liveState = liveSession === undefined ? undefined : this.getState(liveSession)
+    if (liveState !== undefined && liveState.outline?.courseId === trimmedCourseId) {
+      const flashcards: readonly CourseSnapshotFlashcard[] = extractCourseFlashcards(
+        liveState,
+        this.brain.getCardsForCourse(sessionId, trimmedCourseId),
+      )
+      return {
+        found: true,
+        sessionId,
+        courseId: trimmedCourseId,
+        isHistorical: false,
+        state: liveState,
+        flashcards,
+        ...(entry === undefined ? {} : { entry }),
+      }
+    }
+
+    const persisted = this.brain.getCourseSnapshot(sessionId, trimmedCourseId)
+    if (persisted !== undefined) {
+      const flashcards: readonly CourseSnapshotFlashcard[] = extractCourseFlashcards(
+        persisted,
+        this.brain.getCardsForCourse(sessionId, trimmedCourseId),
+      )
+      return {
+        found: true,
+        sessionId,
+        courseId: trimmedCourseId,
+        isHistorical: true,
+        state: persisted,
+        flashcards,
+        ...(entry === undefined ? {} : { entry }),
+      }
+    }
+
+    if (liveSession !== undefined && typeof liveSession.readEvents === 'function') {
+      const events = await liveSession.readEvents()
+      const folded = foldHistoricalCourseFromEvents(events, trimmedCourseId)
+      if (folded !== null) {
+        this.brain.saveCourseSnapshot(sessionId, folded)
+        const flashcards: readonly CourseSnapshotFlashcard[] = extractCourseFlashcards(
+          folded,
+          this.brain.getCardsForCourse(sessionId, trimmedCourseId),
+        )
+        return {
+          found: true,
+          sessionId,
+          courseId: trimmedCourseId,
+          isHistorical: true,
+          state: folded,
+          flashcards,
+          ...(entry === undefined ? {} : { entry }),
+        }
+      }
+    }
+
+    if (entry !== undefined) {
+      const minimalState: CourseState = {
+        ...createInitialCourseState(entry.summary ?? null),
+        phase: entry.phase,
+        ...(entry.pedagogyMode === undefined ? {} : { pedagogyMode: entry.pedagogyMode }),
+        planningTopic: entry.topic,
+        outline: {
+          courseId: entry.courseId,
+          title: entry.title,
+          topic: entry.topic,
+          beatsCount: Math.max(1, entry.totalBeats),
+          verifiedArtifacts: [],
+        },
+      }
+      const flashcards = this.brain.getCardsForCourse(sessionId, trimmedCourseId)
+      return {
+        found: true,
+        sessionId,
+        courseId: trimmedCourseId,
+        isHistorical: true,
+        state: minimalState,
+        flashcards,
+        entry,
+      }
+    }
+
+    return {
+      found: false,
+      sessionId,
+      courseId: trimmedCourseId,
+      isHistorical: true,
+      flashcards: [],
+    }
+  }
+
+  /**
+   * Prompt an idle tutor agent when a course entered `TEACHING` (or `PLANNING`) without
+   * presenting beat 1, enabling stalled-course recovery from the Course Stage UI.
+   * @param session - target course Session.
+   * @returns whether a recovery follow-up was queued on the Agent.
+   */
+  nudgeStalledCourse(session: Session): Promise<CourseNudgeStalledValue> {
+    return this.runSerialized(session, () => {
+      const current = this.getState(session)
+      const isStalledTeaching = current.phase === 'TEACHING' && current.beats.length === 0
+      const isStalledPlanning = current.phase === 'PLANNING'
+      if (!isStalledTeaching && !isStalledPlanning) {
+        return { nudged: false, phase: current.phase, reason: 'not-stalled' as const }
+      }
+      const agent = this.ctx.get('agents')?.get(session.id)
+      if (agent === undefined) {
+        return { nudged: false, phase: current.phase, reason: 'agent-unavailable' as const }
+      }
+      if (agent.status === 'running') {
+        return { nudged: false, phase: current.phase, reason: 'agent-running' as const }
+      }
+      const topicLabel = current.outline?.title ?? current.planningTopic ?? 'the active course'
+      const text = isStalledTeaching
+        ? `[Course] The stage for "${topicLabel}" is waiting for beat 1. Present the opening visual module via stage_present and deliver beat 1 via speak_beat now.`
+        : `[Course] The lesson plan for "${topicLabel}" is still waiting. Finish preparing the outline and call course_commit_outline to begin teaching beat 1.`
+      agent.followup(createUserMessage({
+        content: [{ type: 'text', text }],
+        source: { kind: 'course', reason: 'stalled-nudge' },
+      }))
+      return { nudged: true, phase: current.phase }
+    })
+  }
+
+  /**
+   * Transcribe recorded learner speech via Host `ctx.speechToText`, subject to
+   * sliding-window rate limiting and WAV container validation.
    * @param request - base64-encoded WAV audio and optional language hint.
    * @param signal - cancellation signal.
    * @returns transcribed text and timing metadata.
@@ -1231,7 +1581,45 @@ export class CourseService extends Service {
     return transcribeHostVoice(this.ownerCtx, request, signal, {
       maxWavBytes: this.config.sttMaxWavBytes,
       maxDurationSeconds: this.config.sttMaxDurationSeconds,
+      rateLimiter: this.sttRateLimiter,
     })
+  }
+
+  /**
+   * Delete one learner memory item (`analogy`, `errorNote`, `flashcard`, `masteryNode`, or `course`)
+   * from Personal Learning Brain.
+   * @param request - discriminated entry target.
+   * @returns whether a matching entry was removed.
+   */
+  deleteBrainEntry(request: CourseDeleteBrainEntryRequest): Promise<CourseDeleteBrainEntryValue> {
+    return this.brain.deleteEntry(request)
+  }
+
+  /**
+   * Erase all Personal Learning Brain data and cancel any plugin-managed scheduled review
+   * reminders in `ctx.schedule`.
+   * @returns cleared confirmation and count of cancelled review schedules.
+   */
+  async clearBrain(): Promise<CourseClearBrainValue> {
+    const { trackedScheduleIds } = await this.brain.clearAll()
+    let cancelledSchedules = 0
+    const schedule = this.ownerCtx.get('schedule')
+    if (schedule !== undefined && typeof schedule.edit === 'function') {
+      for (const id of trackedScheduleIds) {
+        try {
+          const outcome = await schedule.edit({
+            id: brandString<ScheduleId>(id),
+            action: 'delete',
+          })
+          if ('deleted' in outcome) {
+            cancelledSchedules += 1
+          }
+        } catch (error: unknown) {
+          this.ctx.logger.warn(`course: failed to cancel review schedule "${id}" during clearBrain: ${String(error)}`)
+        }
+      }
+    }
+    return { cleared: true, cancelledSchedules }
   }
 
   /**
@@ -1284,19 +1672,19 @@ export class CourseService extends Service {
   }
 
   /**
-   * Schedule a spaced-repetition micro-review reminder via Host `ctx.schedule`, embedding
-   * top due FSRS cards and prior misconception notes from `course-brain` so the fired
-   * reminder launches a focused 3-minute review session with original context.
+   * Schedule or update a spaced-repetition micro-review reminder via Host `ctx.schedule`.
+   * Uses a stable, data-free prompt directing the agent to fetch currently due FSRS cards
+   * at runtime (never embedding card contents or error notes), and matches/edits an existing
+   * daily reminder strictly by the `reviewScheduleId` persisted in `course_brain` global state.
    * @param request - schedule timing (explicit `scheduledAt`, `dailyTime`+`timeZone`, or next due card).
    * @param signal - optional cancellation signal.
-   * @returns schedule receipt or graceful `schedule-unavailable` status when `ctx.schedule` is unmounted.
+   * @returns schedule receipt (`updated: true` when edited in place) or `schedule-unavailable`.
    */
   async scheduleReview(
     request: CourseScheduleReviewRequest,
     signal?: AbortSignal,
   ): Promise<CourseScheduleReviewValue> {
     const dueCards = this.brain.getDueCards()
-    const errorNotes = this.brain.getErrorNotes(request.sourceSessionId)
     const title = request.title?.trim() || 'Course Spaced-Repetition Review'
     const schedule = this.ownerCtx.get('schedule')
     if (schedule === undefined) {
@@ -1308,24 +1696,12 @@ export class CourseService extends Service {
       }
     }
 
-    const cardPreview = dueCards
-      .slice(0, 5)
-      .map((card, i) => `${i + 1}. ${card.front} -> ${card.back}`)
-      .join('\n')
-    const errorPreview = errorNotes.length > 0
-      ? `\nPrior stuck points to revisit:\n${errorNotes.map(n => `- ${n}`).join('\n')}`
-      : ''
-    const prompt = [
-      `[Course Micro-Review · FSRS Spaced Repetition] Run a focused 3-minute interactive review (${dueCards.length} cards due).`,
-      'Start immediately in drill or socratic mode with practice_cards and progressive hints.',
-      ...(cardPreview.length > 0 ? ['', 'Due review cards:', cardPreview] : []),
-      ...(errorPreview.length > 0 ? [errorPreview] : []),
-    ].join('\n')
-
+    const prompt = REVIEW_SCHEDULE_PROMPT
     const rawDaily = request.dailyTime?.trim() ?? ''
     const normalizedDaily = /^\d{2}:\d{2}$/.test(rawDaily) ? `${rawDaily}:00` : rawDaily
     const resolvedTimeZone = request.timeZone?.trim() || 'UTC'
-    const timing = normalizedDaily.length > 0
+    const isDaily = normalizedDaily.length > 0
+    const timing = isDaily
       ? {
         kind: 'daily' as const,
         daily: {
@@ -1338,27 +1714,42 @@ export class CourseService extends Service {
         at: request.scheduledAt?.trim()
           || new Date(Math.max(Date.now() + 60_000, Date.parse(dueCards[0]?.dueAt ?? '') || (Date.now() + 86_400_000))).toISOString(),
       }
-    if (normalizedDaily.length > 0 && typeof schedule.list === 'function') {
-      const existingList = await schedule.list({ active: true })
-      const matching = existingList.items.find(entry =>
-        entry.kind === 'daily'
-        && (entry.title === title || entry.prompt.startsWith('[Course Micro-Review · FSRS Spaced Repetition]')),
-      )
-      if (matching !== undefined && matching.kind === 'daily') {
-        if (matching.time.slice(0, 8) === normalizedDaily.slice(0, 8) && matching.timeZone === resolvedTimeZone) {
-          return {
-            scheduled: true,
-            scheduleId: matching.id,
-            scheduledAt: matching.scheduledAt,
-            title: matching.title,
-            dueCardCount: dueCards.length,
-            alreadyExists: true,
+
+    if (isDaily) {
+      const savedScheduleId = this.brain.getReviewScheduleId()
+      if (savedScheduleId !== undefined) {
+        let existing: ScheduleCatalogEntry | undefined
+        if (typeof schedule.list === 'function') {
+          const activeList = await schedule.list({ active: true })
+          existing = activeList.items.find(entry => entry.id === savedScheduleId)
+        } else if (typeof schedule.view === 'function') {
+          const viewed = await schedule.view({ id: brandString<ScheduleId>(savedScheduleId) })
+          if ('scheduledAt' in viewed && viewed.status === 'active') {
+            existing = viewed
           }
         }
-        if (typeof schedule.edit === 'function') {
+
+        if (existing !== undefined && existing.kind === 'daily') {
+          if (existing.time.slice(0, 8) === normalizedDaily.slice(0, 8) && existing.timeZone === resolvedTimeZone) {
+            return {
+              scheduled: true,
+              scheduleId: existing.id,
+              scheduledAt: existing.scheduledAt,
+              title: existing.title,
+              dueCardCount: dueCards.length,
+              alreadyExists: true,
+              updated: false,
+            }
+          }
+          if (typeof schedule.edit !== 'function') {
+            throw new CourseError(
+              'Host schedule service does not support editing existing daily review schedules',
+              'COURSE_INVALID_INPUT',
+            )
+          }
           const updated = await schedule.edit(
             {
-              id: matching.id,
+              id: existing.id,
               action: 'update',
               patch: {
                 title,
@@ -1372,16 +1763,23 @@ export class CourseService extends Service {
             request.sourceSessionId,
             signal,
           )
-          if ('scheduledAt' in updated) {
-            return {
-              scheduled: true,
-              scheduleId: updated.id,
-              scheduledAt: updated.scheduledAt,
-              title: updated.title,
-              dueCardCount: dueCards.length,
-            }
+          if (!('scheduledAt' in updated)) {
+            throw new CourseError(
+              `failed to update existing daily review schedule "${existing.id}"`,
+              'COURSE_INVALID_INPUT',
+            )
+          }
+          return {
+            scheduled: true,
+            scheduleId: updated.id,
+            scheduledAt: updated.scheduledAt,
+            title: updated.title,
+            dueCardCount: dueCards.length,
+            updated: true,
           }
         }
+        // Previously saved schedule was removed or ended outside the plugin; clear stale pointer before creating.
+        await this.brain.removeReviewScheduleId(savedScheduleId)
       }
     }
 
@@ -1397,13 +1795,73 @@ export class CourseService extends Service {
       request.sourceSessionId,
       signal,
     )
+    await this.brain.recordReviewScheduleId(created.id, isDaily)
     return {
       scheduled: true,
       scheduleId: created.id,
       scheduledAt: created.scheduledAt,
       title: created.title,
       dueCardCount: dueCards.length,
+      updated: false,
     }
+  }
+
+  /**
+   * List active spaced-repetition review schedules managed by this plugin.
+   * Only returns schedules whose IDs are persisted in `course-brain` (never user-owned tasks).
+   * @returns schedule availability and active plugin-managed schedules.
+   */
+  async listReviewSchedules(): Promise<CourseListReviewSchedulesValue> {
+    const schedule = this.ownerCtx.get('schedule')
+    if (schedule === undefined || typeof schedule.list !== 'function') {
+      return { available: false, schedules: [] }
+    }
+    const trackedIds = new Set(this.brain.getTrackedScheduleIds())
+    if (trackedIds.size === 0) {
+      return { available: true, schedules: [] }
+    }
+    const activeList = await schedule.list({ active: true })
+    const matched = activeList.items
+      .filter(entry => trackedIds.has(entry.id))
+      .map(mapScheduleEntryToReviewItem)
+    return {
+      available: true,
+      schedules: matched,
+    }
+  }
+
+  /**
+   * Cancel one plugin-managed spaced-repetition review schedule by its persisted ID.
+   * Refuses IDs not tracked in `course-brain` so user-owned Host schedules cannot be deleted.
+   * @param scheduleId - schedule identifier to delete.
+   * @param signal - optional cancellation signal.
+   * @returns cancellation receipt or reason (`schedule-unavailable` / `not-found`).
+   */
+  async cancelReviewSchedule(
+    scheduleId: string,
+    signal?: AbortSignal,
+  ): Promise<CourseCancelReviewScheduleValue> {
+    const trimmedId = scheduleId.trim()
+    if (trimmedId.length === 0) {
+      throw new CourseError('scheduleId must be a non-empty string', 'COURSE_INVALID_INPUT')
+    }
+    const schedule = this.ownerCtx.get('schedule')
+    if (schedule === undefined || typeof schedule.edit !== 'function') {
+      return { cancelled: false, scheduleId: trimmedId, reason: 'schedule-unavailable' }
+    }
+    if (!this.brain.hasTrackedScheduleId(trimmedId)) {
+      return { cancelled: false, scheduleId: trimmedId, reason: 'not-found' }
+    }
+    const result = await schedule.edit(
+      { id: brandString<ScheduleId>(trimmedId), action: 'delete' },
+      undefined,
+      signal,
+    )
+    await this.brain.removeReviewScheduleId(trimmedId)
+    if ('deleted' in result) {
+      return { cancelled: true, scheduleId: trimmedId }
+    }
+    return { cancelled: false, scheduleId: trimmedId, reason: 'not-found' }
   }
 
   /**
@@ -1436,10 +1894,10 @@ export class CourseService extends Service {
 
   /**
    * Publish a live Co-Study classroom link via optional `ctx.liveshareShares` with
-   * `sessionMode: 'view'` and `allowsFork: true` so co-learners follow the teacher's live
-   * stage in sync while every participant's Raise-Hand Q&A fork stays strictly isolated.
+   * `sessionMode: 'view'`, explicit opt-in `allowsFork` (default `false`), and bounded
+   * TTL (default `120` minutes, never infinite by default).
    * @param session - active course Session.
-   * @param request - optional display title and TTL minutes.
+   * @param request - optional display title, TTL minutes, and explicit `allowsFork` opt-in.
    * @returns created share link metadata.
    */
   async shareCoStudyClassroom(
@@ -1455,18 +1913,23 @@ export class CourseService extends Service {
       || state.outline?.title
       || state.planningTopic
       || 'Interactive Course Classroom'
+    const allowsFork = request.allowsFork === true
+    const ttlMinutes = request.ttlMinutes ?? this.config.coStudyDefaultTtlMinutes
+    if (!Number.isFinite(ttlMinutes) || ttlMinutes <= 0) {
+      throw new CourseError('ttlMinutes must be a positive finite number', 'COURSE_INVALID_INPUT')
+    }
     const created = await shares.create({
       sessionId: session.id,
       sessionTitle,
-      allowsFork: true,
+      allowsFork,
       sessionMode: 'view',
-      ...(request.ttlMinutes === undefined ? {} : { ttlMinutes: request.ttlMinutes }),
+      ttlMinutes: Math.round(ttlMinutes),
     })
     return {
       shareId: created.shareId,
       link: created.link,
       sessionId: created.sessionId,
-      allowsFork: true,
+      allowsFork,
       sessionMode: created.sessionMode,
       online: true,
     }

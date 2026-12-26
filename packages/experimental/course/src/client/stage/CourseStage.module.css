@@ -1455,13 +1455,57 @@
 
 /* ---------- Narrow Container Adaptations ---------- */
 
-@container (max-width: 639px) {
+@container (max-width: 760px) {
+  .topBar {
+    flex-wrap: nowrap;
+    height: 40px;
+    padding: 0 8px 0 12px;
+    gap: 6px;
+  }
+
+  .layoutControl {
+    display: none;
+  }
+
+  .topIcons {
+    gap: 2px;
+  }
+
+  .topIcons .iconBtn {
+    width: 26px;
+    height: 26px;
+  }
+
+  .subBar {
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding: 4px 10px;
+  }
+
+  .viewSwitcher {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .modeTriggerBtn {
+    max-width: none;
+    padding: 0 6px;
+  }
+
+  .modeTriggerLabel {
+    display: none;
+  }
+
   .stageSplit,
   .stageSplit[data-populated-count='2'],
   .stageSplit[data-populated-count='2'][data-has-sim='true'],
-  .stageSplit[data-populated-count='3'] {
+  .stageSplit[data-populated-count='3'],
+  .dynamicLayoutSplitHorizontal,
+  .dynamicLayoutSplitVertical {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto;
+    grid-template-rows: none;
+    grid-auto-rows: minmax(min(320px, 70cqh), auto);
     overflow-y: auto;
   }
 
@@ -1470,20 +1514,12 @@
     grid-row: auto;
   }
 
-  .stageSplit .paneSlot {
+  .stageSplit .paneSlot,
+  .dynamicLayoutSplitHorizontal .paneSlot,
+  .dynamicLayoutSplitVertical .paneSlot {
+    min-height: min(320px, 70cqh);
     height: auto;
-    overflow: visible;
-  }
-
-  .subBar {
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 4px 10px;
-  }
-
-  .viewSwitcher {
-    flex-wrap: wrap;
-    overflow-x: visible;
+    overflow: auto;
   }
 }
 
@@ -1563,22 +1599,6 @@
 
   .raiseHandLabel {
     display: none;
-  }
-
-  .subBar {
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 4px 10px;
-  }
-
-  .viewSwitcher {
-    flex-wrap: wrap;
-    overflow-x: visible;
-  }
-
-  .modeTriggerBtn {
-    max-width: 140px;
-    padding: 0 7px;
   }
 
   .steeringRow {
@@ -1860,40 +1880,42 @@
 }
 
 /* Final cascade overrides for narrow stage containers (1024px sidebar ~343px and 390px mobile). */
-@container (max-width: 639px) {
+@container (max-width: 760px) {
+  .topBar {
+    flex-wrap: nowrap;
+    height: 40px;
+    padding: 0 8px 0 12px;
+    gap: 6px;
+  }
+
+  .layoutControl {
+    display: none;
+  }
+
   .subBar {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 6px;
     padding: 4px 10px;
   }
 
   .viewSwitcher {
-    flex-wrap: wrap;
-    overflow-x: visible;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .modeTriggerBtn {
+    max-width: none;
+    padding: 0 6px;
+  }
+
+  .modeTriggerLabel {
+    display: none;
   }
 }
 
 @container (max-width: 480px) {
-  .topBar {
-    flex-wrap: wrap;
-    height: auto;
-    min-height: 36px;
-    padding: 4px 8px 4px 12px;
-    gap: 4px 6px;
-  }
-
-  .topLeft {
-    order: 1;
-    flex: 1 1 0;
-    min-width: 0;
-  }
-
-  .topRight {
-    display: contents;
-  }
-
   .topIcons {
-    order: 2;
     gap: 2px;
   }
 
@@ -1902,21 +1924,13 @@
     height: 24px;
   }
 
-  .layoutControl {
-    order: 3;
-    flex: 1 0 100%;
-  }
-
   .subBar {
-    flex-wrap: wrap;
     gap: 4px;
     padding: 3px 8px;
   }
 
   .viewSwitcher {
     gap: 2px;
-    flex-wrap: wrap;
-    overflow-x: visible;
   }
 
   .viewTab {
@@ -1926,11 +1940,172 @@
 
   .modeTriggerBtn {
     height: 22px;
-    max-width: 112px;
-    padding: 0 6px;
+    padding: 0 5px;
   }
 
   .narrowLayoutNote {
     padding: 3px 10px;
   }
+}
+
+/* ---------- Historical Review, Stalled Course Recovery & Co-Study Disclosure ---------- */
+
+.historicalBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+  flex: none;
+  padding: 8px 14px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 8%, var(--dsw-alias-bg-layer-1));
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-primary);
+}
+
+.historicalFallbackNote {
+  flex: none;
+  padding: 6px 14px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-card-fill);
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.selectionNotice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 520px;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: var(--dsw-radius-md);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, var(--dsw-alias-bg-layer-1));
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-primary);
+  box-sizing: border-box;
+}
+
+.stalledCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 480px;
+  padding: 20px;
+  box-sizing: border-box;
+  border-radius: var(--dsw-radius-xl);
+  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 35%, var(--dsw-alias-border-l2));
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.stalledActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.coStudyPopover {
+  position: absolute;
+  top: 48px;
+  right: 12px;
+  left: 12px;
+  z-index: 20;
+  max-width: 420px;
+  margin-left: auto;
+  padding: 14px 16px;
+  border-radius: var(--dsw-radius-xl);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: var(--dsw-elevation-prominent);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.coStudyHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.coStudyTitle {
+  margin: 0;
+  font: var(--dsw-font-s-strong-14);
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.coStudyIntro {
+  margin: 0;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.coStudyList {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.coStudyWarning {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--dsw-radius-sm);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);
+  font: var(--dsw-font-xxxs-11);
+  color: var(--dsw-alias-label-primary);
+}
+
+.coStudyOptions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.coStudyCheckbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+}
+
+.coStudyTtlRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.coStudySelect {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--dsw-radius-sm);
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xxs-12);
+}
+
+.coStudyActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
 }

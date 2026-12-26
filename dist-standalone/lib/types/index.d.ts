@@ -12,7 +12,7 @@ import type { Session, SessionId } from '@deepseek-ai/dsh-session';
 import { CourseBrainStore } from './brain-store.ts';
 import type { TtsBackend, TtsPreparedAudio, TtsSynthesizeRequest } from './tts-types.ts';
 import type { WidgetActionType, WidgetSnapshotImage } from './widget-protocol.ts';
-import type { BeatSpeaker, BeatSyncTarget, CheckpointAnchor, CheckpointKind, CheckpointOption, CodeApplyPatchPayload, CodeRunOutput, CourseBrainSnapshot, CourseConfig, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseEvent, CourseExportFormat, CourseExportValue, CourseOutlineChapter, CourseReviewCardRequest, CourseReviewCardValue, CourseRunLabValue, CourseScheduleReviewRequest, CourseScheduleReviewValue, CourseShareCoStudyRequest, CourseState, CourseSteeringSignal, CourseSubmitWidgetActionValue, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTransitionResult, CourseUpdateProfileRequest, CourseUpsertMasteryRequest, LearnerProfile, MasteryNode, MathAppendStepPayload, PedagogyMode, QaAnchor, QaAnswerStatus, SimParamValue, StageLayoutPayload, StageMountSimPayload, StagePatchPayload, StagePresentPayload, VerifiedArtifact } from './types.ts';
+import type { BeatSpeaker, BeatSyncTarget, CheckpointAnchor, CheckpointKind, CheckpointOption, CodeApplyPatchPayload, CodeRunOutput, CourseBrainSnapshot, CourseCancelReviewScheduleValue, CourseClearBrainValue, CourseConfig, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseDeleteBrainEntryRequest, CourseDeleteBrainEntryValue, CourseEvent, CourseExportFormat, CourseExportValue, CourseHistoricalSnapshot, CourseListReviewSchedulesValue, CourseNudgeStalledValue, CourseOutlineChapter, CourseReviewCardRequest, CourseReviewCardValue, CourseRunLabValue, CourseScheduleReviewRequest, CourseScheduleReviewValue, CourseShareCoStudyRequest, CourseState, CourseSteeringSignal, CourseSubmitWidgetActionValue, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTransitionResult, CourseUpdateProfileRequest, CourseUpsertMasteryRequest, LearnerProfile, MasteryNode, MathAppendStepPayload, PedagogyMode, QaAnchor, QaAnswerStatus, SimParamValue, StageLayoutPayload, StageMountSimPayload, StagePatchPayload, StagePresentPayload, VerifiedArtifact } from './types.ts';
 export type * from './types.ts';
 export { CourseError } from './errors.ts';
 export type { CourseErrorCode } from './errors.ts';
@@ -22,6 +22,8 @@ declare module '@deepseek-ai/cordis' {
         course: CourseService;
     }
 }
+/** Default time-to-live (minutes) applied to newly created co-study LiveShare links. */
+export declare const DEFAULT_CO_STUDY_TTL_MINUTES = 120;
 /** Input for {@link CourseService.startPlanning}. */
 export interface StartPlanningInput {
     readonly topic: string;
@@ -150,9 +152,11 @@ export declare class CourseService extends Service {
     private readonly ownerCtx;
     private readonly sessionLocks;
     private readonly qaInterruptedSessions;
+    private readonly inFlightPresentModules;
     private readonly activeQaHandles;
     private readonly pendingCleanups;
     private readonly config;
+    private readonly sttRateLimiter;
     /** Host TTS backend backed by optional `ctx.textToSpeech`. */
     readonly ttsBackend: TtsBackend;
     /** Cross-session Personal Learning Brain store backed by optional `ctx.storageDomain`. */
@@ -191,6 +195,7 @@ export declare class CourseService extends Service {
      * @returns transition result with previous/next phases and committed state.
      */
     dispatch(session: Session, event: CourseEvent, callId?: string): CourseTransitionResult;
+    private tryRenameSessionTitle;
     /**
      * Enter `PLANNING` from `IDLE` or `COMPLETED` for a new course topic.
      * @param session - target Session.
@@ -383,20 +388,52 @@ export declare class CourseService extends Service {
      */
     steerCourse(session: Session, signal: CourseSteeringSignal, note?: string): Promise<CourseTransitionResult>;
     /**
-     * Generate a take-away export artifact (`markdown`, `anki_csv`, or `offline_html`) from the Session's course state.
+     * Generate a take-away export artifact (`markdown`, `anki_csv`, or `offline_html`) from the
+     * Session's active course state or a persisted historical `courseId` snapshot.
      * @param session - target Session.
      * @param format - desired export format.
      * @param language - optional BCP-47 language tag for localized headings and chrome.
+     * @param courseId - optional historical courseId in a multi-course Session.
      * @returns downloadable filename, MIME type, and file content.
      */
-    exportCourse(session: Session, format: CourseExportFormat, language?: string): CourseExportValue;
+    exportCourse(session: Session, format: CourseExportFormat, language?: string, courseId?: string): CourseExportValue;
     /**
-     * Transcribe recorded learner speech via Host `ctx.speechToText`.
+     * Resolve a historical or active after-class course snapshot for `(sessionId, courseId)`
+     * so reopening an older course in a multi-course Session shows that exact course's
+     * outline, beats, notes, mindmap, and flashcards instead of the Session's newest course.
+     * @param sessionId - Session that hosted the course.
+     * @param courseId - target course identifier.
+     * @returns snapshot payload with `found: true` when recovered from live projection, persisted snapshot, session log, or library metadata.
+     */
+    getCourseSnapshot(sessionId: SessionId, courseId: string): Promise<CourseHistoricalSnapshot>;
+    /**
+     * Prompt an idle tutor agent when a course entered `TEACHING` (or `PLANNING`) without
+     * presenting beat 1, enabling stalled-course recovery from the Course Stage UI.
+     * @param session - target course Session.
+     * @returns whether a recovery follow-up was queued on the Agent.
+     */
+    nudgeStalledCourse(session: Session): Promise<CourseNudgeStalledValue>;
+    /**
+     * Transcribe recorded learner speech via Host `ctx.speechToText`, subject to
+     * sliding-window rate limiting and WAV container validation.
      * @param request - base64-encoded WAV audio and optional language hint.
      * @param signal - cancellation signal.
      * @returns transcribed text and timing metadata.
      */
     transcribeVoice(request: CourseTranscribeVoiceRequest, signal: AbortSignal): Promise<CourseTranscribeVoiceValue>;
+    /**
+     * Delete one learner memory item (`analogy`, `errorNote`, `flashcard`, `masteryNode`, or `course`)
+     * from Personal Learning Brain.
+     * @param request - discriminated entry target.
+     * @returns whether a matching entry was removed.
+     */
+    deleteBrainEntry(request: CourseDeleteBrainEntryRequest): Promise<CourseDeleteBrainEntryValue>;
+    /**
+     * Erase all Personal Learning Brain data and cancel any plugin-managed scheduled review
+     * reminders in `ctx.schedule`.
+     * @returns cleared confirmation and count of cancelled review schedules.
+     */
+    clearBrain(): Promise<CourseClearBrainValue>;
     /**
      * Read the current cross-session Personal Learning Brain snapshot (profile, mastery graph,
      * course library, and FSRS review cards).
@@ -422,14 +459,29 @@ export declare class CourseService extends Service {
      */
     reviewFlashcard(request: CourseReviewCardRequest): Promise<CourseReviewCardValue>;
     /**
-     * Schedule a spaced-repetition micro-review reminder via Host `ctx.schedule`, embedding
-     * top due FSRS cards and prior misconception notes from `course-brain` so the fired
-     * reminder launches a focused 3-minute review session with original context.
+     * Schedule or update a spaced-repetition micro-review reminder via Host `ctx.schedule`.
+     * Uses a stable, data-free prompt directing the agent to fetch currently due FSRS cards
+     * at runtime (never embedding card contents or error notes), and matches/edits an existing
+     * daily reminder strictly by the `reviewScheduleId` persisted in `course_brain` global state.
      * @param request - schedule timing (explicit `scheduledAt`, `dailyTime`+`timeZone`, or next due card).
      * @param signal - optional cancellation signal.
-     * @returns schedule receipt or graceful `schedule-unavailable` status when `ctx.schedule` is unmounted.
+     * @returns schedule receipt (`updated: true` when edited in place) or `schedule-unavailable`.
      */
     scheduleReview(request: CourseScheduleReviewRequest, signal?: AbortSignal): Promise<CourseScheduleReviewValue>;
+    /**
+     * List active spaced-repetition review schedules managed by this plugin.
+     * Only returns schedules whose IDs are persisted in `course-brain` (never user-owned tasks).
+     * @returns schedule availability and active plugin-managed schedules.
+     */
+    listReviewSchedules(): Promise<CourseListReviewSchedulesValue>;
+    /**
+     * Cancel one plugin-managed spaced-repetition review schedule by its persisted ID.
+     * Refuses IDs not tracked in `course-brain` so user-owned Host schedules cannot be deleted.
+     * @param scheduleId - schedule identifier to delete.
+     * @param signal - optional cancellation signal.
+     * @returns cancellation receipt or reason (`schedule-unavailable` / `not-found`).
+     */
+    cancelReviewSchedule(scheduleId: string, signal?: AbortSignal): Promise<CourseCancelReviewScheduleValue>;
     /**
      * Query optional Host `ctx.liveshareShares` availability and active co-study classroom links
      * for one course Session. Returns `{ available: false, activeShares: [] }` when LiveShare is unmounted.
@@ -439,10 +491,10 @@ export declare class CourseService extends Service {
     getCoStudyStatus(session: Session): Promise<CourseCoStudyStatus>;
     /**
      * Publish a live Co-Study classroom link via optional `ctx.liveshareShares` with
-     * `sessionMode: 'view'` and `allowsFork: true` so co-learners follow the teacher's live
-     * stage in sync while every participant's Raise-Hand Q&A fork stays strictly isolated.
+     * `sessionMode: 'view'`, explicit opt-in `allowsFork` (default `false`), and bounded
+     * TTL (default `120` minutes, never infinite by default).
      * @param session - active course Session.
-     * @param request - optional display title and TTL minutes.
+     * @param request - optional display title, TTL minutes, and explicit `allowsFork` opt-in.
      * @returns created share link metadata.
      */
     shareCoStudyClassroom(session: Session, request?: Omit<CourseShareCoStudyRequest, 'sessionId'>): Promise<CourseCoStudyShareInfo>;

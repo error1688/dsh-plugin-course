@@ -236,8 +236,16 @@ describe.skipIf(MODE === 'record')('web e2e: course Phase B universal stage acce
 
   async function pickLayout(name: 'Focus' | 'Split' | 'Gallery'): Promise<void> {
     const tab = stageRoot().getByRole('tab', { name, exact: true })
-    await tab.waitFor({ timeout: 10_000 })
-    await tab.click()
+    const moreMenuBtn = stageRoot().getByTestId('course-more-menu-button')
+    await moreMenuBtn.waitFor({ timeout: 10_000 })
+    if (await tab.isVisible()) {
+      await tab.click()
+      return
+    }
+    await moreMenuBtn.click()
+    const item = page.getByRole('menuitem', { name, exact: true })
+    await item.waitFor({ timeout: 10_000 })
+    await item.click()
   }
 
   it('1 · classical poem close reading with clickable annotations on the AnnotatedCanvas', async () => {
@@ -471,7 +479,17 @@ describe.skipIf(MODE === 'record')('web e2e: course Phase 4–8 legacy math/code
 
     // Legacy events keep the classic tri-pane (no dynamic-stage migration needed).
     expect(await stageRoot.getByTestId('course-dynamic-stage').count()).toBe(0)
-    await stageRoot.getByRole('tab', { name: 'Split', exact: true }).click()
+    const legacySplitTab = stageRoot.getByRole('tab', { name: 'Split', exact: true })
+    const legacyMoreMenuBtn = stageRoot.getByTestId('course-more-menu-button')
+    await legacyMoreMenuBtn.waitFor({ timeout: 10_000 })
+    if (await legacySplitTab.isVisible()) {
+      await legacySplitTab.click()
+    } else {
+      await legacyMoreMenuBtn.click()
+      const legacySplitItem = page.getByRole('menuitem', { name: 'Split', exact: true })
+      await legacySplitItem.waitFor({ timeout: 10_000 })
+      await legacySplitItem.click()
+    }
     const mathStep = stageRoot.locator(`section[aria-label="Math board"] [data-step-id="${LEGACY_MATH_STEP_ID}"]`)
     await mathStep.waitFor({ timeout: 15_000 })
     await expect.poll(() => mathStep.locator('.katex').count(), { timeout: 10_000 }).toBeGreaterThanOrEqual(1)

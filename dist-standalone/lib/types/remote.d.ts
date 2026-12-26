@@ -7,7 +7,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import { pcmFrames } from './tts-host.ts';
-import type { CourseAbortRequest, CourseBeatAudioFrame, CourseBrainSnapshot, CourseConfigureVoiceRequest, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseExportRequest, CourseExportValue, CourseGetCoStudyStatusRequest, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseResumeFromQaRequest, CourseReviewCardRequest, CourseReviewCardValue, CourseRunLabRequest, CourseRunLabValue, CourseScheduleReviewRequest, CourseScheduleReviewValue, CourseSetPedagogyModeRequest, CourseShareCoStudyRequest, CourseSkipCheckpointRequest, CourseStartRequest, CourseSteerRequest, CourseSttStatus, CourseSubmitCheckpointRequest, CourseSubmitLabRequest, CourseSubmitWidgetActionRequest, CourseSubmitWidgetActionValue, CourseSynthesizeBeatRequest, CourseSynthesizeSampleRequest, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTtsStatus, CourseUpdateOutlineChaptersRequest, CourseUpdateProfileRequest, CourseUpsertMasteryRequest, LearnerProfile, MasteryNode } from './types.ts';
+import type { CourseAbortRequest, CourseBeatAudioFrame, CourseBrainSnapshot, CourseCancelReviewScheduleRequest, CourseCancelReviewScheduleValue, CourseClearBrainValue, CourseConfigureVoiceRequest, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseDeleteBrainEntryRequest, CourseDeleteBrainEntryValue, CourseExportRequest, CourseExportValue, CourseGetCoStudyStatusRequest, CourseGetSnapshotRequest, CourseHistoricalSnapshot, CourseListReviewSchedulesValue, CourseNudgeStalledRequest, CourseNudgeStalledValue, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseResumeFromQaRequest, CourseReviewCardRequest, CourseReviewCardValue, CourseRunLabRequest, CourseRunLabValue, CourseScheduleReviewRequest, CourseScheduleReviewValue, CourseSetPedagogyModeRequest, CourseShareCoStudyRequest, CourseSkipCheckpointRequest, CourseStartRequest, CourseSteerRequest, CourseSttStatus, CourseSubmitCheckpointRequest, CourseSubmitLabRequest, CourseSubmitWidgetActionRequest, CourseSubmitWidgetActionValue, CourseSynthesizeBeatRequest, CourseSynthesizeSampleRequest, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTtsStatus, CourseUpdateOutlineChaptersRequest, CourseUpdateProfileRequest, CourseUpsertMasteryRequest, LearnerProfile, MasteryNode } from './types.ts';
 export { pcmFrames };
 declare module '@deepseek-ai/cordis' {
     interface Context {
@@ -106,11 +106,25 @@ export declare class CourseRemoteController extends TypertRemoteService {
      */
     steerCourse(request: CourseSteerRequest): Promise<CourseRemoteTransitionValue>;
     /**
-     * Export the Session's projected course content as Markdown notes, Anki CSV, or a self-contained offline HTML pack.
-     * @param request - target Session and export format.
+     * Export the Session's projected course content (or a historical `courseId` snapshot)
+     * as Markdown notes, Anki CSV, or a self-contained offline HTML pack.
+     * @param request - target Session, export format, optional language, and optional historical courseId.
      * @returns filename, MIME type, and file content.
      */
     exportCourse(request: CourseExportRequest): Promise<CourseExportValue>;
+    /**
+     * Fetch a historical or active after-class course snapshot for `(sessionId, courseId)`
+     * so reopening an older course in a multi-course Session displays that exact course.
+     * @param request - target Session id and course id.
+     * @returns compact after-class CourseState, flashcards, and library metadata.
+     */
+    getCourseSnapshot(request: CourseGetSnapshotRequest): Promise<CourseHistoricalSnapshot>;
+    /**
+     * Prompt an idle tutor agent to deliver beat 1 when a course stalled in `TEACHING` or `PLANNING`.
+     * @param request - target Session id.
+     * @returns whether a recovery follow-up was sent.
+     */
+    nudgeStalledCourse(request: CourseNudgeStalledRequest): Promise<CourseNudgeStalledValue>;
     /**
      * Stream Host speech-to-text availability so the Course Client can enable voice input.
      * @param signal - Client observation lifetime.
@@ -151,6 +165,18 @@ export declare class CourseRemoteController extends TypertRemoteService {
      */
     followBrain(signal: AbortSignal): AsyncIterable<CourseBrainSnapshot>;
     /**
+     * Delete one learner memory entry (`analogy`, `errorNote`, `flashcard`, `masteryNode`, or `course`)
+     * from Personal Learning Brain (`course-brain`).
+     * @param request - discriminated entry target.
+     * @returns whether a matching entry was removed.
+     */
+    deleteBrainEntry(request: CourseDeleteBrainEntryRequest): Promise<CourseDeleteBrainEntryValue>;
+    /**
+     * Erase all Personal Learning Brain records and cancel plugin-managed review schedules.
+     * @returns confirmation and cancelled schedule count.
+     */
+    clearBrain(): Promise<CourseClearBrainValue>;
+    /**
      * Update persistent learner profile and personal analogy preferences in `course-brain`.
      * @param request - partial profile fields.
      * @returns saved {@link LearnerProfile}.
@@ -169,12 +195,25 @@ export declare class CourseRemoteController extends TypertRemoteService {
      */
     reviewFlashcard(request: CourseReviewCardRequest): Promise<CourseReviewCardValue>;
     /**
-     * Create a spaced-repetition review reminder via optional Host `ctx.schedule`.
+     * Create or update a spaced-repetition review reminder via optional Host `ctx.schedule`.
+     * Scopes session resource authorization when `sourceSessionId` is provided and stays owner-only.
      * @param request - timing (`scheduledAt` or `dailyTime` + `timeZone`) and optional source session.
      * @param signal - cancellation signal.
      * @returns schedule receipt or `schedule-unavailable`.
      */
     scheduleReview(request: CourseScheduleReviewRequest, signal: AbortSignal): Promise<CourseScheduleReviewValue>;
+    /**
+     * List active plugin-managed spaced-repetition review schedules tracked in `course-brain`.
+     * @returns schedule availability and active plugin-managed review schedules.
+     */
+    listReviewSchedules(): Promise<CourseListReviewSchedulesValue>;
+    /**
+     * Cancel one plugin-managed spaced-repetition review schedule by persisted ID.
+     * @param request - target schedule id.
+     * @param signal - cancellation signal.
+     * @returns cancellation receipt.
+     */
+    cancelReviewSchedule(request: CourseCancelReviewScheduleRequest, signal: AbortSignal): Promise<CourseCancelReviewScheduleValue>;
     /**
      * Query optional LiveShare co-study availability and active classroom share links for one Session.
      * @param request - target course Session id.
@@ -182,8 +221,9 @@ export declare class CourseRemoteController extends TypertRemoteService {
      */
     getCoStudyStatus(request: CourseGetCoStudyStatusRequest): Promise<CourseCoStudyStatus>;
     /**
-     * Publish a LiveShare co-study classroom link (`allowsFork: true`, `sessionMode: 'view'`).
-     * @param request - target course Session id and optional title / TTL.
+     * Publish a LiveShare co-study classroom link (`sessionMode: 'view'`, `allowsFork: false` by default,
+     * bounded default TTL of 120 minutes).
+     * @param request - target course Session id and optional title / TTL / explicit `allowsFork` opt-in.
      * @returns created classroom share link metadata.
      */
     shareCoStudyClassroom(request: CourseShareCoStudyRequest): Promise<CourseCoStudyShareInfo>;

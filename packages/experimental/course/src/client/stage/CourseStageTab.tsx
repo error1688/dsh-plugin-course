@@ -25,6 +25,9 @@ import type {
   CourseCoStudyStatus,
   CourseExportFormat,
   CourseExportValue,
+  CourseHistoricalSnapshot,
+  CourseLibraryEntry,
+  CourseNudgeStalledValue,
   CourseOutlineChapter,
   CourseSteeringSignal,
   PedagogyMode,
@@ -39,7 +42,7 @@ import {
   type CourseStageTabInjected,
   type LiveQaHost,
 } from '../qa-live-session.ts'
-import type { CourseStartPreferences } from './CoursePanels.tsx'
+import type { CourseCoStudyShareOptions, CourseStartPreferences } from './CoursePanels.tsx'
 import { CourseStageView } from './CourseStage.tsx'
 import type { CourseVoiceTranscriber } from './CourseVoiceButton.tsx'
 import { isCourseStageTabParams, toRemoteQaAnchor } from './stage-helpers.ts'
@@ -69,13 +72,16 @@ function useOptionalSnapshot<T>(source: ObservableSnapshot<T> | undefined): T | 
 /**
  * Right-Sidebar tab body registered under `sidebar.right.pane.tab` with key
  * `@deepseek-ai/dsh-course`. Subscribes to the Session's `'course'` projection
- * via `useProjection('course')` and the active DSH theme via `useTheme(s => s.active)`,
- * wiring live `course` Remote actions and the embedded native Q&A child-session host.
+ * via `useProjection('course')`, Session running state via `useSession` / `useSessions`,
+ * and the active DSH theme via `useTheme(s => s.active)`, wiring live `course`
+ * Remote actions and the embedded native Q&A child-session host.
  * @param props - composed slot runtime, Session projection hook, theme hook, remote actions, and locale props.
  * @returns three-in-one course stage tab body.
  */
 export function CourseStageTab({
   useProjection,
+  useSession,
+  useSessions,
   useTheme,
   useTabInfo,
   SessionProvider,
@@ -99,6 +105,12 @@ export function CourseStageTab({
   t,
 }: CourseStageTabProps): ReactNode {
   const projection = useProjection('course')
+  const sessionRunningFromBinding = typeof useSession === 'function' ? useSession(s => s.running) : undefined
+  const hasSessionId = (sessionId as string | undefined) !== undefined
+  const sessionRunningFromList = typeof useSessions === 'function' && hasSessionId
+    ? useSessions(list => list.byId[sessionId]?.running)
+    : undefined
+  const sessionRunning = sessionRunningFromBinding ?? sessionRunningFromList
   const activeTheme = typeof useTheme === 'function' ? useTheme(s => s.active) : undefined
   const tabInfo = typeof useTabInfo === 'function' ? useTabInfo() : undefined
   const [remoteError, setRemoteError] = useState<string | null>(null)
@@ -120,6 +132,11 @@ export function CourseStageTab({
         ...(card.reading === undefined ? {} : { reading: card.reading }),
         tags: card.tags,
       }))
+  }, [brainSnapshot, sessionId])
+
+  const sessionLibraryEntries = useMemo<readonly CourseLibraryEntry[]>(() => {
+    if (brainSnapshot === undefined || (sessionId as string | undefined) === undefined) return []
+    return brainSnapshot.courses.filter(entry => entry.sessionId === sessionId)
   }, [brainSnapshot, sessionId])
 
   useEffect(() => {
@@ -174,10 +191,9 @@ export function CourseStageTab({
     [],
   )
 
-  const handleStartCourse = useCallback(
-    async (topic: string, preferences?: CourseStartPreferences) => {
-      /* v8 ignore next -- prop is only passed when courseActions is defined */
-      if (courseActions === undefined) return
+  const handleStartCourse = useMemo(() => {
+    if (courseActions === undefined) return undefined
+    return async (topic: string, preferences?: CourseStartPreferences) => {
       await runRemoteAction(() => courseActions.startCourse({
         topic,
         ...(preferences?.targetLevel === undefined ? {} : { targetLevel: preferences.targetLevel }),
@@ -185,32 +201,27 @@ export function CourseStageTab({
         ...(preferences?.startMode === undefined ? {} : { startMode: preferences.startMode }),
         ...(preferences?.pedagogyMode === undefined ? {} : { pedagogyMode: preferences.pedagogyMode }),
       }))
-    },
-    [courseActions, runRemoteAction],
-  )
+    }
+  }, [courseActions, runRemoteAction])
 
-  const handleUpdateOutlineChapters = useCallback(
-    async (chapters: readonly CourseOutlineChapter[], confirm: boolean) => {
-      const fn = courseActions?.updateOutlineChapters
-      /* v8 ignore next -- prop is only passed when updateOutlineChapters is defined */
-      if (fn === undefined) return
+  const handleUpdateOutlineChapters = useMemo(() => {
+    const fn = courseActions?.updateOutlineChapters
+    if (fn === undefined) return undefined
+    return async (chapters: readonly CourseOutlineChapter[], confirm: boolean) => {
       await runRemoteAction(() => fn(chapters, confirm))
-    },
-    [courseActions, runRemoteAction],
-  )
+    }
+  }, [courseActions?.updateOutlineChapters, runRemoteAction])
 
-  const handleRunLabCode = useCallback(
-    async (request: {
+  const handleRunLabCode = useMemo(() => {
+    const fn = courseActions?.runLabCode
+    if (fn === undefined) return undefined
+    return async (request: {
       readonly moduleId?: string | undefined
       readonly filePath: string
       readonly language: string
       readonly content: string
     }): Promise<CodeRunOutput> => {
-      /* v8 ignore next -- prop is only passed when runLabCode is defined */
-      if (courseActions?.runLabCode === undefined) {
-        return { stdout: '', stderr: t('code.runnerUnavailable'), exit_code: 1 }
-      }
-      const result = await courseActions.runLabCode({
+      const result = await fn({
         filePath: request.filePath,
         language: request.language,
         content: request.content,
@@ -220,22 +231,26 @@ export function CourseStageTab({
         setRemoteError(result.error.message)
         return { stdout: '', stderr: result.error.message, exit_code: 1 }
       }
+      if (result.value.runner === 'unavailable') {
+        const stderr = result.value.runOutput.stderr.length > 0
+          ? result.value.runOutput.stderr
+          : t('code.runnerUnavailable')
+        return { ...result.value.runOutput, stderr, exit_code: result.value.runOutput.exit_code || 1 }
+      }
       return result.value.runOutput
-    },
-    [courseActions, t],
-  )
+    }
+  }, [courseActions?.runLabCode, t])
 
-  const handleSubmitLabWork = useCallback(
-    async (request: {
+  const handleSubmitLabWork = useMemo(() => {
+    const fn = courseActions?.submitLabWork
+    if (fn === undefined) return undefined
+    return async (request: {
       readonly moduleId?: string | undefined
       readonly filePath: string
       readonly language: string
       readonly content: string
       readonly runOutput?: CodeRunOutput | undefined
     }) => {
-      const fn = courseActions?.submitLabWork
-      /* v8 ignore next -- prop is only passed when submitLabWork is defined */
-      if (fn === undefined) return
       await runRemoteAction(() => fn({
         filePath: request.filePath,
         language: request.language,
@@ -243,40 +258,34 @@ export function CourseStageTab({
         ...(request.moduleId === undefined ? {} : { moduleId: request.moduleId }),
         ...(request.runOutput === undefined ? {} : { runOutput: request.runOutput }),
       }))
-    },
-    [courseActions, runRemoteAction],
-  )
+    }
+  }, [courseActions?.submitLabWork, runRemoteAction])
 
-  const handleWidgetAction = useCallback(
-    async (event: WidgetActionEvent) => {
-      const fn = courseActions?.submitWidgetAction
-      /* v8 ignore next -- prop is only passed when submitWidgetAction is defined */
-      if (fn === undefined) return
+  const handleWidgetAction = useMemo(() => {
+    const fn = courseActions?.submitWidgetAction
+    if (fn === undefined) return undefined
+    return async (event: WidgetActionEvent) => {
       await runRemoteAction(() => fn({
         moduleId: event.moduleId,
         widgetType: event.widgetType,
         actionType: event.actionType,
         summary: event.summary,
-        /* v8 ignore next -- all built-in widgets always supply payload */
         ...(event.payload === undefined ? {} : { payload: event.payload }),
-        /* v8 ignore next -- whiteboard snapshot test covered separately */
         ...(event.snapshotImage === undefined ? {} : { snapshotImage: event.snapshotImage }),
       }))
-    },
-    [courseActions, runRemoteAction],
-  )
+    }
+  }, [courseActions?.submitWidgetAction, runRemoteAction])
 
-  const handleAbortCourse = useCallback(
-    async () => {
-      /* v8 ignore next -- prop is only passed when courseActions is defined */
-      if (courseActions === undefined) return
+  const handleAbortCourse = useMemo(() => {
+    if (courseActions === undefined) return undefined
+    return async () => {
       await runRemoteAction(() => courseActions.abortCourse(t('stage.abortConfirm')))
-    },
-    [courseActions, runRemoteAction, t],
-  )
+    }
+  }, [courseActions, runRemoteAction, t])
 
-  const handleRaiseHand = useCallback(
-    async (
+  const handleRaiseHand = useMemo(() => {
+    if (courseActions === undefined) return undefined
+    return async (
       anchor: QaAnchor,
       detail?: {
         readonly beatId?: string | undefined
@@ -285,8 +294,6 @@ export function CourseStageTab({
         readonly audioOffsetMs: number
       },
     ): Promise<boolean> => {
-      /* v8 ignore next -- prop is only passed when courseActions is defined */
-      if (courseActions === undefined) return false
       setRemoteError(null)
       raiseHandAbortRef.current?.abort()
       const controller = new AbortController()
@@ -296,10 +303,8 @@ export function CourseStageTab({
           {
             anchor: toRemoteQaAnchor(anchor),
             ...(detail?.beatId === undefined ? {} : { beatId: detail.beatId }),
-            /* v8 ignore next -- CourseRaiseHandPopover always supplies a question */
             ...(detail?.question === undefined ? {} : { question: detail.question }),
             ...(detail?.simParamsSnapshot === undefined ? {} : { simParamsSnapshot: detail.simParamsSnapshot }),
-            /* v8 ignore next -- CourseStage always supplies audioOffsetMs */
             audioOffsetMs: detail?.audioOffsetMs ?? 0,
           },
           controller.signal,
@@ -316,70 +321,77 @@ export function CourseStageTab({
         }
         return false
       }
-    },
-    [courseActions],
-  )
+    }
+  }, [courseActions])
 
-  const handleResumeFromQa = useCallback(
-    async (qaSessionId: string, summaryNote?: string) => {
-      /* v8 ignore next -- prop is only passed when courseActions is defined */
-      if (courseActions === undefined) return
+  const handleResumeFromQa = useMemo(() => {
+    if (courseActions === undefined) return undefined
+    return async (qaSessionId: string, summaryNote?: string) => {
       await runRemoteAction(() => courseActions.resumeFromQa(qaSessionId as SessionId, summaryNote))
-    },
-    [courseActions, runRemoteAction],
-  )
+    }
+  }, [courseActions, runRemoteAction])
 
-  const handleSubmitCheckpoint = useCallback(
-    async (checkpointId: string, answer: string, elapsedMs: number) => {
-      /* v8 ignore next -- prop is only passed when courseActions is defined */
-      if (courseActions === undefined) return
+  const handleSubmitCheckpoint = useMemo(() => {
+    if (courseActions === undefined) return undefined
+    return async (checkpointId: string, answer: string, elapsedMs: number) => {
       await runRemoteAction(() => courseActions.submitCheckpoint(checkpointId, answer, elapsedMs))
-    },
-    [courseActions, runRemoteAction],
-  )
+    }
+  }, [courseActions, runRemoteAction])
 
-  const handleSkipCheckpoint = useCallback(
-    async (checkpointId: string) => {
-      /* v8 ignore next -- prop is only passed when courseActions is defined */
-      if (courseActions === undefined) return
+  const handleSkipCheckpoint = useMemo(() => {
+    if (courseActions === undefined) return undefined
+    return async (checkpointId: string) => {
       await runRemoteAction(() => courseActions.skipCheckpoint(checkpointId))
-    },
-    [courseActions, runRemoteAction],
-  )
+    }
+  }, [courseActions, runRemoteAction])
 
-  const handleSetPedagogyMode = useCallback(
-    async (mode: PedagogyMode) => {
-      const fn = courseActions?.setPedagogyMode
-      /* v8 ignore next -- prop is only passed when setPedagogyMode is defined */
-      if (fn === undefined) return
+  const handleSetPedagogyMode = useMemo(() => {
+    const fn = courseActions?.setPedagogyMode
+    if (fn === undefined) return undefined
+    return async (mode: PedagogyMode) => {
       await runRemoteAction(() => fn(mode))
-    },
-    [courseActions, runRemoteAction],
-  )
+    }
+  }, [courseActions?.setPedagogyMode, runRemoteAction])
 
-  const handleSteerCourse = useCallback(
-    async (signal: CourseSteeringSignal, note?: string) => {
-      const fn = courseActions?.steerCourse
-      /* v8 ignore next -- prop is only passed when steerCourse is defined */
-      if (fn === undefined) return
+  const handleSteerCourse = useMemo(() => {
+    const fn = courseActions?.steerCourse
+    if (fn === undefined) return undefined
+    return async (signal: CourseSteeringSignal, note?: string) => {
       await runRemoteAction(() => fn(signal, note))
-    },
-    [courseActions, runRemoteAction],
-  )
+    }
+  }, [courseActions?.steerCourse, runRemoteAction])
+
+  const handleLoadCourseSnapshot = useMemo(() => {
+    const fn = courseActions?.getCourseSnapshot
+    if (fn === undefined) return undefined
+    return async (courseId: string): Promise<CourseHistoricalSnapshot | null> => {
+      const res = await runRemoteAction(() => fn(courseId))
+      if (res === null || !res.ok) return null
+      return res.value
+    }
+  }, [courseActions?.getCourseSnapshot, runRemoteAction])
+
+  const handleNudgeStalledCourse = useMemo(() => {
+    const fn = courseActions?.nudgeStalledCourse
+    if (fn === undefined) return undefined
+    return async (): Promise<CourseNudgeStalledValue | null> => {
+      const res = await runRemoteAction(() => fn())
+      if (res === null || !res.ok) return null
+      return res.value
+    }
+  }, [courseActions?.nudgeStalledCourse, runRemoteAction])
 
   const activeLanguage = t('settings.sampleLanguage')
   const handleExportCourse = useCallback(
-    async (format: CourseExportFormat): Promise<CourseExportValue> => {
+    async (format: CourseExportFormat, courseId?: string): Promise<CourseExportValue> => {
       if (courseActions?.exportCourse !== undefined) {
-        const result = await courseActions.exportCourse(format, activeLanguage)
+        const result = await courseActions.exportCourse(format, activeLanguage, courseId)
         if (result.ok) return result.value
         setRemoteError(result.error.message)
       }
-      /* v8 ignore next -- CourseStage only exposes export when a live projection exists */
       if (projection !== null && projection !== undefined) {
         return buildCourseExportArtifact(projection, format, activeLanguage, extraFlashcards)
       }
-      /* v8 ignore next -- unreachable when CourseStage exposes export */
       throw new CourseError('No active course to export', 'COURSE_INVALID_INPUT')
     },
     [courseActions, projection, activeLanguage, extraFlashcards],
@@ -395,18 +407,23 @@ export function CourseStageTab({
     }
   }, [courseActions?.transcribeVoice])
 
-  const handleShareCoStudy = useCallback(async (): Promise<CourseCoStudyShareInfo | null> => {
+  const handleShareCoStudy = useMemo(() => {
     const fn = courseActions?.shareCoStudyClassroom
-    /* v8 ignore next -- share button only renders when shareCoStudyClassroom is defined */
-    if (fn === undefined) return null
-    const res = await runRemoteAction(() => fn(projection?.outline?.title ?? projection?.planningTopic ?? undefined))
-    if (res === null || !res.ok) return null
-    setCoStudyStatus(prev => ({
-      available: true,
-      /* v8 ignore next -- share button only renders when coStudyStatus is populated */
-      activeShares: [res.value, ...(prev?.activeShares.filter(s => s.shareId !== res.value.shareId) ?? [])],
-    }))
-    return res.value
+    if (fn === undefined) return undefined
+    return async (options?: CourseCoStudyShareOptions): Promise<CourseCoStudyShareInfo | null> => {
+      const title = projection?.outline?.title ?? projection?.planningTopic ?? undefined
+      const res = await runRemoteAction(() => fn({
+        ...(title === undefined ? {} : { title }),
+        allowsFork: options?.allowsFork ?? false,
+        ttlMinutes: options?.ttlMinutes ?? 120,
+      }))
+      if (res === null || !res.ok) return null
+      setCoStudyStatus(prev => ({
+        available: true,
+        activeShares: [res.value, ...(prev?.activeShares.filter(s => s.shareId !== res.value.shareId) ?? [])],
+      }))
+      return res.value
+    }
   }, [courseActions?.shareCoStudyClassroom, projection?.outline?.title, projection?.planningTopic, runRemoteAction])
 
   const liveQaHost = useMemo<LiveQaHost | undefined>(() => {
@@ -424,9 +441,7 @@ export function CourseStageTab({
     return createHostStreamTtsBackend((request, signal) => synthesizeBeat(
       {
         beatId: request.beatId,
-        /* v8 ignore next -- CourseAudioPreferencesStore always supplies voiceMode */
         ...(request.voice === undefined ? {} : { voice: request.voice }),
-        /* v8 ignore next -- TtsQueue always supplies speechRate */
         ...(request.speechRate === undefined ? {} : { speechRate: request.speechRate }),
       },
       signal,
@@ -457,6 +472,8 @@ export function CourseStageTab({
   return (
     <CourseStageView
       projection={projection}
+      sessionRunning={sessionRunning}
+      sessionLibraryEntries={sessionLibraryEntries}
       extraFlashcards={extraFlashcards}
       theme={activeTheme}
       ttsBackend={liveTtsBackend}
@@ -465,25 +482,27 @@ export function CourseStageTab({
       hostTtsStatus={hostTtsStatus}
       hostSttStatus={hostSttStatus}
       onTranscribeVoice={handleTranscribeVoice}
-      onSetPedagogyMode={courseActions?.setPedagogyMode === undefined ? undefined : handleSetPedagogyMode}
-      onSteerCourse={courseActions?.steerCourse === undefined ? undefined : handleSteerCourse}
+      onSetPedagogyMode={handleSetPedagogyMode}
+      onSteerCourse={handleSteerCourse}
       onExportCourse={handleExportCourse}
+      onLoadCourseSnapshot={handleLoadCourseSnapshot}
+      onNudgeStalledCourse={handleNudgeStalledCourse}
       coStudyStatus={coStudyStatus}
-      onShareCoStudy={courseActions?.shareCoStudyClassroom === undefined ? undefined : handleShareCoStudy}
+      onShareCoStudy={handleShareCoStudy}
       onSignInForTts={canOpenSignIn ? openAccountSignIn : undefined}
-      onStartCourse={courseActions === undefined ? undefined : handleStartCourse}
-      onAbortCourse={courseActions === undefined ? undefined : handleAbortCourse}
-      onRaiseHand={courseActions === undefined ? undefined : handleRaiseHand}
-      onResumeFromQa={courseActions === undefined ? undefined : handleResumeFromQa}
-      onSubmitCheckpoint={courseActions === undefined ? undefined : handleSubmitCheckpoint}
-      onSkipCheckpoint={courseActions === undefined ? undefined : handleSkipCheckpoint}
-      onUpdateOutlineChapters={courseActions?.updateOutlineChapters === undefined ? undefined : handleUpdateOutlineChapters}
-      onRunLabCode={courseActions?.runLabCode === undefined ? undefined : handleRunLabCode}
-      onSubmitLabWork={courseActions?.submitLabWork === undefined ? undefined : handleSubmitLabWork}
+      onStartCourse={handleStartCourse}
+      onAbortCourse={handleAbortCourse}
+      onRaiseHand={handleRaiseHand}
+      onResumeFromQa={handleResumeFromQa}
+      onSubmitCheckpoint={handleSubmitCheckpoint}
+      onSkipCheckpoint={handleSkipCheckpoint}
+      onUpdateOutlineChapters={handleUpdateOutlineChapters}
+      onRunLabCode={handleRunLabCode}
+      onSubmitLabWork={handleSubmitLabWork}
       onOpenDocument={openDocumentResource}
       onOpenWeb={openWebInBrowser}
       onOpenTerminal={openTerminal}
-      onWidgetAction={courseActions?.submitWidgetAction === undefined ? undefined : handleWidgetAction}
+      onWidgetAction={handleWidgetAction}
       liveQaHost={liveQaHost}
       remoteError={remoteError}
       onDismissRemoteError={handleDismissRemoteError}

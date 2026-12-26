@@ -37,6 +37,61 @@ export interface TtsPlaybackEngine {
   play(audio: TtsPreparedAudio, signal: AbortSignal): TtsPlaybackHandle
 }
 
+/** Extended prepared audio carrying an optional disposer to release upstream streaming resources. */
+export type DisposableTtsPreparedAudio = TtsPreparedAudio & {
+  readonly dispose?: (() => void) | undefined
+}
+
+/**
+ * Release any underlying streaming resources attached to a prepared audio artifact.
+ * Safe to invoke multiple times or on non-streaming artifacts.
+ * @param audio - prepared audio artifact to release.
+ */
+export function disposePreparedAudio(audio: TtsPreparedAudio): void {
+  const disposable: DisposableTtsPreparedAudio = audio
+  if (typeof disposable.dispose === 'function') {
+    disposable.dispose()
+    return
+  }
+  if (audio.kind === 'pcm-stream') {
+    let iterator: AsyncIterator<PcmAudioChunk>
+    try {
+      iterator = audio.chunks[Symbol.asyncIterator]()
+    } catch (_iterErr) {
+      // Ignore iterator creation errors on already-terminated stream artifacts.
+      return
+    }
+    if (typeof iterator.return === 'function') {
+      void iterator.return().catch((_closeErr: unknown) => {
+        // Ignore teardown rejection when discarding an unconsumed PCM stream.
+      })
+    }
+  }
+}
+
+function createStreamAbortError(reason?: unknown): Error {
+  if (reason instanceof Error && reason.name === 'AbortError') {
+    return reason
+  }
+  let detail = 'Host TTS stream aborted'
+  if (reason instanceof Error && reason.message.length > 0) {
+    detail = reason.message
+  } else if (typeof reason === 'string' && reason.length > 0) {
+    detail = reason
+  } else if (
+    typeof reason === 'object'
+    && reason !== null
+    && 'message' in reason
+    && typeof reason.message === 'string'
+    && reason.message.length > 0
+  ) {
+    detail = reason.message
+  }
+  const err = /* plain-error: Standard AbortError cancellation protocol for aborted TTS streams. */ new Error(detail)
+  err.name = 'AbortError'
+  return err
+}
+
 /** Streaming handle returned by `remote.course.synthesizeBeat` (or a test double). */
 export type HostBeatPcmStream = AsyncIterable<CourseBeatAudioFrame> & {
   dispose?(): void
@@ -76,11 +131,15 @@ export function createHostStreamTtsBackend(
       const queue: PcmAudioChunk[] = []
       const state: {
         done: boolean
+        aborted: boolean
+        abortReason: unknown
         streamError: unknown
         hasError: boolean
         disposed: boolean
       } = {
         done: false,
+        aborted: false,
+        abortReason: undefined,
         streamError: null,
         hasError: false,
         disposed: false,
@@ -95,8 +154,16 @@ export function createHostStreamTtsBackend(
         }
       }
 
-      const disposeStream = (): void => {
-        if (state.disposed) return
+      const disposeStream = (asAbort: boolean, abortReason?: unknown): void => {
+        if (asAbort && !state.aborted) {
+          state.aborted = true
+          state.abortReason = abortReason
+          queue.length = 0
+        }
+        if (state.disposed) {
+          wake()
+          return
+        }
         state.disposed = true
         state.done = true
         signal.removeEventListener('abort', onAbort)
@@ -109,7 +176,7 @@ export function createHostStreamTtsBackend(
       }
 
       const onAbort = (): void => {
-        disposeStream()
+        disposeStream(true, signal.reason)
       }
       signal.addEventListener('abort', onAbort, { once: true })
 
@@ -143,20 +210,20 @@ export function createHostStreamTtsBackend(
       }
 
       if (signal.aborted) {
-        disposeStream()
+        disposeStream(true, signal.reason)
         throw signal.reason instanceof Error
           ? signal.reason
-          : new CourseError('Host TTS stream aborted', 'COURSE_AUDIO_ERROR')
+          : createStreamAbortError('Host TTS stream aborted')
       }
       if (state.hasError) {
-        disposeStream()
+        disposeStream(false)
         throw state.streamError instanceof Error
           ? state.streamError
           : new CourseError(String(state.streamError), 'COURSE_AUDIO_ERROR')
       }
       const first = queue[0]
       if (first === undefined) {
-        disposeStream()
+        disposeStream(false)
         throw new CourseError('Host TTS stream returned no audio frames', 'COURSE_AUDIO_ERROR')
       }
 
@@ -165,6 +232,9 @@ export function createHostStreamTtsBackend(
           return {
             async next(): Promise<IteratorResult<PcmAudioChunk>> {
               while (true) {
+                if (state.aborted || signal.aborted) {
+                  throw createStreamAbortError(state.aborted ? state.abortReason : signal.reason)
+                }
                 const item = queue.shift()
                 if (item !== undefined) {
                   return { value: item, done: false }
@@ -182,7 +252,7 @@ export function createHostStreamTtsBackend(
               }
             },
             return(): Promise<IteratorResult<PcmAudioChunk>> {
-              disposeStream()
+              disposeStream(false)
               return Promise.resolve({ value: undefined, done: true })
             },
           }
@@ -190,14 +260,18 @@ export function createHostStreamTtsBackend(
       }
 
       const speechRate = clampSpeechRate(request.speechRate)
-      return {
+      const prepared: DisposableTtsPreparedAudio = {
         kind: 'pcm-stream',
         sampleRate: first.sampleRate,
         chunks,
         estimatedDurationMs: estimateSpokenDurationMs(guard.text, speechRate),
         speechRate,
         backend: 'host-text-to-speech',
+        dispose(): void {
+          disposeStream(true, 'Host TTS stream disposed')
+        },
       }
+      return prepared
     },
   }
 }

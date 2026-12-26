@@ -1782,6 +1782,7 @@ describe('LearningHub full branch coverage', () => {
           wide: true,
           active: false,
           useBrain: (sel: (s: CourseBrainSnapshot) => unknown) => sel({
+            version: 1,
             profile: { displayName: '', background: '', preferredLanguage: 'zh', defaultPedagogyMode: 'lecture', analogies: [], updatedAt: '' },
             masteryNodes: [],
             masteryEdges: [],
@@ -1810,6 +1811,7 @@ describe('LearningHub full branch coverage', () => {
     }, Date.now() - 60_000)
 
     const brain: CourseBrainSnapshot = {
+      version: 2,
       profile: {
         displayName: 'Sam',
         background: 'Math',
@@ -1831,7 +1833,7 @@ describe('LearningHub full branch coverage', () => {
       ],
       courses: [
         {
-          sessionId: 's1',
+          sessionId: SessionId('s1'),
           courseId: 'c1',
           title: 'Done Zero Beats',
           topic: 'T1',
@@ -1842,7 +1844,7 @@ describe('LearningHub full branch coverage', () => {
           updatedAt: '',
         },
         {
-          sessionId: 's2',
+          sessionId: SessionId('s2'),
           courseId: 'c2',
           title: 'Teaching Zero Beats',
           topic: 'T2',
@@ -1877,8 +1879,8 @@ describe('LearningHub full branch coverage', () => {
           if (prop === 'resolvedOptions') {
             return () => ({ ...target.resolvedOptions(), timeZone: '' })
           }
-          const value: unknown = Reflect.get(target, prop, receiver)
-          return typeof value === 'function' ? (value.bind(target) as unknown) : value
+          const value = Reflect.get(target, prop, receiver) as (...fnArgs: never[]) => never
+          return typeof value === 'function' ? value.bind(target) : value
         },
       })
     })

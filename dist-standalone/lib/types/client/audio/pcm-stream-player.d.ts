@@ -84,6 +84,7 @@ export declare class CourseAudioOutput {
     constructor(options?: CourseAudioOutputOptions);
     /** Subscribe to Autoplay and context-state snapshots. Returns an unsubscribe disposer. */
     subscribe(listener: () => void): () => void;
+    private resolveContextState;
     /** Read the current immutable snapshot (safe for React `useSyncExternalStore`). */
     getSnapshot(): CourseAudioOutputSnapshot;
     /**

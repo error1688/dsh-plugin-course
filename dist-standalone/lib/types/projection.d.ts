@@ -4,6 +4,7 @@
  * @module @deepseek-ai/dsh-course/projection
  */
 import { z } from 'zod';
+import type { SessionEvent } from '@deepseek-ai/dsh-session';
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection';
 import type { CompactCourseState, CourseProjectionUnitState, CourseRecordPayload, CourseState } from './types.ts';
 /** Plugin record type written to the Session log after every committed transition. */
@@ -32,4 +33,13 @@ type CourseProjection = ProjectionDefinition<'course', CourseProjectionUnitState
 export declare function createCourseProjection(): CourseProjection & {
     wire: NonNullable<CourseProjection['wire']>;
 };
+/**
+ * Re-fold a Session event log to recover the latest committed {@link CourseState}
+ * belonging to a specific `courseId` (supporting multi-course sessions where a newer
+ * course later replaced the active projection).
+ * @param events - ordered Session events from `session.readEvents()`.
+ * @param courseId - target course identifier to recover.
+ * @returns last committed state for `courseId` (with live QA/checkpoint locks cleared), or `null` if absent.
+ */
+export declare function foldHistoricalCourseFromEvents(events: readonly SessionEvent[], courseId: string): CourseState | null;
 export {};

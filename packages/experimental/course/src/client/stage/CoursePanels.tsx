@@ -41,6 +41,7 @@ import type {
 } from '../../types.ts'
 import type { CourseLocaleKey, NS } from '../locales.ts'
 import { CourseVoiceButton, type CourseVoiceTranscriber } from './CourseVoiceButton.tsx'
+import { formatElapsedSeconds } from './stage-helpers.ts'
 import css from './CourseStage.module.css'
 
 function checkpointKindLocaleKey(kind: CheckpointKind): CourseLocaleKey {
@@ -151,7 +152,12 @@ export interface CourseIdleHeroProps extends PropsLocale<typeof NS> {
   ) => void | Promise<void>) | undefined
   readonly onOpenDemo: () => void
   readonly completedSummary?: string | null | undefined
-  readonly prefillTopic?: { readonly topic: string; readonly revision: number } | null | undefined
+  readonly prefillTopic?: {
+    readonly topic: string
+    readonly revision: number
+    readonly predatesCourse?: boolean | undefined
+  } | null | undefined
+  readonly onReturnToCurrentLesson?: (() => void) | undefined
 }
 
 /**
@@ -165,6 +171,7 @@ export function CourseIdleHero({
   onOpenDemo,
   completedSummary = null,
   prefillTopic = null,
+  onReturnToCurrentLesson,
   t,
 }: CourseIdleHeroProps): ReactNode {
   const [topic, setTopic] = useState('')
@@ -250,6 +257,17 @@ export function CourseIdleHero({
 
   return (
     <div className={css.idleHero} data-testid="course-quick-start">
+      {prefillTopic?.predatesCourse === true && (
+        <div className={css.selectionNotice} role="status" data-testid="course-selection-predates-notice">
+          <StateDot state="warning" size={8} />
+          <span className={css.bannerText}>{t('stage.selectionPredatesHint')}</span>
+          {onReturnToCurrentLesson !== undefined && (
+            <Button variant="ghost" size="sm" onClick={onReturnToCurrentLesson}>
+              {t('stage.historicalReturnCurrent')}
+            </Button>
+          )}
+        </div>
+      )}
       {completedSummary !== null && completedSummary.length > 0 && (
         <div className={css.completedCard} role="status">
           <StateDot state="done" size={10} />
@@ -366,6 +384,7 @@ export interface CoursePlanningCardProps extends PropsLocale<typeof NS> {
   readonly goal: string | null
   readonly targetLevel: string | null
   readonly plannedBeatsCount?: number | null | undefined
+  readonly elapsedSeconds?: number | undefined
   readonly verifiedArtifacts: readonly VerifiedArtifact[]
   readonly chapters?: readonly CourseOutlineChapter[] | undefined
   readonly onUpdateOutlineChapters?: ((
@@ -451,6 +470,7 @@ export function CoursePlanningCard({
   goal,
   targetLevel,
   plannedBeatsCount = null,
+  elapsedSeconds,
   verifiedArtifacts,
   chapters,
   onUpdateOutlineChapters,
@@ -522,6 +542,13 @@ export function CoursePlanningCard({
             </span>
           </div>
           <div className={css.planningMetaTags}>
+            {elapsedSeconds !== undefined && elapsedSeconds > 0 && (
+              <span data-testid="course-preparing-elapsed">
+                <Tag tone="quiet">
+                  {t('stage.preparingElapsed', { elapsed: formatElapsedSeconds(elapsedSeconds) })}
+                </Tag>
+              </span>
+            )}
             {plannedBeatsCount !== null && plannedBeatsCount > 0 && (
               <Tag tone="quiet">
                 {t('stage.planningBeatsEstimate', { count: String(plannedBeatsCount) })}
@@ -1255,6 +1282,206 @@ export function CourseRaiseHandPopover({
           {t('qa.askSubmit')}
         </Button>
       </form>
+    </section>
+  )
+}
+
+/** Inputs of {@link CourseStalledCard}. */
+export interface CourseStalledCardProps extends PropsLocale<typeof NS> {
+  readonly topic: string
+  readonly elapsedSeconds?: number | undefined
+  readonly resuming: boolean
+  readonly onContinue?: (() => void | Promise<void>) | undefined
+  readonly onAbortCourse?: (() => void | Promise<void>) | undefined
+}
+
+/**
+ * Recovery card replacing the infinite preparing spinner when a lesson enters
+ * `TEACHING` with 0 beats and the tutor agent has been idle beyond the grace window.
+ * @param props - course topic, elapsed seconds, resume state, and action callbacks.
+ * @returns stalled-lesson recovery card.
+ */
+export function CourseStalledCard({
+  topic,
+  elapsedSeconds,
+  resuming,
+  onContinue,
+  onAbortCourse,
+  t,
+}: CourseStalledCardProps): ReactNode {
+  const handleContinueClick = useCallback(() => {
+    void onContinue?.()
+  }, [onContinue])
+  const handleAbortClick = useCallback(() => {
+    void onAbortCourse?.()
+  }, [onAbortCourse])
+
+  return (
+    <div className={css.planningWrap} role="alert" data-testid="course-stalled-card">
+      <section className={css.stalledCard}>
+        <div className={css.planningHeader}>
+          <div className={css.planningStatusRow}>
+            <StateDot state="warning" size={14} />
+            <span className={css.planningStatusLabel}>{t('stage.stalledTitle')}</span>
+          </div>
+          {elapsedSeconds !== undefined && elapsedSeconds > 0 && (
+            <Tag tone="quiet">
+              {t('stage.preparingElapsed', { elapsed: formatElapsedSeconds(elapsedSeconds) })}
+            </Tag>
+          )}
+        </div>
+        <h3 className={css.planningTopic}>{topic}</h3>
+        <p className={css.planningGoal}>{t('stage.stalledDescription')}</p>
+        <div className={css.stalledActions}>
+          {onAbortCourse !== undefined && (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={resuming}
+              data-testid="course-stalled-abort-btn"
+              onClick={handleAbortClick}
+            >
+              {t('stage.planningCancel')}
+            </Button>
+          )}
+          {onContinue !== undefined && (
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={resuming}
+              data-testid="course-stalled-continue-btn"
+              onClick={handleContinueClick}
+            >
+              {resuming ? t('stage.stalledContinuing') : t('stage.stalledContinue')}
+            </Button>
+          )}
+        </div>
+      </section>
+    </div>
+  )
+}
+
+/** User-confirmed Co-Study LiveShare options (safe defaults: `allowsFork: false`, `ttlMinutes: 120`). */
+export interface CourseCoStudyShareOptions {
+  readonly allowsFork: boolean
+  readonly ttlMinutes: number
+}
+
+/** Inputs of {@link CourseCoStudySharePopover}. */
+export interface CourseCoStudySharePopoverProps extends PropsLocale<typeof NS> {
+  readonly sharing: boolean
+  readonly onConfirm: (options: CourseCoStudyShareOptions) => void
+  readonly onCancel: () => void
+}
+
+const COSTUDY_TTL_OPTIONS: readonly number[] = [60, 120, 240]
+
+/**
+ * Confirmation popover disclosing what a Co-Study LiveShare link reveals and
+ * enforcing explicit opt-in for session forking (`allowsFork: false` default)
+ * plus a bounded default expiry (`120` minutes).
+ * @param props - busy flag, confirm callback, cancel callback, and translator.
+ * @returns co-study confirmation sheet.
+ */
+export function CourseCoStudySharePopover({
+  sharing,
+  onConfirm,
+  onCancel,
+  t,
+}: CourseCoStudySharePopoverProps): ReactNode {
+  const [allowsFork, setAllowsFork] = useState(false)
+  const [ttlMinutes, setTtlMinutes] = useState(120)
+
+  const handleKeyDown = useCallback((event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Escape') {
+      event.stopPropagation()
+      onCancel()
+    }
+  }, [onCancel])
+
+  const handleConfirm = useCallback(() => {
+    onConfirm({ allowsFork, ttlMinutes })
+  }, [allowsFork, ttlMinutes, onConfirm])
+
+  return (
+    <section
+      className={css.coStudyPopover}
+      role="dialog"
+      aria-label={t('costudy.confirmTitle')}
+      data-testid="course-costudy-popover"
+      onKeyDown={handleKeyDown}
+    >
+      <div className={css.coStudyHeader}>
+        <h3 className={css.coStudyTitle}>{t('costudy.confirmTitle')}</h3>
+        <button
+          type="button"
+          className={css.iconBtn}
+          aria-label={t('costudy.cancelBtn')}
+          onClick={onCancel}
+        >
+          <IconCloseOutlineRegular size={14} />
+        </button>
+      </div>
+      <p className={css.coStudyIntro}>{t('costudy.disclosureIntro')}</p>
+      <ul className={css.coStudyList}>
+        <li>{t('costudy.disclosureTranscript')}</li>
+        <li>{t('costudy.disclosureLab')}</li>
+        <li>{t('costudy.disclosureContext')}</li>
+      </ul>
+      <p className={css.coStudyWarning}>{t('costudy.disclosureEndpointWarning')}</p>
+      <div className={css.coStudyOptions}>
+        <label className={css.coStudyCheckbox}>
+          <input
+            type="checkbox"
+            checked={allowsFork}
+            disabled={sharing}
+            data-testid="course-costudy-allows-fork"
+            onChange={(event) => { setAllowsFork(event.target.checked) }}
+          />
+          <span>{t('costudy.allowsForkLabel')}</span>
+        </label>
+        <label className={css.coStudyTtlRow}>
+          <span>{t('costudy.ttlLabel')}</span>
+          <select
+            className={css.coStudySelect}
+            value={String(ttlMinutes)}
+            disabled={sharing}
+            data-testid="course-costudy-ttl"
+            onChange={(event) => {
+              const parsed = Number(event.target.value)
+              if (Number.isFinite(parsed) && parsed > 0) setTtlMinutes(parsed)
+            }}
+          >
+            {COSTUDY_TTL_OPTIONS.map(mins => (
+              <option key={mins} value={String(mins)}>
+                {mins % 60 === 0
+                  ? t('costudy.ttlOptionHours', { hours: String(mins / 60) })
+                  : t('costudy.ttlOptionMinutes', { minutes: String(mins) })}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className={css.coStudyActions}>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={sharing}
+          data-testid="course-costudy-cancel"
+          onClick={onCancel}
+        >
+          {t('costudy.cancelBtn')}
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={sharing}
+          data-testid="course-costudy-confirm"
+          onClick={handleConfirm}
+        >
+          {t('costudy.confirmShareBtn')}
+        </Button>
+      </div>
     </section>
   )
 }

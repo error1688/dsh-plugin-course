@@ -25,6 +25,8 @@ import type {
   CourseCoStudyStatus,
   CourseExportFormat,
   CourseExportValue,
+  CourseHistoricalSnapshot,
+  CourseNudgeStalledValue,
   CourseOutlineChapter,
   CourseRaiseHandRequest,
   CourseRaiseHandValue,
@@ -117,14 +119,23 @@ export interface CourseStageRemoteActions {
   readonly exportCourse?: (
     format: CourseExportFormat,
     language?: string,
+    courseId?: string,
   ) => Promise<RemoteResult<CourseExportValue>>
+  readonly getCourseSnapshot?: (
+    courseId: string,
+  ) => Promise<RemoteResult<CourseHistoricalSnapshot>>
+  readonly nudgeStalledCourse?: () => Promise<RemoteResult<CourseNudgeStalledValue>>
   readonly transcribeVoice?: (
     request: CourseTranscribeVoiceRequest,
     signal?: AbortSignal,
   ) => Promise<RemoteResult<CourseTranscribeVoiceValue>>
   readonly getCoStudyStatus?: () => Promise<RemoteResult<CourseCoStudyStatus>>
   readonly shareCoStudyClassroom?: (
-    title?: string,
+    options?: string | {
+      readonly title?: string | undefined
+      readonly ttlMinutes?: number | undefined
+      readonly allowsFork?: boolean | undefined
+    },
   ) => Promise<RemoteResult<CourseCoStudyShareInfo>>
 }
 

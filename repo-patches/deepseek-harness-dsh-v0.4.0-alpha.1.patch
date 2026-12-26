@@ -11,10 +11,10 @@ index 89834d62..fe2a3c83 100644
      "@deepseek-ai/dsh-experimental-cot-translation-bundle": "workspace:*",
      "@deepseek-ai/dsh-experimental-badge-skill-bundle": "workspace:*",
 diff --git a/docs/config-catalog.md b/docs/config-catalog.md
-index 820a25e9..dff8b187 100644
+index 820a25e9..4e142fb7 100644
 --- a/docs/config-catalog.md
 +++ b/docs/config-catalog.md
-@@ -1154,6 +1154,43 @@ export interface Config {
+@@ -1154,6 +1154,49 @@ export interface Config {
  ```
  <!-- END GENERATED config-catalog:@deepseek-ai/dsh-cordis-host-runner -->
  
@@ -41,12 +41,18 @@ index 820a25e9..dff8b187 100644
 +  readonly sttMaxWavBytes: number
 +  /** Maximum WAV recording duration in seconds accepted by `course.transcribeVoice`. */
 +  readonly sttMaxDurationSeconds: number
++  /** Maximum `course.transcribeVoice` requests permitted per sliding rate-limit window. */
++  readonly sttRateLimitMaxRequests: number
++  /** Sliding rate-limit window duration in milliseconds for `course.transcribeVoice`. */
++  readonly sttRateLimitWindowMs: number
 +  /** Execution timeout in milliseconds for Host `ctx.shell` lab runs. */
 +  readonly labRunTimeoutMs: number
 +  /** Maximum captured stdout/stderr bytes for Host `ctx.shell` lab runs. */
 +  readonly labRunMaxOutputBytes: number
 +  /** Maximum decoded image bytes accepted for widget visual snapshots. */
 +  readonly widgetSnapshotMaxBytes: number
++  /** Default time-to-live in minutes for newly created LiveShare co-study links. */
++  readonly coStudyDefaultTtlMinutes: number
 +  /** Whether to disclose legacy STEM stage tools (`math_append_step`, `code_apply_patch`, `stage_mount_sim`) during teaching. */
 +  readonly enableLegacyStemTools: boolean
 +  /** Optional filesystem directory containing user-authored Markdown pedagogy skills (empty string disables). */
@@ -58,7 +64,7 @@ index 820a25e9..dff8b187 100644
  <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-credentials-local -->
  <a id="deepseek-aidsh-credentials-local"></a>
  
-@@ -6854,6 +6891,7 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
+@@ -6854,6 +6897,7 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
  | `@deepseek-ai/dsh-client-test-runtime` | — | [`packages/test-support/client-runtime/src/index.ts`](../packages/test-support/client-runtime/src/index.ts) |
  | `@deepseek-ai/dsh-client-web` | — | [`packages/client/web/src/index.ts`](../packages/client/web/src/index.ts) |
  | `@deepseek-ai/dsh-cmdline` | — | [`packages/boot/cmdline/src/index.ts`](../packages/boot/cmdline/src/index.ts) |
@@ -67,10 +73,10 @@ index 820a25e9..dff8b187 100644
  | `@deepseek-ai/dsh-error` | — | [`packages/util/error/src/index.ts`](../packages/util/error/src/index.ts) |
  | `@deepseek-ai/dsh-experimental-badge-skill-bundle` | — | [`packages/experimental/badge-skill-bundle/src/index.ts`](../packages/experimental/badge-skill-bundle/src/index.ts) |
 diff --git a/docs/config-catalog.zh.md b/docs/config-catalog.zh.md
-index 5c942e12..eb5ece96 100644
+index 5c942e12..53c5bcb9 100644
 --- a/docs/config-catalog.zh.md
 +++ b/docs/config-catalog.zh.md
-@@ -1156,6 +1156,43 @@ export interface Config {
+@@ -1156,6 +1156,49 @@ export interface Config {
  ```
  <!-- END GENERATED config-catalog:@deepseek-ai/dsh-cordis-host-runner -->
  
@@ -97,12 +103,18 @@ index 5c942e12..eb5ece96 100644
 +  readonly sttMaxWavBytes: number
 +  /** Maximum WAV recording duration in seconds accepted by `course.transcribeVoice`. */
 +  readonly sttMaxDurationSeconds: number
++  /** Maximum `course.transcribeVoice` requests permitted per sliding rate-limit window. */
++  readonly sttRateLimitMaxRequests: number
++  /** Sliding rate-limit window duration in milliseconds for `course.transcribeVoice`. */
++  readonly sttRateLimitWindowMs: number
 +  /** Execution timeout in milliseconds for Host `ctx.shell` lab runs. */
 +  readonly labRunTimeoutMs: number
 +  /** Maximum captured stdout/stderr bytes for Host `ctx.shell` lab runs. */
 +  readonly labRunMaxOutputBytes: number
 +  /** Maximum decoded image bytes accepted for widget visual snapshots. */
 +  readonly widgetSnapshotMaxBytes: number
++  /** Default time-to-live in minutes for newly created LiveShare co-study links. */
++  readonly coStudyDefaultTtlMinutes: number
 +  /** Whether to disclose legacy STEM stage tools (`math_append_step`, `code_apply_patch`, `stage_mount_sim`) during teaching. */
 +  readonly enableLegacyStemTools: boolean
 +  /** Optional filesystem directory containing user-authored Markdown pedagogy skills (empty string disables). */
@@ -114,7 +126,7 @@ index 5c942e12..eb5ece96 100644
  <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-credentials-local -->
  <a id="deepseek-aidsh-credentials-local"></a>
  
-@@ -6856,6 +6893,7 @@ export interface Config {
+@@ -6856,6 +6899,7 @@ export interface Config {
  | `@deepseek-ai/dsh-client-test-runtime` | — | [`packages/test-support/client-runtime/src/index.ts`](../packages/test-support/client-runtime/src/index.ts) |
  | `@deepseek-ai/dsh-client-web` | — | [`packages/client/web/src/index.ts`](../packages/client/web/src/index.ts) |
  | `@deepseek-ai/dsh-cmdline` | — | [`packages/boot/cmdline/src/index.ts`](../packages/boot/cmdline/src/index.ts) |

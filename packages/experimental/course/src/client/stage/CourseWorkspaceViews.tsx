@@ -10,12 +10,13 @@
  * @module @deepseek-ai/dsh-course/client/stage/CourseWorkspaceViews
  */
 
-import { useCallback } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button,
   DisclosureRow,
+  IconAlarmClockOutlineRegular,
   IconChecklistOutlineRegular,
   IconCodeOutlineRegular,
   IconCompareSplitOutlineRegular,
@@ -38,9 +39,12 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import type {} from '@deepseek-ai/dsh-message-quotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { CoursePane, CoursePhase } from '../../types.ts'
+import type { ChatSnapshot } from '@deepseek-ai/dsh-client-ui-chat/client'
+import { isFsrsCardDue } from '../../fsrs.ts'
+import type { CourseBrainSnapshot, CoursePane, CoursePhase } from '../../types.ts'
 import type { CourseStageTabParams } from '../course-tab-definition.ts'
-import type { CourseLocaleKey, NS } from '../locales.ts'
+import type { NS } from '../locales.ts'
+import { computeNextDueDelayMs, coursePhaseLocaleKey } from './stage-helpers.ts'
 import css from './CourseWorkspaceViews.module.css'
 
 /** Wire names of all course tools rendered with {@link CourseToolCard}. */
@@ -318,19 +322,22 @@ export function CourseToolCard({
   )
 }
 
-/** Injected store and open action supplied to {@link CourseInputDock}. */
+/** Injected stores and actions supplied to {@link CourseInputDock}. */
 export interface CourseInputDockInjected {
   readonly hooks: {
     readonly stageVisible: ObservableSnapshot<ReadonlySet<SessionId>>
+    readonly brain: ObservableSnapshot<CourseBrainSnapshot>
   }
   readonly openStage: () => void
+  readonly openLearningHubReviews?: () => void
 }
 
 /** Composed props for {@link CourseInputDock}. */
 export type CourseInputDockProps =
   & PropsRuntime<'conversation.input.dock'>
   & PropsLocale<typeof NS>
-  & InjectFace<CourseInputDockInjected>
+  & Pick<InjectFace<CourseInputDockInjected>, 'useStageVisible' | 'openStage'>
+  & Partial<Pick<InjectFace<CourseInputDockInjected>, 'useBrain' | 'openLearningHubReviews'>>
 
 function dockPhaseDotState(phase: Exclude<CoursePhase, 'IDLE'>): StateDotState {
   switch (phase) {
@@ -339,16 +346,6 @@ function dockPhaseDotState(phase: Exclude<CoursePhase, 'IDLE'>): StateDotState {
     case 'COMPLETED': return 'done'
     case 'CHECKPOINT':
     case 'PAUSED_QA': return 'warning'
-  }
-}
-
-function dockPhaseLocaleKey(phase: Exclude<CoursePhase, 'IDLE'>): CourseLocaleKey {
-  switch (phase) {
-    case 'PLANNING': return 'stage.phasePlanning'
-    case 'TEACHING': return 'stage.phaseTeaching'
-    case 'PAUSED_QA': return 'stage.phasePausedQa'
-    case 'CHECKPOINT': return 'stage.phaseCheckpoint'
-    case 'COMPLETED': return 'stage.phaseCompleted'
   }
 }
 
@@ -364,79 +361,129 @@ function dockPhaseTagTone(phase: Exclude<CoursePhase, 'IDLE'>): 'neutral' | 'inf
 
 /**
  * Compact composer-docked lesson status bar registered on `conversation.input.dock`.
- * Renders only while a course is non-`IDLE` AND the right-Sidebar `course-stage` tab
- * is hidden or collapsed, giving learners one-click return to the active stage.
- * @param props - session id, projection hook, stage visibility hook, open callback, and translator.
- * @returns compact course status dock or `null` when idle or already visible.
+ * Renders while a course is non-`IDLE` AND the right-Sidebar `course-stage` tab
+ * is hidden or collapsed, and also displays a narrow-screen (`< 768px`, when the
+ * left sidebar collapses into a drawer) due-review pill opening Learning Hub Reviews.
+ * @param props - session id, projection hook, stage visibility hook, optional brain hook, actions, and translator.
+ * @returns compact course status dock and/or narrow due-review pill, or `null` when neither applies.
  */
 export function CourseInputDock({
   sessionId,
   useProjection,
   useStageVisible,
+  useBrain,
   openStage,
+  openLearningHubReviews,
   t,
 }: CourseInputDockProps): ReactNode {
   const course = useProjection('course')
   const stageOpen = useStageVisible(visible => visible.has(sessionId))
+  const brainCards = typeof useBrain === 'function' ? useBrain(s => s.cards) : undefined
+  const brainDueCount = typeof useBrain === 'function' ? useBrain(s => s.dueCount) : 0
+  const [tickNowMs, setTickNowMs] = useState(() => Date.now())
+  const effectiveNowMs = Math.max(tickNowMs, Date.now())
+
+  useEffect(() => {
+    if (brainCards === undefined || brainCards.length === 0) return
+    const delay = computeNextDueDelayMs(brainCards, Date.now())
+    if (delay === null) return
+    const timer = globalThis.setTimeout(() => { setTickNowMs(Date.now()) }, delay)
+    return () => { globalThis.clearTimeout(timer) }
+  }, [brainCards, tickNowMs])
+
+  const liveDueCount = useMemo(() => {
+    if (brainCards !== undefined && brainCards.length > 0) {
+      return brainCards.filter(card => isFsrsCardDue(card, effectiveNowMs)).length
+    }
+    return brainDueCount
+  }, [brainCards, brainDueCount, effectiveNowMs])
 
   const handleOpenClick = useCallback((event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()
     openStage()
   }, [openStage])
 
-  if (course === null || course === undefined || course.phase === 'IDLE' || stageOpen) {
+  const handleOpenReviewsClick = useCallback((event: MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation()
+    openLearningHubReviews?.()
+  }, [openLearningHubReviews])
+
+  const showCourseBar = course !== null && course !== undefined && course.phase !== 'IDLE' && !stageOpen
+  const showNarrowDue = liveDueCount > 0 && openLearningHubReviews !== undefined
+
+  if (!showCourseBar && !showNarrowDue) {
     return null
   }
 
-  const title = course.outline?.title ?? course.planningTopic ?? t('tab.title')
-  const beatCount = course.beats.length
-  const plannedTotal = course.outline?.beatsCount ?? course.planningBeatsCount
+  const title = showCourseBar ? (course.outline?.title ?? course.planningTopic ?? t('tab.title')) : ''
+  const beatCount = showCourseBar ? course.beats.length : 0
+  const plannedTotal = showCourseBar ? (course.outline?.beatsCount ?? course.planningBeatsCount) : null
   let progressLabel = ''
   if (beatCount > 0) {
     progressLabel = plannedTotal !== null && plannedTotal !== undefined && plannedTotal > 0
       ? t('stage.liveBeatProgress', { count: String(beatCount), total: String(plannedTotal) })
       : t('stage.liveBeatCount', { count: String(beatCount) })
   }
-  const latestBeat = course.beats[beatCount - 1]
+  const latestBeat = showCourseBar ? course.beats[beatCount - 1] : undefined
   const excerpt = latestBeat?.spokenScript ?? ''
 
   return (
     <section
-      className={css.inputDock}
+      className={clsx(css.inputDock, !showCourseBar && css.narrowDueOnly)}
       aria-label={t('tab.title')}
-      data-testid="course-input-dock"
-      data-course-phase={course.phase}
+      data-testid={showCourseBar ? 'course-input-dock' : 'course-input-dock-due-only'}
+      data-course-phase={showCourseBar ? course.phase : 'IDLE'}
     >
-      <div className={css.inputDockBar} onClick={openStage}>
-        <div className={css.inputDockMain}>
-          <StateDot state={dockPhaseDotState(course.phase)} size={course.phase === 'PLANNING' ? 12 : 8} />
-          <span className={css.inputDockTitle}>{title}</span>
-          <Tag tone={dockPhaseTagTone(course.phase)}>{t(dockPhaseLocaleKey(course.phase))}</Tag>
-          {progressLabel.length > 0 && (
-            <span className={css.inputDockProgress}>{progressLabel}</span>
-          )}
-          {excerpt.length > 0 && (
-            <span className={css.inputDockExcerpt}>{excerpt}</span>
-          )}
+      {showNarrowDue && (
+        <div className={css.narrowDueRow}>
+          <button
+            type="button"
+            className={css.narrowDuePill}
+            aria-label={t('hub.dockDueAria', { count: String(liveDueCount) })}
+            data-testid="course-dock-due-badge"
+            onClick={handleOpenReviewsClick}
+          >
+            <IconAlarmClockOutlineRegular size={12} />
+            <span>{t('hub.dockDuePill', { count: liveDueCount > 99 ? '99+' : String(liveDueCount) })}</span>
+          </button>
         </div>
-        <Button
-          size="sm"
-          variant="ghost"
-          className={css.inputDockOpenBtn}
-          data-testid="course-input-dock-open"
-          onClick={handleOpenClick}
-        >
-          <span>{t('stage.dockOpenStage')}</span>
-          <IconRightUpOutlineRegular size={14} />
-        </Button>
-      </div>
+      )}
+      {showCourseBar && (
+        <div className={css.inputDockBar} onClick={openStage}>
+          <div className={css.inputDockMain}>
+            <StateDot state={dockPhaseDotState(course.phase)} size={course.phase === 'PLANNING' ? 12 : 8} />
+            <span className={css.inputDockTitle}>{title}</span>
+            <Tag tone={dockPhaseTagTone(course.phase)}>{t(coursePhaseLocaleKey(course.phase))}</Tag>
+            {progressLabel.length > 0 && (
+              <span className={css.inputDockProgress}>{progressLabel}</span>
+            )}
+            {excerpt.length > 0 && (
+              <span className={css.inputDockExcerpt}>{excerpt}</span>
+            )}
+          </div>
+          <Button
+            size="sm"
+            variant="ghost"
+            className={css.inputDockOpenBtn}
+            data-testid="course-input-dock-open"
+            onClick={handleOpenClick}
+          >
+            <span>{t('stage.dockOpenStage')}</span>
+            <IconRightUpOutlineRegular size={14} />
+          </Button>
+        </div>
+      )}
     </section>
   )
 }
 
 /** Injected callback sending highlighted chat text to the Course Stage. */
 export interface CourseSelectionActionInjected {
-  readonly teachSelectionOnStage: (sessionId: SessionId, excerpt: string) => void
+  readonly teachSelectionOnStage: (
+    sessionId: SessionId,
+    excerpt: string,
+    options?: { readonly predatesCourse?: boolean },
+  ) => void
 }
 
 /** Composed props for {@link CourseSelectionAction}. */
@@ -445,12 +492,73 @@ export type CourseSelectionActionProps =
   & InjectFace<CourseSelectionActionInjected>
   & PropsLocale<typeof NS>
 
+function extractChatNodeSearchableText(data: unknown): string {
+  if (data === null || typeof data !== 'object') return ''
+  const record = data as Record<string, unknown>
+  const parts: string[] = []
+  if (Array.isArray(record.content)) {
+    for (const block of record.content) {
+      if (block !== null && typeof block === 'object' && typeof (block as { text?: unknown }).text === 'string') {
+        parts.push((block as { text: string }).text)
+      }
+    }
+  }
+  if (Array.isArray(record.blocks)) {
+    for (const block of record.blocks) {
+      if (block !== null && typeof block === 'object' && typeof (block as { text?: unknown }).text === 'string') {
+        parts.push((block as { text: string }).text)
+      }
+    }
+  }
+  if (record.outcome !== null && typeof record.outcome === 'object') {
+    const text = (record.outcome as { text?: unknown }).text
+    if (typeof text === 'string') parts.push(text)
+  }
+  if (typeof record.args === 'string') parts.push(record.args)
+  return parts.join('\n')
+}
+
+function resolveSelectionSeq(chat: ChatSnapshot | null | undefined, excerpt: string): number | null {
+  if (chat === null || chat === undefined) return null
+  if (typeof globalThis.getSelection === 'function') {
+    const anchorNode = globalThis.getSelection()?.anchorNode ?? null
+    let el: HTMLElement | null = anchorNode instanceof HTMLElement
+      ? anchorNode
+      : (anchorNode?.parentElement ?? null)
+    while (el !== null) {
+      const seqAttr = el.getAttribute('data-seq')
+      if (seqAttr !== null) {
+        const parsed = Number(seqAttr)
+        if (Number.isFinite(parsed)) return parsed
+      }
+      const keyAttr = el.getAttribute('data-node-key')
+      if (keyAttr !== null) {
+        const found = chat.nodes.get(keyAttr)
+        if (found !== undefined) return found.anchorSeq
+      }
+      el = el.parentElement
+    }
+  }
+  const needle = excerpt.slice(0, 120).replace(/\s+/gu, ' ').trim()
+  if (needle.length === 0) return null
+  let latestMatchingSeq: number | null = null
+  for (const node of chat.nodes.values()) {
+    const haystack = extractChatNodeSearchableText(node.data).replace(/\s+/gu, ' ')
+    if (haystack.includes(needle)) {
+      if (latestMatchingSeq === null || node.anchorSeq > latestMatchingSeq) {
+        latestMatchingSeq = node.anchorSeq
+      }
+    }
+  }
+  return latestMatchingSeq
+}
+
 /**
  * Floating chat selection-pill action offered in main conversations (`origin !== 'side'`
  * and `origin !== 'subagent'`): sends the highlighted passage to the interactive course
- * stage (opening a pre-anchored raise-hand prompt during a lesson or pre-filling the
- * idle topic composer before one begins).
- * @param props - session id, selection helpers, session selector, stage handler, and translator.
+ * stage (opening a pre-anchored raise-hand prompt during a lesson, or routing to the
+ * idle topic composer when no beats exist yet or the selected message predates the active course).
+ * @param props - session id, selection helpers, session/chat/projection hooks, stage handler, and translator.
  * @returns floating selection pill button, or `null` inside side/subagent Sessions.
  */
 export function CourseSelectionAction({
@@ -459,6 +567,8 @@ export function CourseSelectionAction({
   clearSelection,
   dismiss,
   useSessions,
+  useProjection,
+  useChat,
   teachSelectionOnStage,
   t,
 }: CourseSelectionActionProps): ReactNode {
@@ -466,6 +576,8 @@ export function CourseSelectionAction({
     const origin = list.byId[sessionId]?.origin
     return origin !== 'side' && origin !== 'subagent'
   })
+  const course = typeof useProjection === 'function' ? useProjection('course') : null
+  const chat = typeof useChat === 'function' ? useChat(s => s) : null
   if (!eligible) return null
 
   const label = t('stage.selectionAction')
@@ -482,7 +594,24 @@ export function CourseSelectionAction({
           dismiss()
           return
         }
-        teachSelectionOnStage(sessionId, text.trim())
+        const trimmed = text.trim()
+        let predatesCourse = false
+        if (
+          course !== null
+          && course !== undefined
+          && course.phase !== 'IDLE'
+          && course.startedAtSeq !== undefined
+        ) {
+          const matchedSeq = resolveSelectionSeq(chat, trimmed)
+          if (matchedSeq !== null && matchedSeq < course.startedAtSeq) {
+            predatesCourse = true
+          }
+        }
+        if (predatesCourse) {
+          teachSelectionOnStage(sessionId, trimmed, { predatesCourse: true })
+        } else {
+          teachSelectionOnStage(sessionId, trimmed)
+        }
         clearSelection()
         dismiss()
       }}

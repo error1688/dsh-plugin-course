@@ -4,10 +4,10 @@ import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import { SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import SessionStore from '@deepseek-ai/dsh-session-store'
+import SessionStore, { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import CourseService from '../src/index.ts'
@@ -80,14 +80,25 @@ const FULL_SIM_CONTROLS: readonly SimControl[] = [
   { kind: 'color', name: 'tint', label: 'Tint', default_value: '#ff00aa' },
 ]
 
-function makePluginEvent(seq: number, data: CourseRecordPayload): SessionEvent {
-  return {
-    type: COURSE_STATE_RECORD,
-    seq: SessionSeq(seq),
-    time: 1_700_000_000_000 + seq,
-    ignorable: true,
-    data,
-  } as unknown as SessionEvent
+async function createPluginEventRecorder(id: string): Promise<(data: CourseRecordPayload) => SessionEvent> {
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(MemoryTestSessionDataService)
+  await ctx.plugin(SessionStore)
+  const data = await ctx.sessionData.create(SessionId(id), {})
+  const session = ctx.sessions.prepare(data, { mode: 'create' })
+  ctx.sessions.enter(session)
+  ctx.sessions.announce(session)
+  let lastEvent: SessionEvent | undefined
+  ctx.on('session/event', (_target, event) => { lastEvent = event })
+  return (payload: CourseRecordPayload): SessionEvent => {
+    lastEvent = undefined
+    appendPluginRecord(session, COURSE_STATE_RECORD, payload)
+    if (lastEvent === undefined) {
+      throw new Error('expected session/event for appended plugin record')
+    }
+    return lastEvent
+  }
 }
 
 function makeTeachingState(overrides?: Partial<CourseState>): CourseState {
@@ -490,7 +501,8 @@ describe('projection coverage', () => {
     expect('beatFrames' in compactedLegacy).toBe(false)
   })
 
-  it('rejects unhydratable compact v2 records and hydrates valid lab/canvas/studio/beatFrames deltas', () => {
+  it('rejects unhydratable compact v2 records and hydrates valid lab/canvas/studio/beatFrames deltas', async () => {
+    const makePluginEvent = await createPluginEventRecorder('proj-cov-1')
     const projection = createCourseProjection()
     const baseHeader = {
       version: 4 as const,
@@ -570,7 +582,7 @@ describe('projection coverage', () => {
     }).state
 
     const fullCompact = compactCourseStateForRecord(null, withStudio)
-    const seededUnit = projection.apply(emptyUnit, makePluginEvent(1, {
+    const seededUnit = projection.apply(emptyUnit, makePluginEvent({
       version: 2,
       eventType: 'STAGE_MUTATION',
       state: fullCompact,
@@ -582,7 +594,7 @@ describe('projection coverage', () => {
 
     // Hydrate unchanged lab content: null
     const unchangedCompact = compactCourseStateForRecord(withStudio, { ...withStudio })
-    const hydratedSame = projection.apply(seededUnit, makePluginEvent(2, {
+    const hydratedSame = projection.apply(seededUnit, makePluginEvent({
       version: 2,
       eventType: 'STAGE_MUTATION',
       state: unchangedCompact,
@@ -591,8 +603,8 @@ describe('projection coverage', () => {
     expect(hydratedSame.state?.stage?.modules['lab-1']?.kind).toBe('lab')
 
     // Helper to assert that an invalid v2 payload leaves the unit unchanged
-    const expectRejected = (unit: typeof seededUnit, statePayload: CourseRecordPayload['state'], seq: number) => {
-      const result = projection.apply(unit, makePluginEvent(seq, {
+    const expectRejected = (unit: typeof seededUnit, statePayload: CourseRecordPayload['state']) => {
+      const result = projection.apply(unit, makePluginEvent({
         version: 2,
         eventType: 'STAGE_MUTATION',
         state: statePayload,
@@ -601,22 +613,22 @@ describe('projection coverage', () => {
     }
 
     // math.steps === null with previous === null
-    expectRejected(emptyUnit, { ...fullCompact, math: { steps: null, highlightedStepId: null } }, 3)
+    expectRejected(emptyUnit, { ...fullCompact, math: { steps: null, highlightedStepId: null } })
     // beats === null with previous === null
-    expectRejected(emptyUnit, { ...fullCompact, beats: null }, 4)
+    expectRejected(emptyUnit, { ...fullCompact, beats: null })
     // beatFrames === null with previous === null
-    expectRejected(emptyUnit, { ...fullCompact, beatFrames: null }, 5)
+    expectRejected(emptyUnit, { ...fullCompact, beatFrames: null })
     // beatFrames omitted (undefined) with previous === null
     const noFramesCompact = { ...fullCompact }
     Reflect.deleteProperty(noFramesCompact, 'beatFrames')
-    const fromNoFramesEmpty = projection.apply(emptyUnit, makePluginEvent(6, {
+    const fromNoFramesEmpty = projection.apply(emptyUnit, makePluginEvent({
       version: 2,
       eventType: 'STAGE_MUTATION',
       state: noFramesCompact,
     }))
     expect(fromNoFramesEmpty.state?.beatFrames).toEqual([])
     // beatFrames omitted (undefined) with previous !== null
-    const fromNoFramesSeeded = projection.apply(seededUnit, makePluginEvent(7, {
+    const fromNoFramesSeeded = projection.apply(seededUnit, makePluginEvent({
       version: 2,
       eventType: 'STAGE_MUTATION',
       state: noFramesCompact,
@@ -627,13 +639,13 @@ describe('projection coverage', () => {
     expectRejected(emptyUnit, fullCompact.code.files['a.py'] === undefined ? fullCompact : {
       ...fullCompact,
       code: { activeFilePath: 'a.py', files: { 'a.py': { ...fullCompact.code.files['a.py'], content: null } } },
-    }, 8)
+    })
 
     // sim.htmlBundle === null with previous === null
     expectRejected(emptyUnit, fullCompact.sim === null ? fullCompact : {
       ...fullCompact,
       sim: { ...fullCompact.sim, htmlBundle: null },
-    }, 9)
+    })
 
     // stage canvas markdown === null when prior canvas had no markdown
     const canvasNoMd = fullCompact.stage?.modules['canvas-no-md']
@@ -647,7 +659,7 @@ describe('projection coverage', () => {
             'canvas-no-md': { ...canvasNoMd, markdown: null },
           },
         },
-      }, 10)
+      })
     }
 
     // stage lab file content === null when prevMod is missing / wrong kind / revision mismatch
@@ -662,7 +674,7 @@ describe('projection coverage', () => {
             'lab-1': { ...labMod, files: { 'main.py': { ...labFile, content: null } } },
           },
         },
-      }, 11)
+      })
       expectRejected(seededUnit, {
         ...fullCompact,
         stage: {
@@ -671,7 +683,7 @@ describe('projection coverage', () => {
             'lab-1': { ...labMod, files: { 'main.py': { ...labFile, revision: labFile.revision + 1, content: null } } },
           },
         },
-      }, 12)
+      })
     }
 
     // stage studio sim htmlBundle === null when prevMod is missing / wrong kind
@@ -685,13 +697,13 @@ describe('projection coverage', () => {
             'studio-1': { ...studioMod, sim: { ...studioMod.sim, htmlBundle: null } },
           },
         },
-      }, 13)
+      })
     }
 
     // Exceed MAX_TRACKED_CALL_IDS (256) to verify bounded ring truncation
     let current = seededUnit
     for (let i = 0; i < 260; i += 1) {
-      current = projection.apply(current, makePluginEvent(100 + i, {
+      current = projection.apply(current, makePluginEvent({
         version: 2,
         eventType: 'STAGE_MUTATION',
         state: unchangedCompact,

@@ -15,12 +15,13 @@
  */
 
 import type { TranslateNS } from '@deepseek-ai/dsh-client-locale/client'
+import { SessionId } from '@deepseek-ai/dsh-session/types'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { CourseAudioPreferencesStore } from '../src/client/audio/audio-preferences.ts'
 import { LearningHubPage } from '../src/client/hub/LearningHub.tsx'
 import { zh, en } from '../src/client/locales.ts'
-import type { CourseLocaleKey } from '../src/client/locales.ts'
+import type { CourseLocaleKey, NS } from '../src/client/locales.ts'
 import { CourseBundleSettings } from '../src/client/stage/CourseBundleSettings.tsx'
 import { TtsQueue } from '../src/client/audio/tts-queue.ts'
 import { LiveBeatBufferController } from '../src/client/live-beat-buffer.ts'
@@ -35,8 +36,9 @@ import RoleplayStageWidget from '../src/client/widgets/RoleplayStageWidget.tsx'
 import { createInitialCourseState, transitionCourseState } from '../src/state-machine.ts'
 import type { CourseBrainSnapshot, WidgetStageModule } from '../src/types.ts'
 
-function makeTranslator(dict: Record<CourseLocaleKey, string>): TranslateNS<'course'> {
-  const fn = (key: CourseLocaleKey, params?: Record<string, unknown>): string => {
+function makeTranslator(rawDict: Record<CourseLocaleKey, string>): TranslateNS<typeof NS> {
+  const dict: Readonly<Record<string, string>> = rawDict
+  return (key, params) => {
     let text = dict[key] ?? key
     if (params !== undefined) {
       for (const [k, v] of Object.entries(params)) {
@@ -45,7 +47,6 @@ function makeTranslator(dict: Record<CourseLocaleKey, string>): TranslateNS<'cou
     }
     return text
   }
-  return fn as unknown as TranslateNS<'course'>
 }
 
 const tZh = makeTranslator(zh)
@@ -191,6 +192,7 @@ describe('UX report fixes — Client UI components', () => {
 
   it('preserves dirty profile edits on brain updates, handles Enter on analogy input, and wires Star Map & 0-card Reviews', async () => {
     const emptyBrain: CourseBrainSnapshot = {
+      version: 1,
       profile: {
         displayName: 'Old',
         background: '',
@@ -202,7 +204,7 @@ describe('UX report fixes — Client UI components', () => {
       masteryNodes: [],
       masteryEdges: [],
       courses: [{
-        sessionId: 's1',
+        sessionId: SessionId('s1'),
         courseId: 'c1',
         title: 'Lesson 1',
         topic: 'Math',
@@ -576,6 +578,7 @@ describe('UX report fixes — Client UI components', () => {
 
   it('uses onOpenStage for empty Learning Hub CTA, defaults manual concept domain to general, and keeps unset preferredLanguage aligned to UI locale', async () => {
     const brain: CourseBrainSnapshot = {
+      version: 1,
       profile: {
         displayName: '',
         background: '',
@@ -768,14 +771,16 @@ describe('UX report fixes — Client UI components', () => {
   it('replays cached one-shot pcm-stream chunks without silence and skips caching aborted streams', async () => {
     let synthCalls = 0
     const playChunkCounts: number[] = []
-    let abortFirst = false
+    let failFirstWithAbort = false
 
     const synthesize = vi.fn(async () => {
       synthCalls += 1
+      // 2 chunks of 480 bytes each at 24 kHz s16le mono = 20 ms total, matching estimatedDurationMs.
       const q = [
-        { pcmBytes: new Uint8Array([1, 0, 2, 0]), sampleRate: 24_000 },
-        { pcmBytes: new Uint8Array([3, 0, 4, 0]), sampleRate: 24_000 },
+        { pcmBytes: new Uint8Array(480), sampleRate: 24_000 },
+        { pcmBytes: new Uint8Array(480), sampleRate: 24_000 },
       ]
+      let delivered = 0
       return {
         kind: 'pcm-stream' as const,
         sampleRate: 24_000,
@@ -786,8 +791,14 @@ describe('UX report fixes — Client UI components', () => {
           [Symbol.asyncIterator]() {
             return {
               next() {
+                if (failFirstWithAbort && delivered >= 1) {
+                  const abortErr = new Error('aborted stream')
+                  abortErr.name = 'AbortError'
+                  return Promise.reject(abortErr)
+                }
                 const item = q.shift()
                 if (item === undefined) return Promise.resolve({ value: undefined, done: true as const })
+                delivered += 1
                 return Promise.resolve({ value: item, done: false as const })
               },
             }
@@ -801,15 +812,12 @@ describe('UX report fixes — Client UI components', () => {
         const finished = (async () => {
           if (audio.kind !== 'pcm-stream' || audio.chunks === undefined) return
           let count = 0
-          const iter = audio.chunks[Symbol.asyncIterator]()
-          while (true) {
-            const step = await iter.next()
-            if (step.done) break
-            count += 1
-            if (abortFirst) {
-              await iter.return?.()
-              return
+          try {
+            for await (const _chunk of audio.chunks) {
+              count += 1
             }
+          } catch (_abortErr) {
+            return
           }
           playChunkCounts.push(count)
         })()
@@ -823,14 +831,14 @@ describe('UX report fixes — Client UI components', () => {
     })
     queue.setBeats([{ beatId: 'b1', spokenScript: '第一拍测试流式音频缓存。', pauseAfterMs: 0 }])
 
-    // Aborted stream must not pollute cache.
-    abortFirst = true
+    // Aborted stream throwing AbortError must not pollute cache.
+    failFirstWithAbort = true
     queue.playFrom(0)
     await vi.waitFor(() => { expect(queue.getSnapshot().status).toBe('idle') })
     expect(synthCalls).toBe(1)
 
     // Complete playback caches full chunk list; subsequent replays reuse it with full chunks.
-    abortFirst = false
+    failFirstWithAbort = false
     queue.playFrom(0)
     await vi.waitFor(() => { expect(queue.getSnapshot().status).toBe('idle') })
     queue.playFrom(0)

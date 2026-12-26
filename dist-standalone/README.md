@@ -9,23 +9,25 @@ This package combines the course runtime plugin (`@deepseek-ai/dsh-course`), its
 - `engines.dsh`: `^0.4.0-alpha.1`
 - Host services supplied by the running DSH installation via `peerDependencies`: `@deepseek-ai/cordis`, `@deepseek-ai/dsh-*`, `@deepseek-ai/dsh-text-to-speech`, `@deepseek-ai/dsh-text-to-speech-deepseek`, `@deepseek-ai/schemastery`, and `zod`.
 
-## Install in DSH
+## Install or update in DSH
 
-Pin a full 40-character commit SHA (required for in-app Git updates in DSH 0.4+) or install a release tag:
+Pin a full 40-character commit SHA (DSH 0.4+ in-app Git updates require moving between commit-pinned Git specs, because Git repositories do not expose a registry version list):
 
 ```sh
 dsh plugin --profile web add "github:error1688/dsh-plugin-course#<40-char-commit>&path:dist-standalone"
 ```
 
-Or install from a specific tag:
+Or install a release tag (to upgrade a tag install later, remove and re-add with the newer tag or commit SHA):
 
 ```sh
 dsh plugin --profile web add "github:error1688/dsh-plugin-course#<tag>&path:dist-standalone"
 ```
 
-## Manage or remove
+## Manage, remove, and clean up learner data
 
 ```sh
 dsh plugin --profile web list
 dsh plugin --profile web remove @deepseek-ai/dsh-course
 ```
+
+Before or after removing the plugin, clear persisted learner data from **Learning Hub -> Profile -> Clear learning brain** (which also cancels plugin-managed review schedules), or manually delete `<DSH_HOME>/storages/course_brain` and check **Schedules** for any remaining review tasks.

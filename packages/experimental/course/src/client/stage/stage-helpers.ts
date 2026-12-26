@@ -15,6 +15,7 @@ import type {
   PedagogyMode,
   QaAnchor,
 } from '../../types.ts'
+import type { FsrsCard } from '../../fsrs.ts'
 import type { TtsBackendKind } from '../../tts-types.ts'
 import type { CourseStageTabParams } from '../course-tab-definition.ts'
 import type { CourseLocaleKey } from '../locales.ts'
@@ -94,10 +95,51 @@ export function isEditableShortcutTarget(target: EventTarget | null): boolean {
   return false
 }
 
+/** Map a {@link CoursePhase} to its localized label key. */
+export function coursePhaseLocaleKey(phase: CoursePhase): CourseLocaleKey {
+  switch (phase) {
+    case 'IDLE': return 'stage.phaseIdle'
+    case 'PLANNING': return 'stage.phasePlanning'
+    case 'TEACHING': return 'stage.phaseTeaching'
+    case 'PAUSED_QA': return 'stage.phasePausedQa'
+    case 'CHECKPOINT': return 'stage.phaseCheckpoint'
+    case 'COMPLETED': return 'stage.phaseCompleted'
+  }
+}
+
+/** Format a non-negative elapsed duration in seconds as `m:ss`. */
+export function formatElapsedSeconds(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds))
+  const minutes = Math.floor(safe / 60)
+  const seconds = safe % 60
+  return `${minutes}:${String(seconds).padStart(2, '0')}`
+}
+
+/**
+ * Compute milliseconds until the next scheduled FSRS card becomes due, capped at
+ * 60 seconds so long idle tabs stay synchronized despite timer throttling or clock drift.
+ * Returns `null` when no future card is waiting to become due.
+ * @param cards - learner FSRS cards.
+ * @param nowMs - current epoch ms.
+ * @returns delay in ms for the next refresh timer, or `null` if no future due cards exist.
+ */
+export function computeNextDueDelayMs(cards: readonly FsrsCard[], nowMs: number = Date.now()): number | null {
+  let earliestFutureMs = Number.POSITIVE_INFINITY
+  for (const card of cards) {
+    const dueMs = Date.parse(card.dueAt)
+    if (Number.isFinite(dueMs) && dueMs > nowMs && dueMs < earliestFutureMs) {
+      earliestFutureMs = dueMs
+    }
+  }
+  if (!Number.isFinite(earliestFutureMs)) return null
+  return Math.min(Math.max(100, earliestFutureMs - nowMs + 50), 60_000)
+}
+
 /** Runtime guard validating sidebar tab navigation parameters for the course stage. */
 export function isCourseStageTabParams(value: unknown): value is CourseStageTabParams {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
   const record = value as Record<string, unknown>
+  if (record.courseId !== undefined && typeof record.courseId !== 'string') return false
   if (record.beatId !== undefined && typeof record.beatId !== 'string') return false
   if (
     record.pane !== undefined
@@ -111,8 +153,12 @@ export function isCourseStageTabParams(value: unknown): value is CourseStageTabP
   if (record.pendingSelectionExcerpt !== undefined && typeof record.pendingSelectionExcerpt !== 'string') {
     return false
   }
+  if (record.selectionPredatesCourse !== undefined && typeof record.selectionPredatesCourse !== 'boolean') {
+    return false
+  }
   return (
-    record.beatId !== undefined
+    record.courseId !== undefined
+    || record.beatId !== undefined
     || record.pane !== undefined
     || record.moduleId !== undefined
     || record.pendingSelectionExcerpt !== undefined

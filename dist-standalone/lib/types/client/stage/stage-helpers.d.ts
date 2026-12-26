@@ -5,6 +5,7 @@
  */
 import type { StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import type { CourseExportValue, CoursePhase, CourseRemoteQaAnchor, CourseStageViewMode, CourseSteeringSignal, CourseTtsStatus, PedagogyMode, QaAnchor } from '../../types.ts';
+import type { FsrsCard } from '../../fsrs.ts';
 import type { TtsBackendKind } from '../../tts-types.ts';
 import type { CourseStageTabParams } from '../course-tab-definition.ts';
 import type { CourseLocaleKey } from '../locales.ts';
@@ -30,6 +31,19 @@ export declare function resolveDisplayedTtsBackend(params: {
 }): TtsBackendKind;
 /** Return `true` when keyboard events target an input, textarea, select, or editor. */
 export declare function isEditableShortcutTarget(target: EventTarget | null): boolean;
+/** Map a {@link CoursePhase} to its localized label key. */
+export declare function coursePhaseLocaleKey(phase: CoursePhase): CourseLocaleKey;
+/** Format a non-negative elapsed duration in seconds as `m:ss`. */
+export declare function formatElapsedSeconds(totalSeconds: number): string;
+/**
+ * Compute milliseconds until the next scheduled FSRS card becomes due, capped at
+ * 60 seconds so long idle tabs stay synchronized despite timer throttling or clock drift.
+ * Returns `null` when no future card is waiting to become due.
+ * @param cards - learner FSRS cards.
+ * @param nowMs - current epoch ms.
+ * @returns delay in ms for the next refresh timer, or `null` if no future due cards exist.
+ */
+export declare function computeNextDueDelayMs(cards: readonly FsrsCard[], nowMs?: number): number | null;
 /** Runtime guard validating sidebar tab navigation parameters for the course stage. */
 export declare function isCourseStageTabParams(value: unknown): value is CourseStageTabParams;
 /** Ordered list of selectable pedagogy modes and their locale keys. */

@@ -810,7 +810,12 @@ describe('Host tts-host, index, remote, and tools coverage', () => {
     expect(sessionScoped.length).toBeGreaterThanOrEqual(7)
     for (const marker of sessionScoped) {
       const reader = marker.resources?.['session']
-      expect(reader?.({ sessionId })).toBe(sessionId)
+      if (marker.method === 'scheduleReview') {
+        expect(reader?.({ sourceSessionId: sessionId })).toBe(sessionId)
+        expect(reader?.({})).toBeUndefined()
+      } else {
+        expect(reader?.({ sessionId })).toBe(sessionId)
+      }
     }
 
     // CourseService.synthesizeBeatAudio without TTS mounted rejects with CourseError

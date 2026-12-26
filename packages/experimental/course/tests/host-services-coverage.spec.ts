@@ -302,21 +302,22 @@ describe('brain-store.ts full behavior coverage', () => {
       prerequisiteIds: ['   ', 'valid-prereq'],
     })
     expect(fallbackNode.conceptId).toMatch(/^concept-\d+$/)
-    expect(fallbackNode.domain).toBe('course')
+    expect(fallbackNode.domain).toBe('general')
     expect(fallbackNode.score).toBe(1)
     expect(fallbackNode.attempts).toBe(1)
 
+    const sessA = SessionId('sess-a')
     const nodeWithMeta = await brain.upsertMasteryNode({
       conceptId: 'alpha',
       label: 'Alpha Waves',
       domain: 'physics',
       score: 0.4,
       notes: 'initial note',
-      sourceSessionId: 'sess-a',
+      sourceSessionId: sessA,
       prerequisiteIds: ['alpha', '  ', 'beta'],
     })
     expect(nodeWithMeta.notes).toBe('initial note')
-    expect(nodeWithMeta.sourceSessionId).toBe('sess-a')
+    expect(nodeWithMeta.sourceSessionId).toBe(sessA)
 
     // Re-upsert preserves domain, notes, and sourceSessionId when omitted and increments attempts
     const nodeUpdated = await brain.upsertMasteryNode({
@@ -326,7 +327,7 @@ describe('brain-store.ts full behavior coverage', () => {
     })
     expect(nodeUpdated.domain).toBe('physics')
     expect(nodeUpdated.notes).toBe('initial note')
-    expect(nodeUpdated.sourceSessionId).toBe('sess-a')
+    expect(nodeUpdated.sourceSessionId).toBe(sessA)
     expect(nodeUpdated.attempts).toBe(2)
 
     await brain.upsertMasteryNode({
@@ -368,17 +369,18 @@ describe('brain-store.ts full behavior coverage', () => {
     expect(reviewed.card.reps).toBe(1)
 
     // Course library sync: IDLE skipped, blank title skipped, PLANNING without outline uses fallback courseId
-    brain.syncCourseState('sess-idle', createInitialCourseState(), 'ABORT_COURSE')
-    brain.syncCourseState('sess-empty', { ...createInitialCourseState(), phase: 'PLANNING', planningTopic: '   ' }, 'START_PLANNING')
+    const sessOptics = SessionId('sess-optics-1234')
+    brain.syncCourseState(SessionId('sess-idle'), createInitialCourseState(), 'ABORT_COURSE')
+    brain.syncCourseState(SessionId('sess-empty'), { ...createInitialCourseState(), phase: 'PLANNING', planningTopic: '   ' }, 'START_PLANNING')
 
     const planningState = transitionCourseState(createInitialCourseState(), {
       type: 'START_PLANNING',
       topic: 'Wave Optics',
     }).state
-    brain.syncCourseState('sess-optics-1234', planningState, 'START_PLANNING')
+    brain.syncCourseState(sessOptics, planningState, 'START_PLANNING')
     expect(brain.getSnapshot().courses[0]?.courseId).toBe('planning-wave-optics')
     // Re-syncing PLANNING over an existing course preserves existing courseId
-    brain.syncCourseState('sess-optics-1234', planningState, 'START_PLANNING')
+    brain.syncCourseState(sessOptics, planningState, 'START_PLANNING')
     expect(brain.getSnapshot().courses[0]?.courseId).toBe('planning-wave-optics')
 
     // Sync completed course with summary and math step, then re-sync without summary and complete again (dedup card)
@@ -396,18 +398,18 @@ describe('brain-store.ts full behavior coverage', () => {
       type: 'COMPLETE_COURSE',
       summary: 'Finished optics.',
     }).state
-    brain.syncCourseState('sess-optics-1234', completed, 'COMPLETE_COURSE')
+    brain.syncCourseState(sessOptics, completed, 'COMPLETE_COURSE')
     const cardCountAfterFirstComplete = brain.getSnapshot().cards.length
-    brain.syncCourseState('sess-optics-1234', { ...completed, lastSummary: null }, 'COMPLETE_COURSE')
+    brain.syncCourseState(sessOptics, { ...completed, lastSummary: null }, 'COMPLETE_COURSE')
     expect(brain.getSnapshot().cards.length).toBe(cardCountAfterFirstComplete)
     expect(brain.getSnapshot().courses[0]?.summary).toBe('Finished optics.')
 
     // Record error notes: blank, missing session, valid session
-    await brain.recordErrorNote('sess-optics-1234', '   ')
-    await brain.recordErrorNote('missing-sess', 'Some note')
-    await brain.recordErrorNote('sess-optics-1234', 'Confused sin and tan')
-    expect(brain.getErrorNotes('sess-optics-1234')).toEqual(['Confused sin and tan'])
-    expect(brain.getErrorNotes('missing-sess')).toEqual([])
+    await brain.recordErrorNote(sessOptics, '   ')
+    await brain.recordErrorNote(SessionId('missing-sess'), 'Some note')
+    await brain.recordErrorNote(sessOptics, 'Confused sin and tan')
+    expect(brain.getErrorNotes(sessOptics)).toEqual(['Confused sin and tan'])
+    expect(brain.getErrorNotes(SessionId('missing-sess'))).toEqual([])
     expect(brain.getErrorNotes()).toEqual(['Optics Intro: Confused sin and tan'])
 
     // Second course entry for courses sort comparator
@@ -415,7 +417,7 @@ describe('brain-store.ts full behavior coverage', () => {
       type: 'START_PLANNING',
       topic: 'Acoustics',
     }).state
-    brain.syncCourseState('sess-acoustics', secondCourse, 'START_PLANNING')
+    brain.syncCourseState(SessionId('sess-acoustics'), secondCourse, 'START_PLANNING')
 
     const snap = brain.getSnapshot(now + 10_000)
     expect(snap.courses.length).toBe(3)
@@ -491,7 +493,7 @@ describe('brain-store.ts full behavior coverage', () => {
       type: 'START_PLANNING',
       topic: 'Thermodynamics',
     }).state
-    brain.syncCourseState('sess-thermo', planningOnly, 'START_PLANNING')
+    brain.syncCourseState(SessionId('sess-thermo'), planningOnly, 'START_PLANNING')
     await brain.flush()
     const savedThermo = [...(flakyStore.tables['course_library']?.values() ?? [])] as Array<{ sessionId?: string }>
     expect(savedThermo.some(item => item.sessionId === 'sess-thermo')).toBe(true)

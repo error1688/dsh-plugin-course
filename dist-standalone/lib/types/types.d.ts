@@ -3,7 +3,7 @@
  * @module @deepseek-ai/dsh-course/types
  */
 import type { Branded } from '@deepseek-ai/dsh-brand';
-import type { SessionId } from '@deepseek-ai/dsh-session/types';
+import type { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types';
 import type { SynthesisFailureCode } from '@deepseek-ai/dsh-text-to-speech/types';
 import type { JsonValue } from '@deepseek-ai/dsh-util-values';
 import type { FsrsCard, FsrsRating } from './fsrs.ts';
@@ -35,12 +35,18 @@ export interface CourseConfig {
     readonly sttMaxWavBytes: number;
     /** Maximum WAV recording duration in seconds accepted by `course.transcribeVoice`. */
     readonly sttMaxDurationSeconds: number;
+    /** Maximum `course.transcribeVoice` requests permitted per sliding rate-limit window. */
+    readonly sttRateLimitMaxRequests: number;
+    /** Sliding rate-limit window duration in milliseconds for `course.transcribeVoice`. */
+    readonly sttRateLimitWindowMs: number;
     /** Execution timeout in milliseconds for Host `ctx.shell` lab runs. */
     readonly labRunTimeoutMs: number;
     /** Maximum captured stdout/stderr bytes for Host `ctx.shell` lab runs. */
     readonly labRunMaxOutputBytes: number;
     /** Maximum decoded image bytes accepted for widget visual snapshots. */
     readonly widgetSnapshotMaxBytes: number;
+    /** Default time-to-live in minutes for newly created LiveShare co-study links. */
+    readonly coStudyDefaultTtlMinutes: number;
     /** Whether to disclose legacy STEM stage tools (`math_append_step`, `code_apply_patch`, `stage_mount_sim`) during teaching. */
     readonly enableLegacyStemTools: boolean;
     /** Optional filesystem directory containing user-authored Markdown pedagogy skills (empty string disables). */
@@ -455,10 +461,16 @@ export interface ActiveQaState {
     readonly answerStatus: QaAnswerStatus;
     readonly answerText?: string | undefined;
     readonly resumeCursor: ResumeCursor;
+    /** Optional module id of an in-flight `stage_present` interrupted when raising a hand. */
+    readonly interruptedPresentModuleId?: string | undefined;
 }
 /** Complete JSON-serializable state of one course Session. */
 export interface CourseState {
     readonly phase: CoursePhase;
+    /** Session event sequence number where the active course started (`START_PLANNING` / `START_INSTANT_TEACHING`). */
+    readonly startedAtSeq?: number | undefined;
+    /** UTC epoch milliseconds when the active course entered `TEACHING` (used for stalled-start detection). */
+    readonly teachingStartedAt?: number | undefined;
     readonly planningTopic: string | null;
     readonly planningGoal: string | null;
     readonly planningTargetLevel: string | null;
@@ -644,6 +656,7 @@ export type CourseEvent = {
     readonly plannedBeatsCount?: number;
     readonly chapters?: readonly CourseOutlineChapter[];
     readonly pedagogyMode?: PedagogyMode;
+    readonly startedAtSeq?: number;
 } | {
     readonly type: 'START_INSTANT_TEACHING';
     readonly topic: string;
@@ -653,6 +666,8 @@ export type CourseEvent = {
     readonly targetLevel?: string;
     readonly plannedBeatsCount?: number;
     readonly pedagogyMode?: PedagogyMode;
+    readonly startedAtSeq?: number;
+    readonly teachingStartedAt?: number;
 } | {
     readonly type: 'PROPOSE_OUTLINE_CHAPTERS';
     readonly chapters: readonly CourseOutlineChapter[];
@@ -670,6 +685,7 @@ export type CourseEvent = {
     readonly verifiedArtifacts?: readonly VerifiedArtifact[];
     readonly chapters?: readonly CourseOutlineChapter[];
     readonly pedagogyMode?: PedagogyMode;
+    readonly teachingStartedAt?: number;
 } | StageMutationEvent | {
     readonly type: 'SPEAK_BEAT';
     readonly beatId: string;
@@ -709,6 +725,7 @@ export type CourseEvent = {
     readonly answerStatus?: QaAnswerStatus;
     readonly simParamsSnapshot?: Readonly<Record<string, SimParamValue>>;
     readonly audioOffsetMs: number;
+    readonly interruptedPresentModuleId?: string | undefined;
 } | {
     readonly type: 'UPDATE_QA_STATUS';
     readonly qaSessionId: SessionId;
@@ -744,6 +761,8 @@ export interface CourseTransitionResult {
     readonly previousPhase: CoursePhase;
     readonly nextPhase: CoursePhase;
     readonly eventType: CourseEvent['type'];
+    /** Committed Session log sequence number when dispatched against a live Session. */
+    readonly eventSeq?: SessionSeq | undefined;
     readonly changedLines?: readonly number[];
     readonly bundleBytes?: number;
 }
@@ -854,6 +873,45 @@ export interface CourseExportRequest {
     readonly sessionId: SessionId;
     readonly format: CourseExportFormat;
     readonly language?: string;
+    /** Optional historical courseId when exporting a prior course from a multi-course Session. */
+    readonly courseId?: string;
+}
+/** One flashcard entry bundled inside a historical after-class course snapshot. */
+export interface CourseSnapshotFlashcard {
+    readonly id: string;
+    readonly front: string;
+    readonly back: string;
+    readonly reading?: string | undefined;
+    readonly tags: readonly string[];
+}
+/** Wire request for `course.getCourseSnapshot` retrieving a specific course's after-class view. */
+export interface CourseGetSnapshotRequest {
+    readonly sessionId: SessionId;
+    readonly courseId: string;
+}
+/** Historical or active course after-class snapshot returned by `course.getCourseSnapshot`. */
+export interface CourseHistoricalSnapshot {
+    readonly found: boolean;
+    readonly sessionId: SessionId;
+    readonly courseId: string;
+    /** True when the requested course differs from the Session's currently active course. */
+    readonly isHistorical: boolean;
+    /** Compact `CourseState` ready for `CourseMultiView` (notes, mindmap, audio, flashcards) and export. */
+    readonly state?: CourseState;
+    /** Study flashcards associated with this course. */
+    readonly flashcards: readonly CourseSnapshotFlashcard[];
+    /** Matching indexed library entry when present. */
+    readonly entry?: CourseLibraryEntry;
+}
+/** Wire request for `course.nudgeStalledCourse` prompting an idle tutor that has not yet started beat 1. */
+export interface CourseNudgeStalledRequest {
+    readonly sessionId: SessionId;
+}
+/** Wire response from `course.nudgeStalledCourse`. */
+export interface CourseNudgeStalledValue {
+    readonly nudged: boolean;
+    readonly phase: CoursePhase;
+    readonly reason?: 'agent-unavailable' | 'agent-running' | 'not-stalled';
 }
 /** Wire response for `course.exportCourse`. */
 export interface CourseExportValue {
@@ -898,6 +956,10 @@ export interface LearnerProfile {
     readonly preferredLanguage: string;
     readonly defaultPedagogyMode: PedagogyMode;
     readonly analogies: readonly string[];
+    /** Persisted Host schedule id of the plugin-managed daily review reminder. */
+    readonly reviewScheduleId?: string | undefined;
+    /** All persisted Host schedule ids created by this plugin for safe listing and cancellation. */
+    readonly reviewScheduleIds?: readonly string[] | undefined;
     readonly updatedAt: string;
 }
 /** One concept node in the learner's cross-session Knowledge Star Map. */
@@ -905,12 +967,14 @@ export interface MasteryNode {
     readonly conceptId: string;
     readonly label: string;
     readonly domain: string;
+    /** Optional node role distinguishing normal concepts from course grouping nodes. */
+    readonly kind?: 'concept' | 'course' | undefined;
     /** Estimated mastery score in `[0, 1]`. */
     readonly score: number;
     readonly attempts: number;
     readonly lastReviewedAt: string;
     readonly notes?: string | undefined;
-    readonly sourceSessionId?: string | undefined;
+    readonly sourceSessionId?: SessionId | undefined;
 }
 /** Directed conceptual relation in the learner's cross-session Knowledge Star Map. */
 export interface MasteryEdge {
@@ -921,7 +985,7 @@ export interface MasteryEdge {
 }
 /** Indexed course session entry displayed in the left-sidebar Learning Hub Library. */
 export interface CourseLibraryEntry {
-    readonly sessionId: string;
+    readonly sessionId: SessionId;
     readonly courseId: string;
     readonly title: string;
     readonly topic: string;
@@ -935,6 +999,8 @@ export interface CourseLibraryEntry {
 }
 /** Complete JSON-safe snapshot of the Personal Learning Brain (`course-brain`). */
 export interface CourseBrainSnapshot {
+    /** Monotonic revision counter incremented on every brain mutation. */
+    readonly version: number;
     readonly profile: LearnerProfile;
     readonly masteryNodes: readonly MasteryNode[];
     readonly masteryEdges: readonly MasteryEdge[];
@@ -957,8 +1023,38 @@ export interface CourseUpsertMasteryRequest {
     readonly domain?: string;
     readonly score: number;
     readonly notes?: string;
-    readonly sourceSessionId?: string;
+    readonly sourceSessionId?: SessionId;
     readonly prerequisiteIds?: readonly string[];
+}
+/** Wire request deleting a single entry from Personal Learning Brain (`course-brain`). */
+export type CourseDeleteBrainEntryRequest = {
+    readonly kind: 'analogy';
+    readonly value: string;
+} | {
+    readonly kind: 'errorNote';
+    readonly sessionId: SessionId;
+    readonly courseId: string;
+    readonly note: string;
+} | {
+    readonly kind: 'flashcard';
+    readonly cardId: string;
+} | {
+    readonly kind: 'masteryNode';
+    readonly conceptId: string;
+} | {
+    readonly kind: 'course';
+    readonly sessionId: SessionId;
+    readonly courseId: string;
+};
+/** Wire response from `course.deleteBrainEntry`. */
+export interface CourseDeleteBrainEntryValue {
+    readonly deleted: boolean;
+    readonly kind: CourseDeleteBrainEntryRequest['kind'];
+}
+/** Wire response from `course.clearBrain`. */
+export interface CourseClearBrainValue {
+    readonly cleared: boolean;
+    readonly cancelledSchedules: number;
 }
 /** Wire request recording one FSRS flashcard review rating (`1=Again..4=Easy`). */
 export interface CourseReviewCardRequest {
@@ -993,7 +1089,38 @@ export interface CourseScheduleReviewValue {
     readonly title: string;
     readonly dueCardCount: number;
     readonly alreadyExists?: boolean;
+    /** True when an existing plugin-managed daily schedule was updated in place. */
+    readonly updated?: boolean;
     readonly reason?: 'schedule-unavailable';
+}
+/** Summary of one plugin-managed spaced-repetition review schedule. */
+export interface CourseReviewScheduleItem {
+    readonly scheduleId: string;
+    readonly title: string;
+    readonly kind: 'daily' | 'at' | 'other';
+    /** Local wall-clock time (`HH:mm`) when `kind === 'daily'`. */
+    readonly dailyTime?: string;
+    /** IANA timezone when `kind === 'daily'`. */
+    readonly timeZone?: string;
+    /** Next scheduled UTC occurrence (RFC 3339). */
+    readonly scheduledAt: string;
+    readonly status: 'active' | 'paused' | 'ended';
+    readonly sourceSessionId?: SessionId;
+}
+/** Wire response from `course.listReviewSchedules`. */
+export interface CourseListReviewSchedulesValue {
+    readonly available: boolean;
+    readonly schedules: readonly CourseReviewScheduleItem[];
+}
+/** Wire request for `course.cancelReviewSchedule`. */
+export interface CourseCancelReviewScheduleRequest {
+    readonly scheduleId: string;
+}
+/** Wire response from `course.cancelReviewSchedule`. */
+export interface CourseCancelReviewScheduleValue {
+    readonly cancelled: boolean;
+    readonly scheduleId: string;
+    readonly reason?: 'schedule-unavailable' | 'not-found';
 }
 /** One active LiveShare classroom share linked to a course Session. */
 export interface CourseCoStudyShareInfo {
@@ -1018,6 +1145,8 @@ export interface CourseShareCoStudyRequest {
     readonly sessionId: SessionId;
     readonly title?: string;
     readonly ttlMinutes?: number;
+    /** Explicit opt-in allowing viewers to fork the shared session (defaults to `false`). */
+    readonly allowsFork?: boolean;
 }
 /** Wire request for `course.updateOutlineChapters`. */
 export interface CourseUpdateOutlineChaptersRequest {
@@ -1169,6 +1298,11 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
         'course/owner-only': {
             readonly method: string;
         };
+        /** Rate limit exceeded on a billable or resource-intensive course Remote method. */
+        'course/rate-limited': {
+            readonly retryAfterMs: number;
+            readonly reason: string;
+        };
     }
 }
 declare module '@deepseek-ai/dsh-llm' {
@@ -1176,7 +1310,7 @@ declare module '@deepseek-ai/dsh-llm' {
         /** Course lifecycle follow-up or injected context message. */
         course: {
             readonly kind: 'course';
-            readonly reason: 'course-start' | 'checkpoint-answer' | 'checkpoint-skip' | 'qa-question' | 'qa-resume' | 'lab-submission' | 'widget-action' | 'outline-confirmed' | 'pedagogy-mode' | 'steering';
+            readonly reason: 'course-start' | 'checkpoint-answer' | 'checkpoint-skip' | 'qa-question' | 'qa-resume' | 'lab-submission' | 'widget-action' | 'outline-confirmed' | 'pedagogy-mode' | 'steering' | 'stalled-nudge';
         };
     }
 }

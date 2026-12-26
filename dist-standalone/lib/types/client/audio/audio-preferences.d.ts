@@ -6,6 +6,8 @@
  */
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store';
 import { type CoursePlaybackRate } from './wsola.ts';
+/** Default byte budget (32 MiB) for the in-memory TTS replay LRU cache. */
+export declare const DEFAULT_TTS_CACHE_MAX_BYTES: number;
 /** User-selectable TTS voice mode (`'dual'` alternates per speaker, or a provider voice id). */
 export type CourseVoiceMode = 'dual' | (string & {});
 /** Snapshot of persistent Course audio preferences. */
@@ -13,9 +15,18 @@ export interface CourseAudioPreferences {
     readonly voiceMode: CourseVoiceMode;
     readonly playbackRate: CoursePlaybackRate;
     readonly silentMode: boolean;
+    /** Optional byte cap for in-memory TTS audio caching (`0` disables caching; defaults to {@link DEFAULT_TTS_CACHE_MAX_BYTES}). */
+    readonly maxCacheBytes?: number | undefined;
 }
 /** Default audio preferences (dual-voice enabled, 1.0x pitch-preserved speed, audio enabled). */
 export declare const DEFAULT_COURSE_AUDIO_PREFERENCES: CourseAudioPreferences;
+/**
+ * Resolve a configured TTS cache byte budget into a validated non-negative integer.
+ * @param value - candidate byte cap from options or persisted preferences.
+ * @param fallback - fallback budget used when `value` is absent or invalid (defaults to 32 MiB).
+ * @returns non-negative integer byte limit (`0` disables caching).
+ */
+export declare function resolveTtsCacheMaxBytes(value: unknown, fallback?: number): number;
 /**
  * Observable store synchronizing Course voice, speed, and silent-mode settings
  * across the plugin manager settings card (`plugins.bundle.config`) and live stages.

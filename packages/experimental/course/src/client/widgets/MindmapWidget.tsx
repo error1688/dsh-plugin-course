@@ -37,6 +37,37 @@ interface PositionedNode {
 
 const NODE_W = 180
 const NODE_H = 44
+const NODE_FONT_PX = 13
+const MIN_READABLE_FONT_PX = 11
+const MIN_READABLE_SCALE = Math.min(1, MIN_READABLE_FONT_PX / NODE_FONT_PX)
+const NARROW_CONTAINER_PX = 520
+
+function buildEdgePathD(
+  parent: PositionedNode,
+  child: PositionedNode,
+  layout: MindmapLayout,
+  compactStack: boolean,
+): string {
+  if (compactStack) {
+    const stemX = parent.x - parent.width / 2 + 12
+    return ['M', stemX, parent.y + parent.height / 2, 'L', stemX, child.y, 'L', child.x - child.width / 2, child.y].join(' ')
+  }
+  if (layout === 'tree-down') {
+    const midY = (parent.y + child.y) / 2
+    return [
+      'M', parent.x, parent.y + parent.height / 2,
+      'C', parent.x, midY, ',', child.x, midY, ',', child.x, child.y - child.height / 2,
+    ].join(' ')
+  }
+  if (layout === 'radial') {
+    return ['M', parent.x, parent.y, 'L', child.x, child.y].join(' ')
+  }
+  const midX = (parent.x + child.x) / 2
+  return [
+    'M', parent.x + parent.width / 2, parent.y,
+    'C', midX, parent.y, ',', midX, child.y, ',', child.x - child.width / 2, child.y,
+  ].join(' ')
+}
 
 function computeLayout(
   nodes: readonly MindmapNode[],
@@ -317,7 +348,8 @@ export default function MindmapWidget({
 }: CourseWidgetComponentProps): ReactNode {
   const spec = useMemo(() => parseMindmapSpec(module.spec), [module.spec])
   const canvasWrapRef = useRef<HTMLDivElement | null>(null)
-  const [containerWidth, setContainerWidth] = useState(0)
+  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 })
+  const [overflowEdges, setOverflowEdges] = useState({ left: false, right: false })
   const [layoutOverride, setLayoutOverride] = useState<MindmapLayout | null>(null)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [collapsedOverrides, setCollapsedOverrides] = useState<Readonly<Record<string, boolean>>>({})
@@ -331,20 +363,22 @@ export default function MindmapWidget({
   useEffect(() => {
     const el = canvasWrapRef.current
     if (el === null) return
-    if (el.clientWidth > 0) setContainerWidth(el.clientWidth)
+    const updateSize = (width: number, height: number) => {
+      if (width <= 0 && height <= 0) return
+      setContainerSize(prev => (
+        prev.width === width && prev.height === height ? prev : { width, height }
+      ))
+    }
+    updateSize(el.clientWidth, el.clientHeight)
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver((entries) => {
-      const w = entries[0]?.contentRect.width ?? 0
-      if (w > 0) setContainerWidth(w)
+      const rect = entries[0]?.contentRect
+      if (rect !== undefined) updateSize(rect.width, rect.height)
     })
     observer.observe(el)
     return () => { observer.disconnect() }
   }, [])
 
-  const effectiveLayout: MindmapLayout = layoutOverride
-    ?? (containerWidth > 0 && containerWidth < 520 && spec.layout === 'tree-right'
-      ? 'tree-down'
-      : spec.layout)
   const effectiveSelectedId = selectedNodeId ?? spec.activeNodeId ?? spec.rootId
 
   const collapsedIds = useMemo(() => {
@@ -358,37 +392,86 @@ export default function MindmapWidget({
     return set
   }, [spec.nodes, collapsedOverrides])
 
-  const useCompactStack = containerWidth > 0 && containerWidth < 520 && effectiveLayout === 'tree-down' && layoutOverride === null
-  const graph = useMemo(
-    () => computeLayout(spec.nodes, spec.rootId, effectiveLayout, collapsedIds, useCompactStack),
-    [spec.nodes, spec.rootId, effectiveLayout, collapsedIds, useCompactStack],
-  )
-  const fitScale = containerWidth > 0 && graph.width > containerWidth - 16
-    ? Math.max(useCompactStack ? 0.85 : 0.45, (containerWidth - 16) / graph.width)
-    : 1
+  const requestedLayout: MindmapLayout = layoutOverride ?? spec.layout
+  const useCompactStack = containerSize.width > 0
+    && containerSize.width < NARROW_CONTAINER_PX
+    && layoutOverride === null
+    && (spec.layout === 'tree-right' || spec.layout === 'tree-down')
 
-  const centerRootInViewport = useCallback((scale: number) => {
+  const candidateGraph = useMemo(
+    () => computeLayout(spec.nodes, spec.rootId, requestedLayout, collapsedIds, useCompactStack),
+    [spec.nodes, spec.rootId, requestedLayout, collapsedIds, useCompactStack],
+  )
+
+  const autoFallbackToTreeRight = layoutOverride === null
+    && !useCompactStack
+    && requestedLayout === 'tree-down'
+    && containerSize.width > 0
+    && candidateGraph.width * MIN_READABLE_SCALE > containerSize.width - 16
+
+  const effectiveLayout: MindmapLayout = autoFallbackToTreeRight ? 'tree-right' : requestedLayout
+
+  const graph = useMemo(
+    () => (autoFallbackToTreeRight
+      ? computeLayout(spec.nodes, spec.rootId, 'tree-right', collapsedIds, false)
+      : candidateGraph),
+    [autoFallbackToTreeRight, spec.nodes, spec.rootId, collapsedIds, candidateGraph],
+  )
+
+  const wFit = containerSize.width > 0 ? (containerSize.width - 16) / graph.width : 1
+  const hFit = containerSize.height > 0 ? (containerSize.height - 16) / graph.height : 1
+  const fitScale = Math.max(MIN_READABLE_SCALE, Math.min(wFit, hFit, 1))
+  const svgWidth = Math.round(graph.width * fitScale * zoom)
+  const svgHeight = Math.round(graph.height * fitScale * zoom)
+  const hasHorizontalOverflow = containerSize.width > 0 && svgWidth > containerSize.width + 2
+
+  const syncOverflowEdges = useCallback((el: HTMLDivElement | null, renderedWidth: number) => {
+    if (el === null) return
+    const maxScroll = Math.max(0, Math.max(el.scrollWidth, renderedWidth) - el.clientWidth)
+    const left = el.scrollLeft > 2
+    const right = maxScroll > 2 && el.scrollLeft < maxScroll - 2
+    setOverflowEdges(prev => (prev.left === left && prev.right === right ? prev : { left, right }))
+  }, [])
+
+  const resetViewportScroll = useCallback((scale: number) => {
     const el = canvasWrapRef.current
     if (el === null) return
-    const rootPos = graph.byId.get(spec.rootId)
-    if (rootPos === undefined) {
-      el.scrollLeft = 0
-      el.scrollTop = 0
-      return
-    }
     const scaledWidth = graph.width * scale
-    if (scaledWidth <= el.clientWidth + 1) {
+    if (
+      scaledWidth <= el.clientWidth + 1
+      || effectiveLayout === 'tree-down'
+      || effectiveLayout === 'tree-right'
+      || useCompactStack
+    ) {
       el.scrollLeft = 0
     } else {
-      el.scrollLeft = Math.max(0, Math.round(rootPos.x * scale - el.clientWidth / 2))
+      const rootPos = graph.byId.get(spec.rootId)
+      const minNodeLeft = graph.positioned.reduce(
+        (acc, item) => Math.min(acc, item.x - item.width / 2),
+        Infinity,
+      )
+      const maxSafeScrollLeft = Number.isFinite(minNodeLeft)
+        ? Math.max(0, Math.floor(minNodeLeft * scale) - 8)
+        : 0
+      const desired = rootPos === undefined ? 0 : Math.round(rootPos.x * scale - el.clientWidth / 2)
+      el.scrollLeft = Math.max(0, Math.min(desired, maxSafeScrollLeft))
     }
     el.scrollTop = 0
-  }, [graph, spec.rootId])
+    syncOverflowEdges(el, Math.round(scaledWidth))
+  }, [graph, effectiveLayout, useCompactStack, spec.rootId, syncOverflowEdges])
 
   useEffect(() => {
     setPan({ x: 0, y: 0 })
-    centerRootInViewport(fitScale)
-  }, [effectiveLayout, spec.nodes.length, useCompactStack, fitScale, centerRootInViewport])
+    resetViewportScroll(fitScale)
+  }, [effectiveLayout, spec.nodes.length, useCompactStack, fitScale, resetViewportScroll])
+
+  useEffect(() => {
+    syncOverflowEdges(canvasWrapRef.current, svgWidth)
+  }, [svgWidth, containerSize.width, syncOverflowEdges])
+
+  const handleCanvasScroll = useCallback(() => {
+    syncOverflowEdges(canvasWrapRef.current, svgWidth)
+  }, [syncOverflowEdges, svgWidth])
 
   const highlightedSet = useMemo(() => new Set(spec.highlightedPath), [spec.highlightedPath])
   const normalizedQuery = query.trim().toLowerCase()
@@ -487,6 +570,8 @@ export default function MindmapWidget({
       aria-label={module.title}
       data-testid="course-widget-mindmap"
       data-widget-type="mindmap"
+      data-effective-layout={useCompactStack ? 'compact-stack' : effectiveLayout}
+      data-fit-scale={fitScale.toFixed(3)}
     >
       <header className={css.header}>
         <div className={css.titleGroup}>
@@ -526,7 +611,7 @@ export default function MindmapWidget({
         <button type="button" className={css.toolBtn} onClick={() => { setZoom(z => Math.max(0.55, Number((z - 0.15).toFixed(2)))) }}>
           {t('widget.mindmap.zoomOut')}
         </button>
-        <button type="button" className={css.toolBtn} onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); centerRootInViewport(fitScale) }}>
+        <button type="button" className={css.toolBtn} onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); resetViewportScroll(fitScale) }}>
           <IconRefreshOutlineRegular size={12} />
           <span>{t('widget.mindmap.resetView')}</span>
         </button>
@@ -550,157 +635,163 @@ export default function MindmapWidget({
       </div>
 
       <div
-        ref={canvasWrapRef}
-        className={clsx(css.canvasWrap, dragOrigin !== null && css.canvasWrapDragging)}
-        onPointerDown={handleCanvasPointerDown}
-        onPointerMove={handleCanvasPointerMove}
-        onPointerUp={handleCanvasPointerUp}
-        onPointerLeave={handleCanvasPointerUp}
+        className={css.canvasShell}
+        data-overflow-left={overflowEdges.left ? 'true' : undefined}
+        data-overflow-right={overflowEdges.right ? 'true' : undefined}
       >
-        <svg
-          className={css.svg}
-          width={Math.round(graph.width * fitScale * zoom)}
-          height={Math.round(graph.height * fitScale * zoom)}
-          viewBox={`0 0 ${graph.width} ${graph.height}`}
+        <div
+          ref={canvasWrapRef}
+          className={clsx(css.canvasWrap, dragOrigin !== null && css.canvasWrapDragging)}
+          onScroll={handleCanvasScroll}
+          onPointerDown={handleCanvasPointerDown}
+          onPointerMove={handleCanvasPointerMove}
+          onPointerUp={handleCanvasPointerUp}
+          onPointerLeave={handleCanvasPointerUp}
         >
-          <g transform={`translate(${pan.x}, ${pan.y})`}>
-            {/* Parent-child tree links */}
-            {graph.positioned.map((item) => {
-              if (item.node.id === spec.rootId) return null
-              const parentKey = item.node.parentId ?? spec.rootId
-              const parent = graph.byId.get(parentKey)
-              /* v8 ignore next -- every positioned node descends from root via parentId */
-              if (parent === undefined) return null
-              const isHighlighted = highlightedSet.has(parent.node.id) && highlightedSet.has(item.node.id)
-              const pathD = useCompactStack
-                ? `M ${parent.x - parent.width / 2 + 12} ${parent.y + parent.height / 2} L ${parent.x - parent.width / 2 + 12} ${item.y} L ${item.x - item.width / 2} ${item.y}`
-                : effectiveLayout === 'tree-down'
-                  ? `M ${parent.x} ${parent.y + parent.height / 2} C ${parent.x} ${(parent.y + item.y) / 2}, ${item.x} ${(parent.y + item.y) / 2}, ${item.x} ${item.y - item.height / 2}`
-                  : effectiveLayout === 'radial'
-                    ? `M ${parent.x} ${parent.y} L ${item.x} ${item.y}`
-                    : `M ${parent.x + parent.width / 2} ${parent.y} C ${(parent.x + item.x) / 2} ${parent.y}, ${(parent.x + item.x) / 2} ${item.y}, ${item.x - item.width / 2} ${item.y}`
-              return (
-                <path
-                  key={`link-${parent.node.id}-${item.node.id}`}
-                  d={pathD}
-                  className={clsx(css.edgePath, isHighlighted && css.edgeHighlighted)}
-                />
-              )
-            })}
-
-            {/* Optional cross-branch relation edges */}
-            {spec.edges.map((edge, idx) => {
-              const from = graph.byId.get(edge.from)
-              const to = graph.byId.get(edge.to)
-              if (from === undefined || to === undefined) return null
-              const mx = (from.x + to.x) / 2
-              const my = (from.y + to.y) / 2 - 18
-              return (
-                <g key={edge.id ?? `cross-${idx}`}>
+          <svg
+            className={css.svg}
+            width={svgWidth}
+            height={svgHeight}
+            viewBox={`0 0 ${graph.width} ${graph.height}`}
+          >
+            <g transform={`translate(${pan.x}, ${pan.y})`}>
+              {/* Parent-child tree links */}
+              {graph.positioned.map((item) => {
+                if (item.node.id === spec.rootId) return null
+                const parentKey = item.node.parentId ?? spec.rootId
+                const parent = graph.byId.get(parentKey)
+                /* v8 ignore next -- every positioned node descends from root via parentId */
+                if (parent === undefined) return null
+                const isHighlighted = highlightedSet.has(parent.node.id) && highlightedSet.has(item.node.id)
+                const pathD = buildEdgePathD(parent, item, effectiveLayout, useCompactStack)
+                return (
                   <path
-                    d={`M ${from.x} ${from.y} Q ${mx} ${my}, ${to.x} ${to.y}`}
-                    className={css.crossEdge}
+                    key={`link-${parent.node.id}-${item.node.id}`}
+                    d={pathD}
+                    className={clsx(css.edgePath, isHighlighted && css.edgeHighlighted)}
                   />
-                  {edge.label !== undefined && (
-                    <text x={mx} y={my - 4} textAnchor="middle" className={css.edgeLabel}>
-                      {edge.label}
-                    </text>
-                  )}
-                </g>
-              )
-            })}
+                )
+              })}
 
-            {/* Nodes */}
-            {graph.positioned.map((item) => {
-              const { node } = item
-              const isRoot = node.id === spec.rootId
-              const isActive = node.id === effectiveSelectedId
-              const isHighlighted = highlightedSet.has(node.id)
-              const isCollapsed = collapsedIds.has(node.id)
-              const matchesSearch = normalizedQuery.length === 0
-                || node.label.toLowerCase().includes(normalizedQuery)
-                || (node.summary?.toLowerCase().includes(normalizedQuery) ?? false)
-              const labelText = node.label.length > 22 ? `${node.label.slice(0, 21)}…` : node.label
-
-              return (
-                <g
-                  key={node.id}
-                  data-mindmap-node={node.id}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={node.label}
-                  className={clsx(css.nodeGroup, !matchesSearch && css.nodeDimmed)}
-                  onClick={() => { handleSelectNode(node) }}
-                  onDoubleClick={() => { if (item.childCount > 0) handleToggleCollapse(node.id) }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault()
-                      handleSelectNode(node)
-                    }
-                  }}
-                >
-                  <rect
-                    x={item.x - item.width / 2}
-                    y={item.y - item.height / 2}
-                    width={item.width}
-                    height={item.height}
-                    rx={10}
-                    className={clsx(
-                      css.nodeBox,
-                      isRoot && css.nodeRoot,
-                      isHighlighted && css.nodeHighlighted,
-                      isActive && css.nodeActive,
-                      node.missing && css.nodeMissing,
+              {/* Optional cross-branch relation edges */}
+              {spec.edges.map((edge, idx) => {
+                const from = graph.byId.get(edge.from)
+                const to = graph.byId.get(edge.to)
+                if (from === undefined || to === undefined) return null
+                const mx = (from.x + to.x) / 2
+                const my = (from.y + to.y) / 2 - 18
+                return (
+                  <g key={edge.id ?? `cross-${idx}`}>
+                    <path
+                      d={`M ${from.x} ${from.y} Q ${mx} ${my}, ${to.x} ${to.y}`}
+                      className={css.crossEdge}
+                    />
+                    {edge.label !== undefined && (
+                      <text x={mx} y={my - 4} textAnchor="middle" className={css.edgeLabel}>
+                        {edge.label}
+                      </text>
                     )}
-                    style={node.color !== undefined && !node.missing ? { stroke: node.color } : undefined}
-                  />
-                  <text
-                    x={item.x}
-                    y={node.badge !== undefined || node.missing ? item.y - 2 : item.y + 4}
-                    textAnchor="middle"
-                    className={css.nodeLabel}
+                  </g>
+                )
+              })}
+
+              {/* Nodes */}
+              {graph.positioned.map((item) => {
+                const { node } = item
+                const isRoot = node.id === spec.rootId
+                const isActive = node.id === effectiveSelectedId
+                const isHighlighted = highlightedSet.has(node.id)
+                const isCollapsed = collapsedIds.has(node.id)
+                const matchesSearch = normalizedQuery.length === 0
+                  || node.label.toLowerCase().includes(normalizedQuery)
+                  || (node.summary?.toLowerCase().includes(normalizedQuery) ?? false)
+                const labelText = node.label.length > 22 ? `${node.label.slice(0, 21)}…` : node.label
+
+                return (
+                  <g
+                    key={node.id}
+                    data-mindmap-node={node.id}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={node.label}
+                    className={clsx(css.nodeGroup, !matchesSearch && css.nodeDimmed)}
+                    onClick={() => { handleSelectNode(node) }}
+                    onDoubleClick={() => { if (item.childCount > 0) handleToggleCollapse(node.id) }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault()
+                        handleSelectNode(node)
+                      }
+                    }}
                   >
-                    {labelText}
-                  </text>
-                  {(node.badge !== undefined || node.missing) && (
+                    <rect
+                      x={item.x - item.width / 2}
+                      y={item.y - item.height / 2}
+                      width={item.width}
+                      height={item.height}
+                      rx={10}
+                      className={clsx(
+                        css.nodeBox,
+                        isRoot && css.nodeRoot,
+                        isHighlighted && css.nodeHighlighted,
+                        isActive && css.nodeActive,
+                        node.missing && css.nodeMissing,
+                      )}
+                      style={node.color !== undefined && !node.missing ? { stroke: node.color } : undefined}
+                    />
                     <text
                       x={item.x}
-                      y={item.y + 13}
+                      y={node.badge !== undefined || node.missing ? item.y - 2 : item.y + 4}
                       textAnchor="middle"
-                      className={css.nodeBadgeText}
+                      className={css.nodeLabel}
                     >
-                      {node.missing ? t('widget.mindmap.missingBadge') : node.badge}
+                      {labelText}
                     </text>
-                  )}
-                  {item.childCount > 0 && (
-                    <g
-                      data-mindmap-toggle={node.id}
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        handleToggleCollapse(node.id)
-                      }}
-                    >
-                      <circle
-                        cx={item.x + item.width / 2}
-                        cy={item.y}
-                        r={10}
-                        className={css.collapsePill}
-                      />
+                    {(node.badge !== undefined || node.missing) && (
                       <text
-                        x={item.x + item.width / 2}
-                        y={item.y + 3.5}
+                        x={item.x}
+                        y={item.y + 13}
                         textAnchor="middle"
-                        className={css.collapseText}
+                        className={css.nodeBadgeText}
                       >
-                        {isCollapsed ? `+${item.childCount}` : '−'}
+                        {node.missing ? t('widget.mindmap.missingBadge') : node.badge}
                       </text>
-                    </g>
-                  )}
-                </g>
-              )
-            })}
-          </g>
-        </svg>
+                    )}
+                    {item.childCount > 0 && (
+                      <g
+                        data-mindmap-toggle={node.id}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          handleToggleCollapse(node.id)
+                        }}
+                      >
+                        <circle
+                          cx={item.x + item.width / 2}
+                          cy={item.y}
+                          r={10}
+                          className={css.collapsePill}
+                        />
+                        <text
+                          x={item.x + item.width / 2}
+                          y={item.y + 3.5}
+                          textAnchor="middle"
+                          className={css.collapseText}
+                        >
+                          {isCollapsed ? `+${item.childCount}` : '−'}
+                        </text>
+                      </g>
+                    )}
+                  </g>
+                )
+              })}
+            </g>
+          </svg>
+        </div>
+        {hasHorizontalOverflow && (
+          <div className={css.scrollCue} data-testid="mindmap-scroll-cue" aria-hidden="true">
+            {t('widget.mindmap.scrollHint')}
+          </div>
+        )}
       </div>
 
       {selectedNode !== null && (

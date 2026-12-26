@@ -25,6 +25,7 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
   isFsrsCardDue,
@@ -35,9 +36,14 @@ import {
 } from '../../fsrs.ts'
 import type {
   CourseBrainSnapshot,
+  CourseCancelReviewScheduleValue,
+  CourseClearBrainValue,
+  CourseDeleteBrainEntryRequest,
+  CourseDeleteBrainEntryValue,
   CourseLibraryEntry,
-  CoursePhase,
+  CourseListReviewSchedulesValue,
   CourseReviewCardValue,
+  CourseReviewScheduleItem,
   CourseScheduleReviewRequest,
   CourseScheduleReviewValue,
   CourseUpdateProfileRequest,
@@ -49,7 +55,12 @@ import type {
   WidgetStageModule,
 } from '../../types.ts'
 import type { CourseLocaleKey, NS } from '../locales.ts'
-import { PEDAGOGY_MODES, pedagogyModeLabelKey } from '../stage/stage-helpers.ts'
+import {
+  computeNextDueDelayMs,
+  coursePhaseLocaleKey,
+  PEDAGOGY_MODES,
+  pedagogyModeLabelKey,
+} from '../stage/stage-helpers.ts'
 import { WidgetRegistry } from '../widgets/WidgetRegistry.tsx'
 import css from './LearningHub.module.css'
 
@@ -58,6 +69,12 @@ export const LEARNING_HUB_PANEL_ID = 'course-hub' as MainPanelId
 
 /** Tab keys inside {@link LearningHubPage}. */
 export type LearningHubTab = 'library' | 'reviews' | 'star_map' | 'profile'
+
+/** Programmatic tab-focus request sent to {@link LearningHubPage} (e.g. from the narrow due badge). */
+export interface LearningHubTabRequest {
+  readonly tab: LearningHubTab
+  readonly seq: number
+}
 
 /** Injected props for {@link LearningHubDueBadge}. */
 export interface LearningHubBadgeInjected {
@@ -70,19 +87,24 @@ export interface LearningHubBadgeInjected {
 export interface LearningHubPageInjected {
   readonly hooks: {
     readonly brain: ObservableSnapshot<CourseBrainSnapshot>
+    readonly requestedTab: ObservableSnapshot<LearningHubTabRequest | null>
   }
-  readonly onOpenCourseSession?: ((sessionId: string) => void) | undefined
+  readonly onOpenCourseSession?: ((sessionId: SessionId, courseId: string) => void) | undefined
   readonly onOpenStage?: (() => void) | undefined
-  readonly onAskConcept?: ((label: string, sourceSessionId?: string) => void) | undefined
+  readonly onAskConcept?: ((label: string, sourceSessionId?: SessionId) => void) | undefined
   readonly onReviewCard?: ((cardId: string, rating: FsrsRating) => Promise<CourseReviewCardValue>) | undefined
   readonly onScheduleReview?: ((request: CourseScheduleReviewRequest) => Promise<CourseScheduleReviewValue>) | undefined
+  readonly onListReviewSchedules?: (() => Promise<CourseListReviewSchedulesValue>) | undefined
+  readonly onCancelReviewSchedule?: ((scheduleId: string) => Promise<CourseCancelReviewScheduleValue>) | undefined
   readonly onUpdateProfile?: ((patch: CourseUpdateProfileRequest) => Promise<void>) | undefined
   readonly onUpsertMastery?: ((input: CourseUpsertMasteryRequest) => Promise<void>) | undefined
+  readonly onDeleteBrainEntry?: ((request: CourseDeleteBrainEntryRequest) => Promise<CourseDeleteBrainEntryValue>) | undefined
+  readonly onClearBrain?: (() => Promise<CourseClearBrainValue>) | undefined
 }
 
 /** Composed props for {@link LearningHubDueBadge}. */
 export type LearningHubDueBadgeProps =
-  & PropsRuntime<'sidebar.panellist.trailing'>
+  & Pick<PropsRuntime<'sidebar.panellist.trailing'>, 'wide' | 'active'>
   & Partial<InjectFace<LearningHubBadgeInjected>>
   & PropsLocale<typeof NS>
 
@@ -92,6 +114,7 @@ export type LearningHubPageProps =
   & PropsLocale<typeof NS>
 
 const EMPTY_BRAIN: CourseBrainSnapshot = {
+  version: 0,
   profile: {
     displayName: '',
     background: '',
@@ -114,6 +137,19 @@ const FSRS_RATINGS: readonly { readonly rating: FsrsRating; readonly labelKey: C
   { rating: 4, labelKey: 'hub.rateEasy' },
 ]
 
+function useLiveDueNow(cards: readonly FsrsCard[] | undefined): number {
+  const [tickNowMs, setTickNowMs] = useState(() => Date.now())
+  const currentNowMs = Math.max(tickNowMs, Date.now())
+  useEffect(() => {
+    if (cards === undefined || cards.length === 0) return
+    const delay = computeNextDueDelayMs(cards, Date.now())
+    if (delay === null) return
+    const timer = globalThis.setTimeout(() => { setTickNowMs(Date.now()) }, delay)
+    return () => { globalThis.clearTimeout(timer) }
+  }, [cards, tickNowMs])
+  return currentNowMs
+}
+
 /** Left-sidebar icon component registered into `'sidebar.panellist'`. */
 export function LearningHubIcon({ size }: PropsRuntime<'sidebar.panellist'>): ReactNode {
   return <IconSparkleRegular size={size} />
@@ -125,7 +161,15 @@ export function LearningHubDueBadge({
   useBrain,
   t,
 }: LearningHubDueBadgeProps): ReactNode {
-  const dueCount = typeof useBrain === 'function' ? useBrain(s => s.dueCount) : 0
+  const brainCards = typeof useBrain === 'function' ? useBrain(s => s.cards) : undefined
+  const fallbackDueCount = typeof useBrain === 'function' ? useBrain(s => s.dueCount) : 0
+  const nowMs = useLiveDueNow(brainCards)
+  const dueCount = useMemo(() => {
+    if (brainCards !== undefined && brainCards.length > 0) {
+      return brainCards.filter(card => isFsrsCardDue(card, nowMs)).length
+    }
+    return fallbackDueCount
+  }, [brainCards, fallbackDueCount, nowMs])
   if (dueCount <= 0) return null
   if (!wide) {
     return (
@@ -202,27 +246,16 @@ function buildStarMapSpec(
   }
 }
 
-const PROFILE_LANGUAGE_OPTIONS: readonly { readonly value: string; readonly label: string }[] = [
-  { value: 'zh', label: '中文' },
-  { value: 'en', label: 'English' },
-  { value: 'ja', label: '日本語' },
-  { value: 'es', label: 'Español' },
-  { value: 'fr', label: 'Français' },
-  { value: 'de', label: 'Deutsch' },
-  { value: 'ru', label: 'Русский' },
-  { value: 'pt', label: 'Português' },
+const PROFILE_LANGUAGE_OPTIONS: readonly { readonly value: string; readonly labelKey: CourseLocaleKey }[] = [
+  { value: 'zh', labelKey: 'hub.langZh' },
+  { value: 'en', labelKey: 'hub.langEn' },
+  { value: 'ja', labelKey: 'hub.langJa' },
+  { value: 'es', labelKey: 'hub.langEs' },
+  { value: 'fr', labelKey: 'hub.langFr' },
+  { value: 'de', labelKey: 'hub.langDe' },
+  { value: 'ru', labelKey: 'hub.langRu' },
+  { value: 'pt', labelKey: 'hub.langPt' },
 ]
-
-function phaseLocaleKey(phase: CoursePhase): CourseLocaleKey {
-  switch (phase) {
-    case 'IDLE': return 'stage.phaseIdle'
-    case 'PLANNING': return 'stage.phasePlanning'
-    case 'TEACHING': return 'stage.phaseTeaching'
-    case 'PAUSED_QA': return 'stage.phasePausedQa'
-    case 'CHECKPOINT': return 'stage.phaseCheckpoint'
-    case 'COMPLETED': return 'stage.phaseCompleted'
-  }
-}
 
 function CourseLibraryCard({
   entry,
@@ -230,21 +263,30 @@ function CourseLibraryCard({
   t,
 }: {
   readonly entry: CourseLibraryEntry
-  readonly onOpen?: ((sessionId: string) => void) | undefined
+  readonly onOpen?: ((sessionId: SessionId, courseId: string) => void) | undefined
   readonly t: PropsLocale<typeof NS>['t']
 }): ReactNode {
   const handleOpen = useCallback(() => {
-    onOpen?.(entry.sessionId)
-  }, [entry.sessionId, onOpen])
+    onOpen?.(entry.sessionId, entry.courseId)
+  }, [entry.sessionId, entry.courseId, onOpen])
   const pct = entry.totalBeats > 0
     ? Math.min(100, Math.round((entry.beatsCompleted / entry.totalBeats) * 100))
     : (entry.phase === 'COMPLETED' ? 100 : 0)
+  const isStalledTeaching = entry.phase === 'TEACHING' && entry.beatsCompleted === 0
+  const statusTone = entry.phase === 'COMPLETED'
+    ? 'success'
+    : isStalledTeaching
+      ? 'warning'
+      : 'info'
+  const statusLabel = isStalledTeaching
+    ? t('hub.statusNotStarted')
+    : t(coursePhaseLocaleKey(entry.phase))
 
   return (
     <article className={css.courseCard} data-testid={`course-hub-item-${entry.courseId}`}>
       <div className={css.courseCardHead}>
         <h3 className={css.courseCardTitle}>{entry.title}</h3>
-        <Tag tone={entry.phase === 'COMPLETED' ? 'success' : 'info'}>{t(phaseLocaleKey(entry.phase))}</Tag>
+        <Tag tone={statusTone}>{statusLabel}</Tag>
       </div>
       <div className={css.courseCardMeta}>
         <Tag tone="quiet">{entry.topic}</Tag>
@@ -264,7 +306,7 @@ function CourseLibraryCard({
       {onOpen !== undefined && (
         <div className={css.cardFooter}>
           <Button variant="outline" size="sm" onClick={handleOpen}>
-            {t('hub.resumeCourse')}
+            {entry.phase === 'COMPLETED' ? t('hub.reviewCourse') : t('hub.resumeCourse')}
           </Button>
         </div>
       )}
@@ -336,6 +378,161 @@ function AnalogyChipItem({
   )
 }
 
+function ReviewScheduleItemRow({
+  item,
+  busy,
+  onCancel,
+  t,
+}: {
+  readonly item: CourseReviewScheduleItem
+  readonly busy: boolean
+  readonly onCancel?: ((scheduleId: string) => void) | undefined
+  readonly t: PropsLocale<typeof NS>['t']
+}): ReactNode {
+  const handleCancelClick = useCallback(() => {
+    onCancel?.(item.scheduleId)
+  }, [item.scheduleId, onCancel])
+  return (
+    <div
+      className={css.scheduleItem}
+      data-testid={`course-hub-schedule-item-${item.scheduleId}`}
+    >
+      <div className={css.scheduleItemMain}>
+        <span className={css.scheduleItemTitle}>{item.title}</span>
+        <span className={css.scheduleItemMeta}>
+          {item.dailyTime !== undefined
+            ? `${item.dailyTime}${item.timeZone ? ` (${item.timeZone})` : ''}`
+            : t('hub.scheduleNextRun', { time: item.scheduledAt })}
+        </span>
+      </div>
+      {onCancel !== undefined && (
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          data-testid={`course-hub-cancel-schedule-${item.scheduleId}`}
+          onClick={handleCancelClick}
+        >
+          {t('hub.scheduleCancelBtn')}
+        </Button>
+      )}
+    </div>
+  )
+}
+
+function ErrorNoteMemoryRow({
+  index,
+  sessionId,
+  courseId,
+  courseTitle,
+  note,
+  busy,
+  onDelete,
+  deleteLabel,
+}: {
+  readonly index: number
+  readonly sessionId: SessionId
+  readonly courseId: string
+  readonly courseTitle: string
+  readonly note: string
+  readonly busy: boolean
+  readonly onDelete?: ((request: CourseDeleteBrainEntryRequest) => void) | undefined
+  readonly deleteLabel: string
+}): ReactNode {
+  const handleDelete = useCallback(() => {
+    onDelete?.({ kind: 'errorNote', sessionId, courseId, note })
+  }, [onDelete, sessionId, courseId, note])
+  return (
+    <li className={css.memoryItem} data-testid={`course-hub-error-note-${index}`}>
+      <div className={css.memoryItemBody}>
+        <Tag tone="quiet">{courseTitle}</Tag>
+        <span className={css.memoryItemText}>{note}</span>
+      </div>
+      {onDelete !== undefined && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          data-testid={`course-hub-delete-error-note-${index}`}
+          onClick={handleDelete}
+        >
+          {deleteLabel}
+        </Button>
+      )}
+    </li>
+  )
+}
+
+function SavedAnalogyMemoryRow({
+  index,
+  value,
+  busy,
+  onDelete,
+  deleteLabel,
+}: {
+  readonly index: number
+  readonly value: string
+  readonly busy: boolean
+  readonly onDelete: (request: CourseDeleteBrainEntryRequest) => void
+  readonly deleteLabel: string
+}): ReactNode {
+  const handleDelete = useCallback(() => {
+    onDelete({ kind: 'analogy', value })
+  }, [onDelete, value])
+  return (
+    <li className={css.memoryItem} data-testid={`course-hub-memory-analogy-${index}`}>
+      <span className={css.memoryItemText}>{value}</span>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        disabled={busy}
+        data-testid={`course-hub-delete-analogy-${index}`}
+        onClick={handleDelete}
+      >
+        {deleteLabel}
+      </Button>
+    </li>
+  )
+}
+
+function MasteryMemoryRow({
+  node,
+  busy,
+  onDelete,
+  deleteLabel,
+}: {
+  readonly node: MasteryNode
+  readonly busy: boolean
+  readonly onDelete: (request: CourseDeleteBrainEntryRequest) => void
+  readonly deleteLabel: string
+}): ReactNode {
+  const handleDelete = useCallback(() => {
+    onDelete({ kind: 'masteryNode', conceptId: node.conceptId })
+  }, [onDelete, node.conceptId])
+  return (
+    <li className={css.memoryItem} data-testid={`course-hub-memory-node-${node.conceptId}`}>
+      <div className={css.memoryItemBody}>
+        <span className={css.scheduleItemTitle}>{node.label}</span>
+        {node.notes !== undefined && node.notes.length > 0 && (
+          <span className={css.memoryItemText}>{node.notes}</span>
+        )}
+      </div>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        disabled={busy}
+        data-testid={`course-hub-delete-node-${node.conceptId}`}
+        onClick={handleDelete}
+      >
+        {deleteLabel}
+      </Button>
+    </li>
+  )
+}
+
 /**
  * Full-page Learning Hub registered in DSH's `'main'` panel slot under `'course-hub'`.
  * @param props - reactive `course-brain` hook, review/schedule/profile/mastery mutations, and translator.
@@ -362,28 +559,45 @@ function saveScheduleTime(value: string): void {
 
 export function LearningHubPage({
   useBrain,
+  useRequestedTab,
   onOpenCourseSession,
   onOpenStage,
   onAskConcept,
   onReviewCard,
   onScheduleReview,
+  onListReviewSchedules,
+  onCancelReviewSchedule,
   onUpdateProfile,
   onUpsertMastery,
+  onDeleteBrainEntry,
+  onClearBrain,
   t,
 }: LearningHubPageProps): ReactNode {
   const brain = typeof useBrain === 'function' ? useBrain(s => s) : EMPTY_BRAIN
+  const requestedTab = typeof useRequestedTab === 'function' ? useRequestedTab(s => s) : null
   const uiLanguage = t('settings.sampleLanguage')
   const isDefaultProfile =
     brain.profile.preferredLanguage === ''
     || brain.profile.updatedAt === ''
     || brain.profile.updatedAt === '1970-01-01T00:00:00.000Z'
-  const [activeTab, setActiveTab] = useState<LearningHubTab>('library')
+  const [activeTab, setActiveTab] = useState<LearningHubTab>(() => requestedTab?.tab ?? 'library')
+  const [lastAppliedTabSeq, setLastAppliedTabSeq] = useState<number>(() => requestedTab?.seq ?? 0)
   const [flipped, setFlipped] = useState(false)
   const [busy, setBusy] = useState(false)
   const [scheduleTime, setScheduleTime] = useState(readSavedScheduleTime)
   const [scheduleReceipt, setScheduleReceipt] = useState<string | null>(null)
+  const [activeSchedules, setActiveSchedules] = useState<readonly CourseReviewScheduleItem[]>([])
   const [profileSaved, setProfileSaved] = useState(false)
   const [profileDirty, setProfileDirty] = useState(false)
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false)
+  const [clearDoneNotice, setClearDoneNotice] = useState(false)
+
+  useEffect(() => {
+    if (requestedTab !== null && requestedTab.seq > lastAppliedTabSeq) {
+      setActiveTab(requestedTab.tab)
+      setLastAppliedTabSeq(requestedTab.seq)
+    }
+  }, [requestedTab, lastAppliedTabSeq])
 
   // Editable learner profile form state synced only when clean and stored profile changes.
   const [displayName, setDisplayName] = useState(brain.profile.displayName)
@@ -406,13 +620,33 @@ export function LearningHubPage({
     setPreferredLanguage(isDefaultProfile ? uiLanguage : brain.profile.preferredLanguage)
     setDefaultPedagogyMode(brain.profile.defaultPedagogyMode)
     setAnalogies(brain.profile.analogies)
-  }, [brain.profile.updatedAt, profileDirty, isDefaultProfile, uiLanguage])
+  }, [brain.profile.updatedAt, brain.version, profileDirty, isDefaultProfile, uiLanguage])
 
+  const nowMs = useLiveDueNow(brain.cards)
   const dueCards = useMemo(
-    () => brain.cards.filter(card => isFsrsCardDue(card)),
-    [brain.cards],
+    () => brain.cards.filter(card => isFsrsCardDue(card, nowMs)),
+    [brain.cards, nowMs],
   )
+  const liveDueCount = brain.cards.length > 0 ? dueCards.length : brain.dueCount
   const activeCard = dueCards[0] ?? null
+
+  const refreshSchedules = useCallback(async () => {
+    if (onListReviewSchedules === undefined) return
+    let result: CourseListReviewSchedulesValue
+    try {
+      result = await onListReviewSchedules()
+    } catch (_listErr) {
+      // Optional schedule listing failed; keep existing schedule state intact.
+      return
+    }
+    setActiveSchedules(result.available ? result.schedules.filter(item => item.status !== 'ended') : [])
+  }, [onListReviewSchedules])
+
+  useEffect(() => {
+    if (activeTab === 'reviews' && onListReviewSchedules !== undefined) {
+      void refreshSchedules()
+    }
+  }, [activeTab, onListReviewSchedules, refreshSchedules])
 
   const starMapModule = useMemo<WidgetStageModule>(() => ({
     kind: 'widget',
@@ -421,8 +655,23 @@ export function LearningHubPage({
     title: t('hub.tabStarMap'),
     widgetType: 'mindmap',
     spec: buildStarMapSpec(t('hub.starMapRoot'), brain.masteryNodes, brain.masteryEdges),
-    revision: brain.masteryNodes.length + brain.masteryEdges.length + 1,
-  }), [brain.masteryNodes, brain.masteryEdges, t])
+    revision: brain.version,
+  }), [brain.masteryNodes, brain.masteryEdges, brain.version, t])
+
+  const errorNoteEntries = useMemo(() => {
+    const items: { readonly sessionId: SessionId; readonly courseId: string; readonly courseTitle: string; readonly note: string }[] = []
+    for (const course of brain.courses) {
+      for (const note of course.errorNotes) {
+        items.push({
+          sessionId: course.sessionId,
+          courseId: course.courseId,
+          courseTitle: course.title,
+          note,
+        })
+      }
+    }
+    return items
+  }, [brain.courses])
 
   const handleSelectLibrary = useCallback(() => { setActiveTab('library') }, [])
   const handleSelectReviews = useCallback(() => { setActiveTab('reviews') }, [])
@@ -444,7 +693,6 @@ export function LearningHubPage({
   }, [brain.masteryNodes, onAskConcept])
 
   const handleRateCard = useCallback(async (rating: FsrsRating) => {
-    /* v8 ignore next -- rating buttons only render for activeCard and disable when busy or callback absent */
     if (activeCard === null || onReviewCard === undefined || busy) return
     setBusy(true)
     try {
@@ -460,7 +708,6 @@ export function LearningHubPage({
   }, [handleRateCard])
 
   const handleScheduleDaily = useCallback(async () => {
-    /* v8 ignore next -- schedule button only renders when onScheduleReview is defined and disables while busy */
     if (onScheduleReview === undefined || busy || brain.cards.length === 0) return
     setBusy(true)
     try {
@@ -471,23 +718,90 @@ export function LearningHubPage({
         dailyTime: normalized,
         timeZone: tz,
       })
-      setScheduleReceipt(
-        !result.scheduled
-          ? t('hub.scheduleUnavailable')
-          : result.alreadyExists
-            ? t('hub.scheduleAlreadyExists', { time: scheduleTime })
-            : t('hub.scheduleCreated', { time: scheduleTime, count: String(result.dueCardCount) }),
-      )
-    } catch {
+      if (!result.scheduled) {
+        setScheduleReceipt(t('hub.scheduleUnavailable'))
+      } else if (result.updated === true) {
+        setScheduleReceipt(t('hub.scheduleUpdated', { time: scheduleTime }))
+      } else if (result.alreadyExists === true) {
+        setScheduleReceipt(t('hub.scheduleAlreadyExists', { time: scheduleTime }))
+      } else {
+        setScheduleReceipt(t('hub.scheduleCreated', { time: scheduleTime, count: String(result.dueCardCount) }))
+      }
+      await refreshSchedules()
+    } catch (_scheduleErr) {
       setScheduleReceipt(t('hub.scheduleUnavailable'))
     } finally {
       setBusy(false)
     }
-  }, [onScheduleReview, busy, brain.cards.length, scheduleTime, t])
+  }, [onScheduleReview, busy, brain.cards.length, scheduleTime, t, refreshSchedules])
 
   const handleScheduleDailyClick = useCallback(() => {
     void handleScheduleDaily()
   }, [handleScheduleDaily])
+
+  const handleCancelSchedule = useCallback(async (scheduleId: string) => {
+    if (onCancelReviewSchedule === undefined || busy) return
+    setBusy(true)
+    try {
+      const res = await onCancelReviewSchedule(scheduleId)
+      if (res.cancelled) {
+        setActiveSchedules(prev => prev.filter(item => item.scheduleId !== scheduleId))
+        setScheduleReceipt(t('hub.scheduleCanceled'))
+      }
+    } catch (_cancelErr) {
+      setScheduleReceipt(t('hub.scheduleUnavailable'))
+    } finally {
+      setBusy(false)
+    }
+  }, [onCancelReviewSchedule, busy, t])
+
+  const handleCancelScheduleClick = useCallback((scheduleId: string) => {
+    void handleCancelSchedule(scheduleId)
+  }, [handleCancelSchedule])
+
+  const handleDeleteEntry = useCallback(async (request: CourseDeleteBrainEntryRequest) => {
+    if (onDeleteBrainEntry === undefined || busy) return
+    setBusy(true)
+    try {
+      await onDeleteBrainEntry(request)
+    } finally {
+      setBusy(false)
+    }
+  }, [onDeleteBrainEntry, busy])
+
+  const handleDeleteEntryClick = useCallback((request: CourseDeleteBrainEntryRequest) => {
+    void handleDeleteEntry(request)
+  }, [handleDeleteEntry])
+
+  const handleConfirmClearBrain = useCallback(async () => {
+    if (onClearBrain === undefined || busy) return
+    setBusy(true)
+    try {
+      const res = await onClearBrain()
+      if (res.cleared) {
+        setClearConfirmOpen(false)
+        setClearDoneNotice(true)
+        setProfileDirty(false)
+        setProfileSaved(false)
+        setActiveSchedules([])
+      }
+    } finally {
+      setBusy(false)
+    }
+  }, [onClearBrain, busy])
+
+  const handleConfirmClearBrainClick = useCallback(() => {
+    void handleConfirmClearBrain()
+  }, [handleConfirmClearBrain])
+
+  const handleOpenClearConfirm = useCallback(() => {
+    setClearDoneNotice(false)
+    setClearConfirmOpen(true)
+  }, [])
+
+  const handleCloseClearConfirm = useCallback(() => {
+    setClearConfirmOpen(false)
+  }, [])
 
   const handleAddAnalogy = useCallback(() => {
     const trimmed = newAnalogy.trim()
@@ -508,7 +822,6 @@ export function LearningHubPage({
 
   const handleSaveProfile = useCallback(async (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault()
-    /* v8 ignore next -- save button is disabled when busy or onUpdateProfile is absent */
     if (onUpdateProfile === undefined || busy) return
     setBusy(true)
     setProfileSaved(false)
@@ -578,8 +891,8 @@ export function LearningHubPage({
               count: String(brain.masteryNodes.length),
             })}
           </Tag>
-          <Tag tone={brain.dueCount > 0 ? 'warning' : 'success'}>
-            {t('hub.statDue', { count: String(brain.dueCount) })}
+          <Tag tone={liveDueCount > 0 ? 'warning' : 'success'}>
+            {t('hub.statDue', { count: String(liveDueCount) })}
           </Tag>
         </div>
       </header>
@@ -704,6 +1017,21 @@ export function LearningHubPage({
               <span className={css.statusNotice} role="status" data-testid="course-hub-schedule-receipt">
                 {scheduleReceipt}
               </span>
+            )}
+
+            {activeSchedules.length > 0 && (
+              <div className={css.scheduleList} data-testid="course-hub-active-schedules">
+                <span className={css.scheduleListTitle}>{t('hub.scheduleActiveTitle')}</span>
+                {activeSchedules.map(item => (
+                  <ReviewScheduleItemRow
+                    key={item.scheduleId}
+                    item={item}
+                    busy={busy}
+                    onCancel={onCancelReviewSchedule === undefined ? undefined : handleCancelScheduleClick}
+                    t={t}
+                  />
+                ))}
+              </div>
             )}
 
             {brain.cards.length === 0 ? (
@@ -835,7 +1163,7 @@ export function LearningHubPage({
                   }}
                 >
                   {PROFILE_LANGUAGE_OPTIONS.map(opt => (
-                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    <option key={opt.value} value={opt.value}>{t(opt.labelKey)}</option>
                   ))}
                 </select>
               </div>
@@ -930,6 +1258,122 @@ export function LearningHubPage({
                 </span>
               )}
             </div>
+
+            {(onDeleteBrainEntry !== undefined || errorNoteEntries.length > 0 || brain.masteryNodes.length > 0) && (
+              <section className={css.memorySection} data-testid="course-hub-memory-section">
+                <h2 className={css.memoryHeading}>{t('hub.memorySectionTitle')}</h2>
+
+                <div className={css.fieldGroup}>
+                  <span className={css.fieldLabel}>{t('hub.memoryErrorNotes')}</span>
+                  {errorNoteEntries.length === 0 ? (
+                    <p className={css.memoryEmpty}>{t('hub.memoryNoErrorNotes')}</p>
+                  ) : (
+                    <ul className={css.memoryList}>
+                      {errorNoteEntries.map((item, idx) => (
+                        <ErrorNoteMemoryRow
+                          key={`${item.sessionId}:${item.courseId}:${idx}`}
+                          index={idx}
+                          sessionId={item.sessionId}
+                          courseId={item.courseId}
+                          courseTitle={item.courseTitle}
+                          note={item.note}
+                          busy={busy}
+                          onDelete={onDeleteBrainEntry === undefined ? undefined : handleDeleteEntryClick}
+                          deleteLabel={t('hub.memoryDeleteEntry')}
+                        />
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                {onDeleteBrainEntry !== undefined && brain.profile.analogies.length > 0 && (
+                  <div className={css.fieldGroup}>
+                    <span className={css.fieldLabel}>{t('hub.profileAnalogies')}</span>
+                    <ul className={css.memoryList}>
+                      {brain.profile.analogies.map((item, idx) => (
+                        <SavedAnalogyMemoryRow
+                          key={item}
+                          index={idx}
+                          value={item}
+                          busy={busy}
+                          onDelete={handleDeleteEntryClick}
+                          deleteLabel={t('hub.memoryDeleteEntry')}
+                        />
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {onDeleteBrainEntry !== undefined && brain.masteryNodes.length > 0 && (
+                  <div className={css.fieldGroup}>
+                    <span className={css.fieldLabel}>{t('hub.memoryMasteryNotes')}</span>
+                    <ul className={css.memoryList}>
+                      {brain.masteryNodes.map(node => (
+                        <MasteryMemoryRow
+                          key={node.conceptId}
+                          node={node}
+                          busy={busy}
+                          onDelete={handleDeleteEntryClick}
+                          deleteLabel={t('hub.memoryDeleteEntry')}
+                        />
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {onClearBrain !== undefined && (
+              <section className={css.dangerZone} data-testid="course-hub-danger-zone">
+                <h2 className={css.dangerTitle}>{t('hub.clearBrainTitle')}</h2>
+                <p className={css.dangerHint}>{t('hub.clearBrainHint')}</p>
+                {clearConfirmOpen ? (
+                  <div className={css.dangerConfirmBox} data-testid="course-hub-clear-brain-confirm-box">
+                    <p className={css.dangerConfirmPrompt}>{t('hub.clearBrainConfirmPrompt')}</p>
+                    <div className={css.dangerActions}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        data-testid="course-hub-clear-brain-confirm"
+                        onClick={handleConfirmClearBrainClick}
+                      >
+                        {t('hub.clearBrainConfirmBtn')}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy}
+                        data-testid="course-hub-clear-brain-cancel"
+                        onClick={handleCloseClearConfirm}
+                      >
+                        {t('hub.clearBrainCancelBtn')}
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className={css.dangerActions}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      data-testid="course-hub-clear-brain-btn"
+                      onClick={handleOpenClearConfirm}
+                    >
+                      {t('hub.clearBrainBtn')}
+                    </Button>
+                    {clearDoneNotice && (
+                      <span className={css.statusNotice} role="status" data-testid="course-hub-clear-brain-done">
+                        {t('hub.clearBrainDone')}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
           </form>
         )}
       </div>

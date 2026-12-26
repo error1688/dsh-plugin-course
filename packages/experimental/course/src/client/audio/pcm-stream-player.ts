@@ -122,15 +122,17 @@ export class CourseAudioOutput {
     }
   }
 
+  private resolveContextState(): AudioContextState | 'uninitialized' | 'unsupported' {
+    if (this.unsupported) return 'unsupported'
+    if (this.context === null) return 'uninitialized'
+    return this.context.state
+  }
+
   /** Read the current immutable snapshot (safe for React `useSyncExternalStore`). */
   getSnapshot(): CourseAudioOutputSnapshot {
     if (this.snapshotCache === null) {
       this.snapshotCache = {
-        contextState: this.unsupported
-          ? 'unsupported'
-          : this.context === null
-            ? 'uninitialized'
-            : this.context.state,
+        contextState: this.resolveContextState(),
         autoplayState: this.autoplayState,
         activeSources: this.activeSources.size,
       }
@@ -233,8 +235,24 @@ export class CourseAudioOutput {
     signal: AbortSignal,
     speechRate = 1,
   ): TtsPlaybackHandle {
+    const closeUnreadChunks = (): void => {
+      let iterator: AsyncIterator<PcmAudioChunk>
+      try {
+        iterator = chunks[Symbol.asyncIterator]()
+      } catch (_iterErr) {
+        // Ignore iterator creation failure when closing an already-terminated chunk source.
+        return
+      }
+      if (typeof iterator.return === 'function') {
+        void iterator.return().catch((_closeErr: unknown) => {
+          // Ignore teardown rejection when closing an unconsumed PCM chunk iterator.
+        })
+      }
+    }
+
     const ctx = this.ensureContext()
     if (ctx === null || this.autoplayState === 'silent-fallback') {
+      closeUnreadChunks()
       return createPausableTimerHandle(estimatedDurationMs, signal)
     }
 
@@ -244,6 +262,7 @@ export class CourseAudioOutput {
     const ownSources = new Set<AudioBufferSourceNodeLike>()
     let fallbackHandle: TtsPlaybackHandle | null = null
     let activeIterator: AsyncIterator<PcmAudioChunk> | null = null
+    let iteratorCreated = false
     let wsolaScaler: StreamingWsolaTimeScaler | null = null
     let lastSampleRate = 24_000
     let settled = false
@@ -257,7 +276,14 @@ export class CourseAudioOutput {
       if (activeIterator !== null) {
         const iter = activeIterator
         activeIterator = null
-        void iter.return?.().catch(() => {})
+        void iter.return?.().catch((_returnErr: unknown) => {
+          // Ignore teardown rejection when closing an active PCM chunk iterator.
+        })
+        return
+      }
+      if (!iteratorCreated) {
+        iteratorCreated = true
+        closeUnreadChunks()
       }
     }
 
@@ -398,6 +424,7 @@ export class CourseAudioOutput {
           return
         }
         if (outcome === 'silent-fallback') {
+          closeActiveIterator()
           const silent = createPausableTimerHandle(estimatedDurationMs, signal)
           fallbackHandle = silent
           if (paused) silent.pause()
@@ -409,6 +436,7 @@ export class CourseAudioOutput {
 
       if (!(await waitIfPaused())) return
 
+      iteratorCreated = true
       const iterator = chunks[Symbol.asyncIterator]()
       activeIterator = iterator
       try {
@@ -443,6 +471,7 @@ export class CourseAudioOutput {
 
     if (signal.aborted) {
       settled = true
+      closeActiveIterator()
       deferred.resolve()
     } else {
       signal.addEventListener('abort', onAbort, { once: true })
@@ -463,7 +492,9 @@ export class CourseAudioOutput {
         }
         if (ctx.state === 'running') {
           suspendedByPause = true
-          void ctx.suspend().then(notifyEmit, () => {})
+          void ctx.suspend().then(notifyEmit, (_suspendErr: unknown) => {
+            // Ignore suspend rejection if the AudioContext is closing or unsupported.
+          })
         }
       },
       resume() {
@@ -477,7 +508,9 @@ export class CourseAudioOutput {
         if (ctx.state === 'suspended') {
           void ctx.resume().then(() => {
             if (ctx.state === 'running') notifyUnlocked()
-          }, () => {})
+          }, (_resumeErr: unknown) => {
+            // Ignore resume rejection if autoplay policy or teardown keeps the context suspended.
+          })
         }
         releasePauseGate()
       },
@@ -501,7 +534,9 @@ export class CourseAudioOutput {
     }
     this.activeSources.clear()
     if (this.context !== null) {
-      void this.context.close().catch(() => {})
+      void this.context.close().catch((_closeErr: unknown) => {
+        // Ignore AudioContext close failure when already closed during disposal.
+      })
       this.context = null
     }
     this.listeners.clear()

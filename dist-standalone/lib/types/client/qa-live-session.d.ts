@@ -12,7 +12,7 @@ import type { SessionProviderComponent } from '@deepseek-ai/dsh-client-ui-slots/
 import type { AssistantMessage } from '@deepseek-ai/dsh-llm/types';
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import type { RemoteResult, RemoteStreamHandle } from '@deepseek-ai/dsh-typert-protocol';
-import type { CourseBeatAudioFrame, CourseBrainSnapshot, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseExportFormat, CourseExportValue, CourseOutlineChapter, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseRunLabRequest, CourseRunLabValue, CourseStartRequest, CourseSteeringSignal, CourseSttStatus, CourseSubmitLabRequest, CourseSubmitWidgetActionRequest, CourseSubmitWidgetActionValue, CourseSynthesizeBeatRequest, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTtsStatus, PedagogyMode } from '../types.ts';
+import type { CourseBeatAudioFrame, CourseBrainSnapshot, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseExportFormat, CourseExportValue, CourseHistoricalSnapshot, CourseNudgeStalledValue, CourseOutlineChapter, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseRunLabRequest, CourseRunLabValue, CourseStartRequest, CourseSteeringSignal, CourseSttStatus, CourseSubmitLabRequest, CourseSubmitWidgetActionRequest, CourseSubmitWidgetActionValue, CourseSynthesizeBeatRequest, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTtsStatus, PedagogyMode } from '../types.ts';
 import type { CourseAudioPreferencesStore } from './audio/audio-preferences.ts';
 import type { CourseAudioOutput } from './audio/pcm-stream-player.ts';
 /** Child slot name rendered inside `<SessionProvider>` to mount the native Conversation UI. */
@@ -49,10 +49,16 @@ export interface CourseStageRemoteActions {
     readonly synthesizeBeat?: (request: Omit<CourseSynthesizeBeatRequest, 'sessionId'>, signal?: AbortSignal) => RemoteStreamHandle<CourseBeatAudioFrame, never>;
     readonly setPedagogyMode?: (mode: PedagogyMode) => Promise<RemoteResult<CourseRemoteTransitionValue>>;
     readonly steerCourse?: (signal: CourseSteeringSignal, note?: string) => Promise<RemoteResult<CourseRemoteTransitionValue>>;
-    readonly exportCourse?: (format: CourseExportFormat, language?: string) => Promise<RemoteResult<CourseExportValue>>;
+    readonly exportCourse?: (format: CourseExportFormat, language?: string, courseId?: string) => Promise<RemoteResult<CourseExportValue>>;
+    readonly getCourseSnapshot?: (courseId: string) => Promise<RemoteResult<CourseHistoricalSnapshot>>;
+    readonly nudgeStalledCourse?: () => Promise<RemoteResult<CourseNudgeStalledValue>>;
     readonly transcribeVoice?: (request: CourseTranscribeVoiceRequest, signal?: AbortSignal) => Promise<RemoteResult<CourseTranscribeVoiceValue>>;
     readonly getCoStudyStatus?: () => Promise<RemoteResult<CourseCoStudyStatus>>;
-    readonly shareCoStudyClassroom?: (title?: string) => Promise<RemoteResult<CourseCoStudyShareInfo>>;
+    readonly shareCoStudyClassroom?: (options?: string | {
+        readonly title?: string | undefined;
+        readonly ttlMinutes?: number | undefined;
+        readonly allowsFork?: boolean | undefined;
+    }) => Promise<RemoteResult<CourseCoStudyShareInfo>>;
 }
 /** Live embedded-session host wiring supplied by `CourseStageTab` to {@link QaOverlay}. */
 export interface LiveQaHost {

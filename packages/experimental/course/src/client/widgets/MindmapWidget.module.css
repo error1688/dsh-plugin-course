@@ -97,14 +97,60 @@
   font: var(--dsw-font-xxxs-11);
 }
 
+.canvasShell {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--dsw-alias-card-fill);
+}
+
+.canvasShell[data-overflow-left='true']::before,
+.canvasShell[data-overflow-right='true']::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 24px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.canvasShell[data-overflow-left='true']::before {
+  left: 0;
+  background: linear-gradient(to right, var(--dsw-alias-card-fill), transparent);
+}
+
+.canvasShell[data-overflow-right='true']::after {
+  right: 0;
+  background: linear-gradient(to left, var(--dsw-alias-card-fill), transparent);
+}
+
 .canvasWrap {
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
-  min-height: 240px;
+  min-height: 0;
   overflow: auto;
   background: var(--dsw-alias-card-fill);
   cursor: grab;
+}
+
+.scrollCue {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  z-index: 3;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 90%, transparent);
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxxs-11);
+  pointer-events: none;
 }
 
 .canvasWrapDragging {
@@ -190,7 +236,7 @@
 
 .nodeLabel {
   fill: var(--dsw-alias-label-primary);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   pointer-events: none;
 }

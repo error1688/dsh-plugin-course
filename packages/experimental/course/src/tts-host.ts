@@ -55,6 +55,74 @@ export const STT_MAX_WAV_BYTES = 10 * 1024 * 1024
 /** Default maximum accepted PCM recording duration for `course.transcribeVoice` (120 seconds). */
 export const STT_MAX_DURATION_SECONDS = 120
 
+/** Default maximum `course.transcribeVoice` calls allowed within one sliding rate-limit window. */
+export const STT_RATE_LIMIT_MAX_REQUESTS = 20
+
+/** Default sliding rate-limit window duration in milliseconds for `course.transcribeVoice`. */
+export const STT_RATE_LIMIT_WINDOW_MS = 60_000
+
+/** Typed rate-limit failure raised when `course.transcribeVoice` exceeds its sliding-window budget. */
+export class SttRateLimitError extends CourseError {
+  readonly retryAfterMs: number
+
+  /**
+   * @param retryAfterMs - minimum wait time in milliseconds before the next request fits in the window.
+   * @param maxRequests - configured maximum requests per window.
+   * @param windowMs - configured sliding window duration in milliseconds.
+   */
+  constructor(retryAfterMs: number, maxRequests: number, windowMs: number) {
+    super(
+      `Speech-to-text rate limit exceeded (max ${maxRequests} requests per ${Math.round(windowMs / 1000)}s); retry in ${Math.ceil(retryAfterMs / 1000)}s.`,
+      'COURSE_VOICE_RECORDING_ERROR',
+    )
+    this.name = 'SttRateLimitError'
+    this.retryAfterMs = retryAfterMs
+  }
+}
+
+/** In-memory sliding-window rate limiter protecting billable Host STT calls. */
+export class SlidingWindowRateLimiter {
+  private readonly timestamps: number[] = []
+  private readonly maxRequests: number
+  private readonly windowMs: number
+  private readonly now: () => number
+
+  /**
+   * @param options - request cap, window size in ms, and optional clock source for deterministic testing.
+   */
+  constructor(options: {
+    readonly maxRequests?: number | undefined
+    readonly windowMs?: number | undefined
+    readonly now?: (() => number) | undefined
+  } = {}) {
+    this.maxRequests = Math.max(1, Math.floor(options.maxRequests ?? STT_RATE_LIMIT_MAX_REQUESTS))
+    this.windowMs = Math.max(1000, Math.floor(options.windowMs ?? STT_RATE_LIMIT_WINDOW_MS))
+    this.now = options.now ?? (() => Date.now())
+  }
+
+  /**
+   * Record one request if within budget, or throw {@link SttRateLimitError} when the window is full.
+   * @param nowMs - optional explicit timestamp override in epoch milliseconds.
+   */
+  consume(nowMs: number = this.now()): void {
+    const cutoff = nowMs - this.windowMs
+    while (this.timestamps.length > 0 && (this.timestamps[0] ?? 0) <= cutoff) {
+      this.timestamps.shift()
+    }
+    if (this.timestamps.length >= this.maxRequests) {
+      const oldest = this.timestamps[0] ?? nowMs
+      const retryAfterMs = Math.max(1, (oldest + this.windowMs) - nowMs)
+      throw new SttRateLimitError(retryAfterMs, this.maxRequests, this.windowMs)
+    }
+    this.timestamps.push(nowMs)
+  }
+
+  /** Clear recorded request timestamps. */
+  reset(): void {
+    this.timestamps.length = 0
+  }
+}
+
 const DEFAULT_VOICE_SAMPLE_TEXT = 'Hello, I am your interactive course tutor. Let us master something new together today.'
 
 /**
@@ -520,15 +588,17 @@ export function validateCourseWave(
 export interface TranscribeHostVoiceLimits {
   readonly maxWavBytes?: number | undefined
   readonly maxDurationSeconds?: number | undefined
+  readonly rateLimiter?: SlidingWindowRateLimiter | undefined
 }
 
 /**
  * Transcribe recorded 16-bit mono WAV audio through Host `ctx.speechToText`.
- * Enforces encoded length caps before decoding, canonical base64, and WAV header/duration checks.
+ * Enforces sliding-window rate limiting, encoded length caps before decoding,
+ * canonical base64, and WAV header/duration checks.
  * @param ctx - Host Cordis context.
  * @param request - canonical base64-encoded WAV payload and optional language hint.
  * @param signal - cancellation signal.
- * @param limits - optional byte and duration limits from plugin config.
+ * @param limits - optional byte, duration, and rate limits from plugin config.
  * @returns transcribed text and timing metadata.
  */
 export async function transcribeHostVoice(
@@ -538,6 +608,7 @@ export async function transcribeHostVoice(
   limits: TranscribeHostVoiceLimits = {},
 ): Promise<CourseTranscribeVoiceValue> {
   signal.throwIfAborted()
+  limits.rateLimiter?.consume()
   const stt = ctx.get('speechToText')
   if (stt === undefined) {
     throw new CourseError('Host speech-to-text service is not mounted', 'COURSE_INVALID_INPUT')

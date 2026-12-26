@@ -28,7 +28,9 @@ export interface CourseIdleHeroProps extends PropsLocale<typeof NS> {
     readonly prefillTopic?: {
         readonly topic: string;
         readonly revision: number;
+        readonly predatesCourse?: boolean | undefined;
     } | null | undefined;
+    readonly onReturnToCurrentLesson?: (() => void) | undefined;
 }
 /**
  * Render the centered Idle landing screen so the empty course tab invites
@@ -36,13 +38,14 @@ export interface CourseIdleHeroProps extends PropsLocale<typeof NS> {
  * @param props - start callback, demo launcher, optional completed-course summary, and translator.
  * @returns centered idle hero element.
  */
-export declare function CourseIdleHero({ onStartCourse, onOpenDemo, completedSummary, prefillTopic, t, }: CourseIdleHeroProps): ReactNode;
+export declare function CourseIdleHero({ onStartCourse, onOpenDemo, completedSummary, prefillTopic, onReturnToCurrentLesson, t, }: CourseIdleHeroProps): ReactNode;
 /** Inputs of {@link CoursePlanningCard}. */
 export interface CoursePlanningCardProps extends PropsLocale<typeof NS> {
     readonly topic: string;
     readonly goal: string | null;
     readonly targetLevel: string | null;
     readonly plannedBeatsCount?: number | null | undefined;
+    readonly elapsedSeconds?: number | undefined;
     readonly verifiedArtifacts: readonly VerifiedArtifact[];
     readonly chapters?: readonly CourseOutlineChapter[] | undefined;
     readonly onUpdateOutlineChapters?: ((chapters: readonly CourseOutlineChapter[], confirm: boolean) => void | Promise<void>) | undefined;
@@ -55,7 +58,7 @@ export interface CoursePlanningCardProps extends PropsLocale<typeof NS> {
  * @param props - topic, planning goal, target level, verified artifacts, editable chapters, and callbacks.
  * @returns planning progress card element.
  */
-export declare function CoursePlanningCard({ topic, goal, targetLevel, plannedBeatsCount, verifiedArtifacts, chapters, onUpdateOutlineChapters, onAbortCourse, t, }: CoursePlanningCardProps): ReactNode;
+export declare function CoursePlanningCard({ topic, goal, targetLevel, plannedBeatsCount, elapsedSeconds, verifiedArtifacts, chapters, onUpdateOutlineChapters, onAbortCourse, t, }: CoursePlanningCardProps): ReactNode;
 /** Inputs of {@link CourseCheckpointCard}. */
 export interface CourseCheckpointCardProps extends PropsLocale<typeof NS> {
     readonly checkpoint: ActiveCheckpoint;
@@ -109,3 +112,37 @@ export interface CourseRaiseHandPopoverProps extends PropsLocale<typeof NS> {
  * @returns floating raise-hand composer sheet.
  */
 export declare function CourseRaiseHandPopover({ anchorLabel, onSubmit, onCancel, onTranscribeVoice, hostSttAvailable, t, }: CourseRaiseHandPopoverProps): ReactNode;
+/** Inputs of {@link CourseStalledCard}. */
+export interface CourseStalledCardProps extends PropsLocale<typeof NS> {
+    readonly topic: string;
+    readonly elapsedSeconds?: number | undefined;
+    readonly resuming: boolean;
+    readonly onContinue?: (() => void | Promise<void>) | undefined;
+    readonly onAbortCourse?: (() => void | Promise<void>) | undefined;
+}
+/**
+ * Recovery card replacing the infinite preparing spinner when a lesson enters
+ * `TEACHING` with 0 beats and the tutor agent has been idle beyond the grace window.
+ * @param props - course topic, elapsed seconds, resume state, and action callbacks.
+ * @returns stalled-lesson recovery card.
+ */
+export declare function CourseStalledCard({ topic, elapsedSeconds, resuming, onContinue, onAbortCourse, t, }: CourseStalledCardProps): ReactNode;
+/** User-confirmed Co-Study LiveShare options (safe defaults: `allowsFork: false`, `ttlMinutes: 120`). */
+export interface CourseCoStudyShareOptions {
+    readonly allowsFork: boolean;
+    readonly ttlMinutes: number;
+}
+/** Inputs of {@link CourseCoStudySharePopover}. */
+export interface CourseCoStudySharePopoverProps extends PropsLocale<typeof NS> {
+    readonly sharing: boolean;
+    readonly onConfirm: (options: CourseCoStudyShareOptions) => void;
+    readonly onCancel: () => void;
+}
+/**
+ * Confirmation popover disclosing what a Co-Study LiveShare link reveals and
+ * enforcing explicit opt-in for session forking (`allowsFork: false` default)
+ * plus a bounded default expiry (`120` minutes).
+ * @param props - busy flag, confirm callback, cancel callback, and translator.
+ * @returns co-study confirmation sheet.
+ */
+export declare function CourseCoStudySharePopover({ sharing, onConfirm, onCancel, t, }: CourseCoStudySharePopoverProps): ReactNode;

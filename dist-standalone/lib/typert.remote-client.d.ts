@@ -5,18 +5,24 @@ import type {
   TypertRemoteInfo,
   TypertRemoteMethod,
 } from '@deepseek-ai/dsh-typert-protocol'
-import type { CourseAbortRequest, CourseBeatAudioFrame, CourseBrainSnapshot, CourseConfigureVoiceRequest, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseExportRequest, CourseExportValue, CourseGetCoStudyStatusRequest, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseResumeFromQaRequest, CourseReviewCardRequest, CourseReviewCardValue, CourseRunLabRequest, CourseRunLabValue, CourseScheduleReviewRequest, CourseScheduleReviewValue, CourseSetPedagogyModeRequest, CourseShareCoStudyRequest, CourseSkipCheckpointRequest, CourseStartRequest, CourseSteerRequest, CourseSttStatus, CourseSubmitCheckpointRequest, CourseSubmitLabRequest, CourseSubmitWidgetActionRequest, CourseSubmitWidgetActionValue, CourseSynthesizeBeatRequest, CourseSynthesizeSampleRequest, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTtsStatus, CourseUpdateOutlineChaptersRequest, CourseUpdateProfileRequest, CourseUpsertMasteryRequest, LearnerProfile, MasteryNode } from '@deepseek-ai/dsh-course/types'
+import type { CourseAbortRequest, CourseBeatAudioFrame, CourseBrainSnapshot, CourseCancelReviewScheduleRequest, CourseCancelReviewScheduleValue, CourseClearBrainValue, CourseConfigureVoiceRequest, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseDeleteBrainEntryRequest, CourseDeleteBrainEntryValue, CourseExportRequest, CourseExportValue, CourseGetCoStudyStatusRequest, CourseGetSnapshotRequest, CourseHistoricalSnapshot, CourseListReviewSchedulesValue, CourseNudgeStalledRequest, CourseNudgeStalledValue, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseResumeFromQaRequest, CourseReviewCardRequest, CourseReviewCardValue, CourseRunLabRequest, CourseRunLabValue, CourseScheduleReviewRequest, CourseScheduleReviewValue, CourseSetPedagogyModeRequest, CourseShareCoStudyRequest, CourseSkipCheckpointRequest, CourseStartRequest, CourseSteerRequest, CourseSttStatus, CourseSubmitCheckpointRequest, CourseSubmitLabRequest, CourseSubmitWidgetActionRequest, CourseSubmitWidgetActionValue, CourseSynthesizeBeatRequest, CourseSynthesizeSampleRequest, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTtsStatus, CourseUpdateOutlineChaptersRequest, CourseUpdateProfileRequest, CourseUpsertMasteryRequest, LearnerProfile, MasteryNode } from '@deepseek-ai/dsh-course/types'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertRemoteNamespace$636f75727365 {
     abortCourse: (request: CourseAbortRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
+    cancelReviewSchedule: (request: CourseCancelReviewScheduleRequest, signal?: AbortSignal) => Promise<RemoteResult<CourseCancelReviewScheduleValue>>
+    clearBrain: () => Promise<RemoteResult<CourseClearBrainValue>>
     configureVoice: (request: CourseConfigureVoiceRequest) => Promise<RemoteResult<void>>
+    deleteBrainEntry: (request: CourseDeleteBrainEntryRequest) => Promise<RemoteResult<CourseDeleteBrainEntryValue>>
     exportCourse: (request: CourseExportRequest) => Promise<RemoteResult<CourseExportValue>>
     followBrain: (signal?: AbortSignal) => RemoteStreamHandle<CourseBrainSnapshot, never>
     followSttStatus: (signal?: AbortSignal) => RemoteStreamHandle<CourseSttStatus, never>
     followTtsStatus: (signal?: AbortSignal) => RemoteStreamHandle<CourseTtsStatus, never>
     getBrainSnapshot: () => Promise<RemoteResult<CourseBrainSnapshot>>
     getCoStudyStatus: (request: CourseGetCoStudyStatusRequest) => Promise<RemoteResult<CourseCoStudyStatus>>
+    getCourseSnapshot: (request: CourseGetSnapshotRequest) => Promise<RemoteResult<CourseHistoricalSnapshot>>
+    listReviewSchedules: () => Promise<RemoteResult<CourseListReviewSchedulesValue>>
+    nudgeStalledCourse: (request: CourseNudgeStalledRequest) => Promise<RemoteResult<CourseNudgeStalledValue>>
     raiseHand: (request: CourseRaiseHandRequest, signal?: AbortSignal) => Promise<RemoteResult<CourseRaiseHandValue>>
     resumeFromQa: (request: CourseResumeFromQaRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
     reviewFlashcard: (request: CourseReviewCardRequest) => Promise<RemoteResult<CourseReviewCardValue>>
@@ -39,13 +45,19 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   }
   interface TypertRemoteMap {
     'course/abortCourse': (request: CourseAbortRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
+    'course/cancelReviewSchedule': (request: CourseCancelReviewScheduleRequest, signal?: AbortSignal) => Promise<RemoteResult<CourseCancelReviewScheduleValue>>
+    'course/clearBrain': () => Promise<RemoteResult<CourseClearBrainValue>>
     'course/configureVoice': (request: CourseConfigureVoiceRequest) => Promise<RemoteResult<void>>
+    'course/deleteBrainEntry': (request: CourseDeleteBrainEntryRequest) => Promise<RemoteResult<CourseDeleteBrainEntryValue>>
     'course/exportCourse': (request: CourseExportRequest) => Promise<RemoteResult<CourseExportValue>>
     'course/followBrain': (signal?: AbortSignal) => RemoteStreamHandle<CourseBrainSnapshot, never>
     'course/followSttStatus': (signal?: AbortSignal) => RemoteStreamHandle<CourseSttStatus, never>
     'course/followTtsStatus': (signal?: AbortSignal) => RemoteStreamHandle<CourseTtsStatus, never>
     'course/getBrainSnapshot': () => Promise<RemoteResult<CourseBrainSnapshot>>
     'course/getCoStudyStatus': (request: CourseGetCoStudyStatusRequest) => Promise<RemoteResult<CourseCoStudyStatus>>
+    'course/getCourseSnapshot': (request: CourseGetSnapshotRequest) => Promise<RemoteResult<CourseHistoricalSnapshot>>
+    'course/listReviewSchedules': () => Promise<RemoteResult<CourseListReviewSchedulesValue>>
+    'course/nudgeStalledCourse': (request: CourseNudgeStalledRequest) => Promise<RemoteResult<CourseNudgeStalledValue>>
     'course/raiseHand': (request: CourseRaiseHandRequest, signal?: AbortSignal) => Promise<RemoteResult<CourseRaiseHandValue>>
     'course/resumeFromQa': (request: CourseResumeFromQaRequest) => Promise<RemoteResult<CourseRemoteTransitionValue>>
     'course/reviewFlashcard': (request: CourseReviewCardRequest) => Promise<RemoteResult<CourseReviewCardValue>>
@@ -73,13 +85,19 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 
 export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'course/abortCourse': TypertRemoteMethod<{ readonly 'request': CourseAbortRequest }, CourseRemoteTransitionValue>
+  readonly 'course/cancelReviewSchedule': TypertRemoteMethod<{ readonly 'request': CourseCancelReviewScheduleRequest }, CourseCancelReviewScheduleValue>
+  readonly 'course/clearBrain': TypertRemoteMethod<{  }, CourseClearBrainValue>
   readonly 'course/configureVoice': TypertRemoteMethod<{ readonly 'request': CourseConfigureVoiceRequest }, void>
+  readonly 'course/deleteBrainEntry': TypertRemoteMethod<{ readonly 'request': CourseDeleteBrainEntryRequest }, CourseDeleteBrainEntryValue>
   readonly 'course/exportCourse': TypertRemoteMethod<{ readonly 'request': CourseExportRequest }, CourseExportValue>
   readonly 'course/followBrain': TypertRemoteMethod<{  }, CourseBrainSnapshot, 'stream'>
   readonly 'course/followSttStatus': TypertRemoteMethod<{  }, CourseSttStatus, 'stream'>
   readonly 'course/followTtsStatus': TypertRemoteMethod<{  }, CourseTtsStatus, 'stream'>
   readonly 'course/getBrainSnapshot': TypertRemoteMethod<{  }, CourseBrainSnapshot>
   readonly 'course/getCoStudyStatus': TypertRemoteMethod<{ readonly 'request': CourseGetCoStudyStatusRequest }, CourseCoStudyStatus>
+  readonly 'course/getCourseSnapshot': TypertRemoteMethod<{ readonly 'request': CourseGetSnapshotRequest }, CourseHistoricalSnapshot>
+  readonly 'course/listReviewSchedules': TypertRemoteMethod<{  }, CourseListReviewSchedulesValue>
+  readonly 'course/nudgeStalledCourse': TypertRemoteMethod<{ readonly 'request': CourseNudgeStalledRequest }, CourseNudgeStalledValue>
   readonly 'course/raiseHand': TypertRemoteMethod<{ readonly 'request': CourseRaiseHandRequest }, CourseRaiseHandValue>
   readonly 'course/resumeFromQa': TypertRemoteMethod<{ readonly 'request': CourseResumeFromQaRequest }, CourseRemoteTransitionValue>
   readonly 'course/reviewFlashcard': TypertRemoteMethod<{ readonly 'request': CourseReviewCardRequest }, CourseReviewCardValue>

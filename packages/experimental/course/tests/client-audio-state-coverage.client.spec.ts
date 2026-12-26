@@ -1420,7 +1420,7 @@ describe('live-beat-buffer.ts dynamic stage slicing and QA/pause transitions', (
     // 2. Returning from PAUSED_QA while atTailIdle === true with no new beats -> action 'none'
     const tailQa = {
       ...st1,
-      paused: true,
+      paused: true as const,
       pauseReason: 'qa' as const,
       atTailIdle: true,
     }
@@ -1437,12 +1437,12 @@ describe('live-beat-buffer.ts dynamic stage slicing and QA/pause transitions', (
     expect(freshQa.action.kind).toBe('pauseForQa')
     expect(freshQa.state.pauseReason).toBe('qa')
     expect(reconcileLiveBeatBuffer(freshQa.state, { ...outlined, phase: 'PAUSED_QA', beatFrames: [f1] }).action.kind).toBe('none')
-    expect(reconcileLiveBeatBuffer({ ...freshQa.state, paused: false }, { ...outlined, phase: 'PAUSED_QA', beatFrames: [f1] }).action.kind).toBe('pauseForQa')
+    expect(reconcileLiveBeatBuffer({ ...freshQa.state, paused: true, pauseReason: 'qa-pending' }, { ...outlined, phase: 'PAUSED_QA', beatFrames: [f1] }).action.kind).toBe('pauseForQa')
 
     // 3. New beat arrives while manually paused at tail -> advances displayIndex without auto-playing
     const tailManual = {
       ...st1,
-      paused: true,
+      paused: true as const,
       pauseReason: 'manual' as const,
       atTailIdle: true,
     }
@@ -1657,6 +1657,7 @@ describe('mount.ts streams, optional actions, viewport guard, workspace callback
     const streamDispose = vi.fn(async () => {})
     const sampleStt: CourseSttStatus = { available: true, languages: ['en'] }
     const sampleBrain: CourseBrainSnapshot = {
+      version: 0,
       profile: {
         displayName: 'Ada',
         background: 'Physics',
@@ -1869,9 +1870,14 @@ describe('mount.ts streams, optional actions, viewport guard, workspace callback
     await tabInjected.courseActions.resumeFromQa(SessionId('qa-1'))
     await tabInjected.courseActions.skipCheckpoint('cp-1', 'skip reason')
 
-    // openDocumentResource (direct uri, relative uri, and throwing fallback)
+    // openDocumentResource (current-session URI accepted, other-session / traversal URIs rejected, relative URI, and throwing fallback)
+    const sessionDocUri = `dsh-resource://file/session/${encodeURIComponent(sid)}/doc.pdf`
+    tabInjected.openDocumentResource?.(sessionDocUri)
+    expect(openResourceIn).toHaveBeenLastCalledWith(sid, sessionDocUri)
+    const callsBeforeBlocked = openResourceIn.mock.calls.length
     tabInjected.openDocumentResource?.('dsh-resource://file/doc.pdf')
-    expect(openResourceIn).toHaveBeenLastCalledWith(sid, 'dsh-resource://file/doc.pdf')
+    tabInjected.openDocumentResource?.('../secret.txt')
+    expect(openResourceIn).toHaveBeenCalledTimes(callsBeforeBlocked)
     tabInjected.openDocumentResource?.('/notes/ch 1.md')
     expect(openResourceIn).toHaveBeenLastCalledWith(sid, `dsh-resource://file/session/${encodeURIComponent(sid)}/notes/ch%201.md`)
     openResourceIn.mockImplementationOnce(() => { throw new Error('no doc tab') })
@@ -1909,10 +1915,11 @@ describe('mount.ts streams, optional actions, viewport guard, workspace callback
 
     // Learning Hub panel, sidebar icon label, and due badge
     const hub = slotRegs.get(`main:${LEARNING_HUB_PANEL_ID}`)!.inject!() as LearningHubPageInjected
-    hub.onOpenCourseSession?.('sess-open')
-    expect(openSession).toHaveBeenCalledWith('sess-open')
+    const sessOpen = SessionId('sess-open')
+    hub.onOpenCourseSession?.(sessOpen, 'c-1')
+    expect(openSession).toHaveBeenCalledWith(sessOpen)
     expect(selectPanel).not.toHaveBeenCalled()
-    expect(openTabIn).toHaveBeenLastCalledWith('sess-open', COURSE_STAGE_KIND, undefined)
+    expect(openTabIn).toHaveBeenLastCalledWith(sessOpen, COURSE_STAGE_KIND, { params: { courseId: 'c-1' } })
 
     await hub.onReviewCard?.('c1', 3)
     await expect(hub.onReviewCard?.('c1', 3)).rejects.toThrow('remote rejected')

@@ -3,6 +3,7 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  container-type: inline-size;
   background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-primary);
   overflow: hidden;
@@ -266,7 +267,7 @@
   flex-direction: column;
   gap: 12px;
   flex: 1 1 auto;
-  min-height: 400px;
+  min-height: 0;
 }
 
 .starMapCanvas {
@@ -277,6 +278,36 @@
   border-radius: 12px;
   overflow: hidden;
   border: 0.5px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.1));
+}
+
+.starMapCanvas > * {
+  min-height: 0;
+}
+
+@container (max-width: 560px) {
+  .starMapWrap {
+    flex: 0 0 auto;
+    min-height: 0;
+  }
+
+  .starMapCanvas {
+    flex: 0 0 auto;
+    min-height: 320px;
+    overflow: visible;
+  }
+}
+
+@media (max-width: 640px) {
+  .starMapWrap {
+    flex: 0 0 auto;
+    min-height: 0;
+  }
+
+  .starMapCanvas {
+    flex: 0 0 auto;
+    min-height: 320px;
+    overflow: visible;
+  }
 }
 
 .inlineForm {
@@ -448,4 +479,156 @@
   margin-top: 12px;
   display: flex;
   justify-content: center;
+}
+
+.scheduleList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 0.5px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.1));
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.scheduleListTitle {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.scheduleItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-base);
+  border: 0.5px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.08));
+}
+
+.scheduleItemMain {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.scheduleItemTitle {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.scheduleItemMeta {
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.memorySection {
+  margin-top: 8px;
+  padding-top: 16px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.1));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.memoryHeading {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.memoryList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.memoryItem {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 0.5px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.08));
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.memoryItemBody {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.memoryItemText {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--dsw-alias-label-secondary);
+  word-break: break-word;
+}
+
+.memoryEmpty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dangerZone {
+  margin-top: 8px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 6%, var(--dsw-alias-bg-layer-1));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dangerTitle {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dangerHint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dangerConfirmBox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-base);
+  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, transparent);
+}
+
+.dangerConfirmPrompt {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.dangerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }

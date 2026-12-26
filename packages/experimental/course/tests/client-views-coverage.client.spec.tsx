@@ -1772,7 +1772,7 @@ describe('LearningHub full branch coverage', () => {
 
     const badgeNoHook = render(
       <LearningHubDueBadge
-        {...({ wide: true, active: false, t } as never as ComponentProps<typeof LearningHubDueBadge>)}
+        {...({ wide: true, active: false, t } as never)}
       />,
     )
     expect(badgeNoHook.queryByTestId('course-hub-due-badge')).toBeNull()
@@ -1791,7 +1791,7 @@ describe('LearningHub full branch coverage', () => {
             dueCount: 120,
           }),
           t,
-        } as never as ComponentProps<typeof LearningHubDueBadge>)}
+        } as never)}
       />,
     )
     expect(badgeNoHook.getByTestId('course-hub-due-badge').textContent).toBe('99+')

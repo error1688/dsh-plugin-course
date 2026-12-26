@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-course",
-  "version": "0.7.0-alpha.1",
+  "version": "0.7.0-alpha.2",
   "description": "Experimental interactive learning studio bundle with isolated speech synthesis",
   "license": "MIT",
   "icon": "./icon.svg",

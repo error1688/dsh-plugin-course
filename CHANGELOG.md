@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+## [0.7.0-alpha.2] - 2026-12-26
+
+> 预发布 · 兼容 DSH `^0.4.0-alpha.1`（Node `^24.22.3 || >=26.13.1`）· 独立包安装：Tag `v0.7.0-alpha.2` · DSH 0.3.x 用户请继续使用 `v0.6.2` · [Release 说明](docs/releases/v0.7.0-alpha.2.md)
+
 ### 安全加固
 
 - 学习大脑增加条目与字节上限及 LRU 淘汰；模型可见的学习数据统一走不可信数据边界。
@@ -235,7 +239,8 @@
 - **实时 RPC、举手答疑与流式语音**：接入 Typert `@Remote`（`CourseRemoteController`）、`/course` 命令、独立侧栏子会话 Q&A Fork、N+1 节拍预取、流式 PCM 播放与三层语音回退（DeepSeek 云端语音 → 浏览器朗读 → 静音字幕节奏）。
 - **多语言、隔离 Bundle 与独立分发包**：内置 8 种界面语言（`zh`/`en`/`ja`/`es`/`fr`/`de`/`ru`/`pt`）、隔离 `textToSpeech` 的 `course-bundle`（`cordis.patch.yml`）、预构建独立包 `dist-standalone/` 及导出脚本 `export-standalone.ts`，并补齐单元测试与 Web E2E 测试脚本。
 
-[Unreleased]: https://github.com/error1688/dsh-plugin-course/compare/v0.7.0-alpha.1...HEAD
+[Unreleased]: https://github.com/error1688/dsh-plugin-course/compare/v0.7.0-alpha.2...HEAD
+[0.7.0-alpha.2]: https://github.com/error1688/dsh-plugin-course/compare/v0.7.0-alpha.1...v0.7.0-alpha.2
 [0.7.0-alpha.1]: https://github.com/error1688/dsh-plugin-course/compare/v0.6.2...v0.7.0-alpha.1
 [0.6.2]: https://github.com/error1688/dsh-plugin-course/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/error1688/dsh-plugin-course/compare/v0.6.0...v0.6.1

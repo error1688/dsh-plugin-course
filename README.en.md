@@ -80,10 +80,10 @@ A **Learning Hub** appears in the left sidebar:
 
 ## Install
 
-**DSH `0.4.0-alpha.1` or later 0.4 releases** (current pre-release `v0.7.0-alpha.1`):
+**DSH `0.4.0-alpha.1` or later 0.4 releases** (current pre-release `v0.7.0-alpha.2`):
 
 ```sh
-dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.7.0-alpha.1&path:dist-standalone"
+dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.7.0-alpha.2&path:dist-standalone"
 ```
 
 **DSH `0.3.0-rc.3` – `0.3.x` users: keep using `v0.6.2`** (DSH 0.4 automatically rejects and rolls back incompatible plugin versions):
@@ -98,7 +98,7 @@ It is enabled right away; nothing else to configure. In DSH 0.4+, pin a full 40-
 
 | Your DSH version | Recommended plugin | Install ref |
 |---|---|---|
-| `0.4.0-alpha.1` and later `0.4.x` | `v0.7.0-alpha.1` (pre-release) | `#v0.7.0-alpha.1&path:dist-standalone` |
+| `0.4.0-alpha.1` and later `0.4.x` | `v0.7.0-alpha.2` (pre-release) | `#v0.7.0-alpha.2&path:dist-standalone` |
 | `0.3.0-rc.3` – `0.3.x` | `v0.6.2` | `#v0.6.2&path:dist-standalone` |
 | `0.3.0-alpha.1` | `v0.5.1` | `#v0.5.1&path:dist-standalone` |
 | `0.2.x` | `0.1.0` (original 3-pane only) | `#cc936e47061cc4da303eb6f5c6b29838159c6015&path:dist-standalone` |
@@ -153,7 +153,7 @@ After changes, regenerate `dist-standalone/` with `packages/experimental/course/
 ## Changelog
 
 - [CHANGELOG.md](CHANGELOG.md)
-- Release notes: [docs/releases/](docs/releases/README.md) (latest pre-release: [v0.7.0-alpha.1](docs/releases/v0.7.0-alpha.1.md) · DSH 0.3 stable: [v0.6.2](docs/releases/v0.6.2.md))
+- Release notes: [docs/releases/](docs/releases/README.md) (latest pre-release: [v0.7.0-alpha.2](docs/releases/v0.7.0-alpha.2.md) · DSH 0.3 stable: [v0.6.2](docs/releases/v0.6.2.md))
 
 ## License
 

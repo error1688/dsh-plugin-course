@@ -80,10 +80,10 @@
 
 ## 安装
 
-**DSH `0.4.0-alpha.1` 及更新的 0.4 版本**（当前预发布版 `v0.7.0-alpha.1`）：
+**DSH `0.4.0-alpha.1` 及更新的 0.4 版本**（当前预发布版 `v0.7.0-alpha.2`）：
 
 ```sh
-dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.7.0-alpha.1&path:dist-standalone"
+dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.7.0-alpha.2&path:dist-standalone"
 ```
 
 **DSH `0.3.0-rc.3` ~ `0.3.x` 用户请继续使用 `v0.6.2`**（DSH 0.4 安装旧版插件会被自动拦截并回滚）：
@@ -92,13 +92,13 @@ dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.7.0-alpha.1&
 dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.6.2&path:dist-standalone"
 ```
 
-装好后自动启用，不用另外配置。在 DSH 0.4+ 中，若希望在插件管理页内通过 Git 直接更新，可将 `#v0.7.0-alpha.1` 替换为对应的完整 40 位提交哈希。
+装好后自动启用，不用另外配置。在 DSH 0.4+ 中，若希望在插件管理页内通过 Git 直接更新，可将 `#v0.7.0-alpha.2` 替换为对应的完整 40 位提交哈希。
 
 ### 版本对照
 
 | 你的 DSH 版本 | 推荐插件版本 | 安装 ref |
 |---|---|---|
-| `0.4.0-alpha.1` 及之后的 `0.4.x` | `v0.7.0-alpha.1`（预发布） | `#v0.7.0-alpha.1&path:dist-standalone` |
+| `0.4.0-alpha.1` 及之后的 `0.4.x` | `v0.7.0-alpha.2`（预发布） | `#v0.7.0-alpha.2&path:dist-standalone` |
 | `0.3.0-rc.3` ~ `0.3.x` | `v0.6.2` | `#v0.6.2&path:dist-standalone` |
 | `0.3.0-alpha.1` | `v0.5.1` | `#v0.5.1&path:dist-standalone` |
 | `0.2.x` | `0.1.0`（仅最早三栏） | `#cc936e47061cc4da303eb6f5c6b29838159c6015&path:dist-standalone` |
@@ -153,7 +153,7 @@ pnpm install
 ## 更新日志
 
 - [CHANGELOG.md](CHANGELOG.md)
-- 各版本说明：[docs/releases/](docs/releases/README.md)（最新预发布：[v0.7.0-alpha.1](docs/releases/v0.7.0-alpha.1.md) · DSH 0.3 稳定版：[v0.6.2](docs/releases/v0.6.2.md)）
+- 各版本说明：[docs/releases/](docs/releases/README.md)（最新预发布：[v0.7.0-alpha.2](docs/releases/v0.7.0-alpha.2.md) · DSH 0.3 稳定版：[v0.6.2](docs/releases/v0.6.2.md)）
 
 ## 许可
 

@@ -6,7 +6,8 @@
 
 | 版本 | Tag / 提交 | 适用 DSH 版本 | Release 说明 |
 | --- | --- | --- | --- |
-| `0.7.0-alpha.1`（预发布） | `v0.7.0-alpha.1` | `^0.4.0-alpha.1` | [v0.7.0-alpha.1.md](v0.7.0-alpha.1.md) |
+| `0.7.0-alpha.2`（预发布） | `v0.7.0-alpha.2` | `^0.4.0-alpha.1` | [v0.7.0-alpha.2.md](v0.7.0-alpha.2.md) |
+| `0.7.0-alpha.1`（预发布） | `v0.7.0-alpha.1` (`c549857`) | `^0.4.0-alpha.1` | [v0.7.0-alpha.1.md](v0.7.0-alpha.1.md) |
 | `0.6.2` | `v0.6.2` (`6fd0b3d`) | `^0.3.0-rc.3` | [v0.6.2.md](v0.6.2.md) |
 | `0.6.1` | `v0.6.1` (`8e8075e`) | `^0.3.0-rc.3` | [v0.6.1.md](v0.6.1.md) |
 | `0.6.0` | `v0.6.0` (`f9b5c44`) | `^0.3.0-rc.3` | [v0.6.0.md](v0.6.0.md) |
@@ -25,10 +26,10 @@
 1. **通过 GitHub CLI**：
 
 ```sh
-gh release create v0.7.0-alpha.1 --title "v0.7.0-alpha.1" --notes-file docs/releases/v0.7.0-alpha.1.md --prerelease
+gh release create v0.7.0-alpha.2 --title "v0.7.0-alpha.2" --notes-file docs/releases/v0.7.0-alpha.2.md --prerelease
 ```
 
-2. **通过 GitHub Actions**：在仓库的 **Actions → Release → Run workflow** 中输入 `tag`（如 `v0.7.0-alpha.1`）运行即可自动创建或更新对应 Release（带 `-` 的版本号会自动标记 `--prerelease`）。
+2. **通过 GitHub Actions**：在仓库的 **Actions → Release → Run workflow** 中输入 `tag`（如 `v0.7.0-alpha.2`）运行即可自动创建或更新对应 Release（带 `-` 的版本号会自动标记 `--prerelease`）。
 
 ## 后续新版本发布清单
 

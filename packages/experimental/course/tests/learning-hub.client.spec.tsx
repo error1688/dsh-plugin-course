@@ -40,7 +40,7 @@ function badgeProps(props: {
   useBrain: <S>(sel: (s: CourseBrainSnapshot) => S) => S
   t: TranslateNS<typeof NS>
 }): ComponentProps<typeof LearningHubDueBadge> {
-  return props as never
+  return props
 }
 
 afterEach(() => {

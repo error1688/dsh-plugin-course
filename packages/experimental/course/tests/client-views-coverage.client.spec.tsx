@@ -75,6 +75,10 @@ import {
 import { formatSimAskExcerpt, useStageMarkdownAndLightboxLabels } from '../src/client/stage/stage-shared.ts'
 import { installJsdomResizeObserverFallback } from './dom-test-helpers.ts'
 
+function dueBadgeProps(props: object): ComponentProps<typeof LearningHubDueBadge> {
+  return props as never
+}
+
 installJsdomResizeObserverFallback()
 
 const t: TranslateNS<typeof NS> = (key, params) => {
@@ -1772,13 +1776,13 @@ describe('LearningHub full branch coverage', () => {
 
     const badgeNoHook = render(
       <LearningHubDueBadge
-        {...({ wide: true, active: false, t } as never)}
+        {...dueBadgeProps({ wide: true, active: false, t })}
       />,
     )
     expect(badgeNoHook.queryByTestId('course-hub-due-badge')).toBeNull()
     badgeNoHook.rerender(
       <LearningHubDueBadge
-        {...({
+        {...dueBadgeProps({
           wide: true,
           active: false,
           useBrain: (sel: (s: CourseBrainSnapshot) => unknown) => sel({
@@ -1791,7 +1795,7 @@ describe('LearningHub full branch coverage', () => {
             dueCount: 120,
           }),
           t,
-        } as never)}
+        })}
       />,
     )
     expect(badgeNoHook.getByTestId('course-hub-due-badge').textContent).toBe('99+')

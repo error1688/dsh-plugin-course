@@ -17,6 +17,7 @@ export const COURSE_WAVE1_WIDGET_TYPES = [
   'timeline',
   'practice_cards',
   'roleplay_stage',
+  'tikz_diagram',
 ] as const
 
 /** Union of built-in Wave 1 micro-widget identifiers. */
@@ -360,6 +361,83 @@ export interface RoleplayWidgetSpec {
   readonly objectives: readonly RoleplayObjective[]
   readonly suggestedReplies: readonly string[]
 }
+
+// ---------------------------------------------------------------------------
+// 6. LuaLaTeX / TikZ Vector Diagram (`tikz_diagram`)
+// ---------------------------------------------------------------------------
+
+/** Safe TikZ library identifiers permitted inside `\usetikzlibrary{...}`. */
+export const TIKZ_ALLOWED_LIBRARIES = [
+  'arrows.meta',
+  'arrows',
+  'calc',
+  'angles',
+  'quotes',
+  'positioning',
+  'decorations.markings',
+  'decorations.pathreplacing',
+  'decorations.pathmorphing',
+  'patterns',
+  'patterns.meta',
+  'intersections',
+  'shapes.geometric',
+  'shapes.arrows',
+  'shapes.misc',
+  'backgrounds',
+  'fit',
+  'matrix',
+  'trees',
+  'graphs',
+  'mindmap',
+  'shadows',
+  'bending',
+  '3d',
+  'babel',
+  'math',
+  'fpu',
+  'spy',
+  'circuits.ee.IEC',
+  'circuits.logic.US',
+  'automata',
+  'petri',
+  'datavisualization',
+] as const
+
+/** Union of allow-listed TikZ library identifiers. */
+export type TikzAllowedLibrary = (typeof TIKZ_ALLOWED_LIBRARIES)[number]
+
+/** Compilation outcome status for a `tikz_diagram` widget. */
+export type TikzRenderStatus = 'compiled' | 'source-only' | 'error'
+
+/** One coordinate or conceptual callout attached to a TikZ diagram. */
+export interface TikzAnnotation {
+  readonly id: string
+  readonly label: string
+  readonly coordinate?: string | undefined
+  readonly equation?: string | undefined
+  readonly note?: string | undefined
+}
+
+/** Declarative specification for the `tikz_diagram` widget. */
+export interface TikzDiagramWidgetSpec {
+  readonly tikzCode: string
+  readonly libraries: readonly string[]
+  readonly usePgfplots: boolean
+  readonly borderPt: number
+  readonly caption?: string | undefined
+  readonly equations: readonly string[]
+  readonly annotations: readonly TikzAnnotation[]
+  readonly highlightAnnotationId?: string | undefined
+  readonly compiledSvgDataUrl?: string | undefined
+  readonly svgWidth?: number | undefined
+  readonly svgHeight?: number | undefined
+  readonly renderStatus: TikzRenderStatus
+  readonly renderNotice?: string | undefined
+  readonly usedCtex?: boolean | undefined
+}
+
+const TIKZ_ALLOWED_LIBRARY_SET: ReadonlySet<string> = new Set(TIKZ_ALLOWED_LIBRARIES)
+const SVG_DATA_URL_PREFIX = 'data:image/svg+xml;base64,'
 
 // ---------------------------------------------------------------------------
 // Runtime type guards & zero-dependency parsers
@@ -960,6 +1038,78 @@ export function parseRoleplaySpec(raw: Readonly<Record<string, JsonValue>>): Rol
   }
 }
 
+/**
+ * Parse a raw JSON object into a normalized {@link TikzDiagramWidgetSpec}.
+ * Filters `libraries` against {@link TIKZ_ALLOWED_LIBRARIES}, clamps `borderPt`
+ * to `[0, 48]` (default `6`), and accepts `compiledSvgDataUrl` only when it starts
+ * with `data:image/svg+xml;base64,`.
+ * @param raw - raw JSON specification stored on a widget stage module.
+ * @returns normalized TikZ diagram specification.
+ */
+export function parseTikzDiagramSpec(raw: Readonly<Record<string, JsonValue>>): TikzDiagramWidgetSpec {
+  const tikzCode = readString(raw, 'tikzCode') ?? ''
+  const libraries: string[] = []
+  for (const lib of readStringArray(raw, 'libraries')) {
+    if (TIKZ_ALLOWED_LIBRARY_SET.has(lib) && !libraries.includes(lib)) libraries.push(lib)
+  }
+  const usePgfplots = readBoolean(raw, 'usePgfplots') ?? false
+  const borderPt = Math.max(0, Math.min(48, readNumber(raw, 'borderPt') ?? 6))
+  const caption = readString(raw, 'caption')
+  const equations = readStringArray(raw, 'equations')
+  const annotations: TikzAnnotation[] = []
+  if (Array.isArray(raw['annotations'])) {
+    for (const item of raw['annotations']) {
+      if (!isJsonRecord(item)) continue
+      const id = readString(item, 'id')
+      const label = readString(item, 'label')
+      if (id === undefined || label === undefined) continue
+      const coordinate = readString(item, 'coordinate')
+      const equation = readString(item, 'equation')
+      const note = readString(item, 'note')
+      annotations.push({
+        id,
+        label,
+        ...(coordinate === undefined ? {} : { coordinate }),
+        ...(equation === undefined ? {} : { equation }),
+        ...(note === undefined ? {} : { note }),
+      })
+    }
+  }
+  const highlightAnnotationId = readString(raw, 'highlightAnnotationId')
+  const rawSvgDataUrl = raw['compiledSvgDataUrl']
+  const compiledSvgDataUrl =
+    typeof rawSvgDataUrl === 'string' && rawSvgDataUrl.startsWith(SVG_DATA_URL_PREFIX)
+      ? rawSvgDataUrl
+      : undefined
+  const rawSvgWidth = readNumber(raw, 'svgWidth')
+  const svgWidth = rawSvgWidth !== undefined && rawSvgWidth > 0 ? rawSvgWidth : undefined
+  const rawSvgHeight = readNumber(raw, 'svgHeight')
+  const svgHeight = rawSvgHeight !== undefined && rawSvgHeight > 0 ? rawSvgHeight : undefined
+  const statusRaw = raw['renderStatus']
+  const renderStatus: TikzRenderStatus =
+    statusRaw === 'compiled' || statusRaw === 'source-only' || statusRaw === 'error'
+      ? statusRaw
+      : compiledSvgDataUrl !== undefined ? 'compiled' : 'source-only'
+  const renderNotice = readString(raw, 'renderNotice')
+  const usedCtex = readBoolean(raw, 'usedCtex')
+  return {
+    tikzCode,
+    libraries,
+    usePgfplots,
+    borderPt,
+    ...(caption === undefined ? {} : { caption }),
+    equations,
+    annotations,
+    ...(highlightAnnotationId === undefined ? {} : { highlightAnnotationId }),
+    ...(compiledSvgDataUrl === undefined ? {} : { compiledSvgDataUrl }),
+    ...(svgWidth === undefined ? {} : { svgWidth }),
+    ...(svgHeight === undefined ? {} : { svgHeight }),
+    renderStatus,
+    ...(renderNotice === undefined ? {} : { renderNotice }),
+    ...(usedCtex === undefined ? {} : { usedCtex }),
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Incremental `stage_patch` spec merging
 // ---------------------------------------------------------------------------
@@ -999,7 +1149,10 @@ function upsertObjectListById(
  * Merge a declarative `stage_patch` `specPatch` into an existing widget spec,
  * honoring incremental append/upsert verbs (`appendStrokes`, `upsertNodes`,
  * `upsertEdges`, `upsertEvents`, `upsertCausalLinks`, `upsertCards`,
- * `appendTurns`, `updateObjectives`) without requiring callers to resend the whole spec.
+ * `appendTurns`, `updateObjectives`, `upsertAnnotations`) without requiring callers
+ * to resend the whole spec. For `tikz_diagram`, updating `tikzCode`, `libraries`,
+ * `usePgfplots`, or `borderPt` without supplying a new `compiledSvgDataUrl` clears
+ * stale `compiledSvgDataUrl`, `svgWidth`, and `svgHeight` so the Host recompiles.
  * @param widgetType - target widget type identifier.
  * @param baseSpec - current widget specification object.
  * @param patch - partial patch fields from `stage_patch.spec_patch`.
@@ -1023,6 +1176,7 @@ export function mergeWidgetSpecPatch(
       || key === 'upsertCards'
       || key === 'appendTurns'
       || key === 'updateObjectives'
+      || key === 'upsertAnnotations'
     ) {
       continue
     }
@@ -1084,6 +1238,22 @@ export function mergeWidgetSpecPatch(
         }
         return entry
       })
+    }
+  }
+
+  if (widgetType === 'tikz_diagram') {
+    if (Array.isArray(patch['upsertAnnotations'])) {
+      merged['annotations'] = upsertObjectListById(merged['annotations'], patch['upsertAnnotations'])
+    }
+    const sourceChanged =
+      patch['tikzCode'] !== undefined
+      || patch['libraries'] !== undefined
+      || patch['usePgfplots'] !== undefined
+      || patch['borderPt'] !== undefined
+    if (sourceChanged && patch['compiledSvgDataUrl'] === undefined) {
+      delete merged['compiledSvgDataUrl']
+      delete merged['svgWidth']
+      delete merged['svgHeight']
     }
   }
 
@@ -1151,6 +1321,14 @@ export function summarizeWidgetForQa(
       return [
         `Roleplay scene: ${spec.sceneTitle} (${spec.learnerRole.name} <-> ${spec.partnerRole.name}; objectives ${doneCount}/${spec.objectives.length})`,
         ...(latestTurn === undefined ? [] : [`Focused line (${latestTurn.speaker}): ${latestTurn.text}`]),
+      ]
+    }
+    case 'tikz_diagram': {
+      const spec = parseTikzDiagramSpec(rawSpec)
+      const target = refId === undefined ? undefined : spec.annotations.find(ann => ann.id === refId)
+      return [
+        `TikZ diagram (${spec.renderStatus}): ${spec.caption ?? `${spec.equations.length} equations, ${spec.annotations.length} callouts`}`,
+        ...(target === undefined ? [] : [`Focused callout: ${target.label}${target.equation ? ` (${target.equation})` : ''}`]),
       ]
     }
     default:

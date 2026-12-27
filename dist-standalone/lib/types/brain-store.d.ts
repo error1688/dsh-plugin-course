@@ -49,7 +49,11 @@ interface PersistedCourseSnapshot {
     readonly state: CourseState;
     readonly savedAt: string;
 }
-/** Default empty learner profile used before the first profile edit. */
+/**
+ * Default empty learner profile used before the first profile edit.
+ * @param nowIso - ISO-8601 timestamp recorded as `updatedAt`.
+ * @returns blank {@link LearnerProfile} initialized to lecture mode.
+ */
 export declare function createDefaultLearnerProfile(nowIso?: string): LearnerProfile;
 /**
  * StorageDomain declaration (`course_brain` v1) validated by Zod at the durable boundary.
@@ -104,7 +108,10 @@ export declare class CourseBrainStore {
     private writeChain;
     private logger;
     private lastPersistError;
-    /** Most recent durable write failure, or `null` when all writes succeeded. */
+    /**
+     * Most recent durable write failure, or `null` when all writes succeeded.
+     * @returns latest persisted {@link CourseError}, or `null`.
+     */
     getLastPersistError(): CourseError | null;
     /**
      * Bind to Host `ctx.storageDomain` when mounted, loading all persisted records
@@ -119,25 +126,62 @@ export declare class CourseBrainStore {
     private detachDomainInternal;
     /** Close the underlying storage domain cleanly on service teardown. */
     close(): Promise<void>;
-    /** Subscribe to brain mutations (library, mastery, profile, or FSRS changes). */
+    /**
+     * Subscribe to brain mutations (library, mastery, profile, or FSRS changes).
+     * @param listener - callback invoked after each state change.
+     * @returns disposer that unregisters `listener`.
+     */
     subscribe(listener: () => void): () => void;
-    /** Produce a complete JSON-safe snapshot sorted for deterministic UI rendering. */
+    /**
+     * Produce a complete JSON-safe snapshot sorted for deterministic UI rendering.
+     * @param nowMs - epoch millisecond reference used to compute `dueCount`.
+     * @returns sorted {@link CourseBrainSnapshot}.
+     */
     getSnapshot(nowMs?: number): CourseBrainSnapshot;
-    /** Read the persisted Host schedule ID of the plugin-managed daily review reminder. */
+    /**
+     * Read the persisted Host schedule ID of the plugin-managed daily review reminder.
+     * @returns stored daily schedule ID, or `undefined` when unset.
+     */
     getReviewScheduleId(): string | undefined;
-    /** Read all persisted Host schedule IDs created by this plugin. */
+    /**
+     * Read all persisted Host schedule IDs created by this plugin.
+     * @returns deduplicated list of tracked schedule IDs.
+     */
     getTrackedScheduleIds(): readonly string[];
-    /** Whether `scheduleId` is a persisted plugin-managed review schedule. */
+    /**
+     * Whether `scheduleId` is a persisted plugin-managed review schedule.
+     * @param scheduleId - Host schedule identifier to check.
+     * @returns `true` when tracked by this plugin.
+     */
     hasTrackedScheduleId(scheduleId: string): boolean;
-    /** Persist a newly created or updated plugin-managed review schedule ID in `global`. */
+    /**
+     * Persist a newly created or updated plugin-managed review schedule ID in `global`.
+     * @param scheduleId - Host schedule identifier to record.
+     * @param isDaily - when `true`, also updates the active daily reminder slot.
+     */
     recordReviewScheduleId(scheduleId: string, isDaily: boolean): Promise<void>;
-    /** Remove a deleted or missing plugin-managed schedule ID from persisted `global` state. */
+    /**
+     * Remove a deleted or missing plugin-managed schedule ID from persisted `global` state.
+     * @param scheduleId - Host schedule identifier to drop.
+     */
     removeReviewScheduleId(scheduleId: string): Promise<void>;
-    /** Update the persisted learner profile and personal analogy preferences. */
+    /**
+     * Update the persisted learner profile and personal analogy preferences.
+     * @param patch - partial profile fields to merge and persist.
+     * @returns updated {@link LearnerProfile}.
+     */
     updateProfile(patch: Partial<Omit<LearnerProfile, 'updatedAt' | 'reviewScheduleId' | 'reviewScheduleIds'>>): Promise<LearnerProfile>;
-    /** Add one personal analogy domain (e.g. `"music theory"`, `"cooking"`) if not already present. */
+    /**
+     * Add one personal analogy domain (e.g. `"music theory"`, `"cooking"`) if not already present.
+     * @param analogy - analogy domain label to sanitize and append.
+     * @returns updated {@link LearnerProfile} (or the current profile when empty after sanitization).
+     */
     addAnalogy(analogy: string): Promise<LearnerProfile>;
-    /** Upsert one mastery concept node into the cross-session knowledge star map. */
+    /**
+     * Upsert one mastery concept node into the cross-session knowledge star map.
+     * @param input - concept identity, label, score, optional metadata, and prerequisite IDs.
+     * @returns persisted {@link MasteryNode}.
+     */
     upsertMasteryNode(input: {
         readonly conceptId?: string | undefined;
         readonly label: string;
@@ -148,19 +192,52 @@ export declare class CourseBrainStore {
         readonly sourceSessionId?: SessionId | undefined;
         readonly prerequisiteIds?: readonly string[] | undefined;
     }): Promise<MasteryNode>;
-    /** Upsert one directed edge connecting two concepts in the knowledge star map. */
+    /**
+     * Upsert one directed edge connecting two concepts in the knowledge star map.
+     * @param edge - directed concept edge to sanitize and store.
+     * @returns persisted {@link MasteryEdge}.
+     */
     upsertMasteryEdge(edge: MasteryEdge): Promise<MasteryEdge>;
-    /** Add or replace one FSRS flashcard in the learner's spaced-repetition deck. */
+    /**
+     * Add or replace one FSRS flashcard in the learner's spaced-repetition deck.
+     * @param input - flashcard content and optional source metadata.
+     * @param nowMs - epoch millisecond timestamp used when initializing a new card.
+     * @returns persisted {@link FsrsCard}.
+     */
     upsertCard(input: CreateFsrsCardInput, nowMs?: number): Promise<FsrsCard>;
-    /** Apply an FSRS v4.5 review rating (`1..4`) to an existing flashcard and persist its next due date. */
+    /**
+     * Apply an FSRS v4.5 review rating (`1..4`) to an existing flashcard and persist its next due date.
+     * @param cardId - target flashcard identifier.
+     * @param rating - learner recall rating (`1..4`).
+     * @param nowMs - epoch millisecond review timestamp.
+     * @returns scheduled {@link FsrsReviewOutcome}.
+     */
     reviewCard(cardId: string, rating: FsrsRating, nowMs?: number): Promise<FsrsReviewOutcome>;
-    /** Record a stuck point / misconception note attached to the latest course entry in a session. */
+    /**
+     * Record a stuck point / misconception note attached to the latest course entry in a session.
+     * @param sessionId - course session identifier.
+     * @param note - raw misconception note to sanitize and append.
+     */
     recordErrorNote(sessionId: SessionId, note: string): Promise<void>;
-    /** Persist a compact historical after-class snapshot for a completed or superseded course. */
+    /**
+     * Persist a compact historical after-class snapshot for a completed or superseded course.
+     * @param sessionId - owning session identifier.
+     * @param state - course state to compact and persist under `state.outline.courseId`.
+     */
     saveCourseSnapshot(sessionId: SessionId, state: CourseState): void;
-    /** Read a persisted compact historical {@link CourseState} snapshot for `(sessionId, courseId)`. */
+    /**
+     * Read a persisted compact historical {@link CourseState} snapshot for `(sessionId, courseId)`.
+     * @param sessionId - owning session identifier.
+     * @param courseId - course identifier within the session.
+     * @returns stored snapshot state, or `undefined` if absent.
+     */
     getCourseSnapshot(sessionId: SessionId, courseId: string): CourseState | undefined;
-    /** Read one indexed {@link CourseLibraryEntry} by `(sessionId, courseId)`. */
+    /**
+     * Read one indexed {@link CourseLibraryEntry} by `(sessionId, courseId)`.
+     * @param sessionId - owning session identifier.
+     * @param courseId - course identifier within the session.
+     * @returns library entry, or `undefined` if absent.
+     */
     getLibraryEntry(sessionId: SessionId, courseId: string): CourseLibraryEntry | undefined;
     /**
      * Delete a single learner memory entry (`analogy`, `errorNote`, `flashcard`, `masteryNode`, or `course`)
@@ -199,13 +276,30 @@ export declare class CourseBrainStore {
      * @returns compact untrusted-data prompt block, or `''` if empty.
      */
     buildLearnerPromptContext(currentTopic?: string | null): string;
-    /** Return study flashcards stored in `course-brain` associated with one Session. */
+    /**
+     * Return study flashcards stored in `course-brain` associated with one Session.
+     * @param sessionId - session identifier to match against card metadata.
+     * @returns flashcards belonging to `sessionId`.
+     */
     getCardsForSession(sessionId: SessionId): readonly CourseStudyCard[];
-    /** Return study flashcards stored in `course-brain` associated with one specific `(sessionId, courseId)`. */
+    /**
+     * Return study flashcards stored in `course-brain` associated with one specific `(sessionId, courseId)`.
+     * @param sessionId - owning session identifier.
+     * @param courseId - course identifier within the session.
+     * @returns flashcards matching the course ID prefix or library title.
+     */
     getCardsForCourse(sessionId: SessionId, courseId: string): readonly CourseSnapshotFlashcard[];
-    /** Return all currently due FSRS cards sorted earliest-due first. */
+    /**
+     * Return all currently due FSRS cards sorted earliest-due first.
+     * @param nowMs - epoch millisecond reference instant.
+     * @returns due {@link FsrsCard} entries in ascending `dueAt` order.
+     */
     getDueCards(nowMs?: number): readonly FsrsCard[];
-    /** Return recent error/stuck notes across the learner's course library (or one session). */
+    /**
+     * Return recent error/stuck notes across the learner's course library (or one session).
+     * @param sessionId - optional session filter; omit to collect notes across all courses.
+     * @returns up to the 8 most recent notes.
+     */
     getErrorNotes(sessionId?: SessionId): readonly string[];
     private latestLibraryEntryForSession;
     private evictExcessMasteryNodes;

@@ -40,6 +40,7 @@ import {
   requireNonEmptyString,
   utf8ByteLength,
 } from './validators.ts'
+import { mergeWidgetSpecPatch } from './widget-protocol.ts'
 import { WIDGET_SPEC_ADVISORY_MAX_BYTES } from './widget-schemas.ts'
 
 /** Lifecycle tool names gating `IDLE -> PLANNING -> TEACHING -> COMPLETED` transitions. */
@@ -1476,7 +1477,8 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
           + '"mindmap" (interactive collapsible concept graph + missing-node fill-in), '
           + '"timeline" (multi-track causal timeline + ordering quiz), '
           + '"practice_cards" (flashcard/drag_sort/matching/categorize/cloze_matrix deck), '
-          + '"roleplay_stage" (bilingual dialogue theater + phrasebook + objectives).',
+          + '"roleplay_stage" (bilingual dialogue theater + phrasebook + objectives), '
+          + '"tikz_diagram" (LuaLaTeX + ctex + txfonts Times math + TikZ/PGFPlots coordinate/equation vector diagrams).',
       },
       spec: {
         type: 'object',
@@ -1515,7 +1517,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       }),
     },
     isConcurrencySafe: () => false,
-    execute(args, exec) {
+    async execute(args, exec) {
       const session = requireSession('stage_present', exec)
       assertAllowedPhase('stage_present', service, session, 'TEACHING', exec.callId)
       if (args.kind === 'studio' && args.html_bundle !== undefined) {
@@ -1528,6 +1530,28 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       const referenceImages = normalizeReferenceImageInputs(args.reference_images)
       const blocks = args.blocks?.map(normalizeAnnotatedBlockInput)
       const runOutput = normalizeRunOutput(args.run_output)
+      const normalizedId = args.module_id.trim()
+      const compilerAdvisories: string[] = []
+      let resolvedSpec = args.spec === undefined ? undefined : parseJsonObjectRecord(args.spec)
+      if (
+        args.kind === 'widget'
+        && args.widget_type === 'tikz_diagram'
+        && !service.hasHandledCall(session, exec.callId)
+      ) {
+        const existingMod = service.getState(session).stage?.modules[normalizedId]
+        const existingSpec = existingMod?.kind === 'widget' && existingMod.widgetType === 'tikz_diagram'
+          ? existingMod.spec
+          : undefined
+        const prepared = await service.prepareTikzDiagramSpec(
+          resolvedSpec ?? {},
+          existingSpec,
+          exec.signal,
+        )
+        resolvedSpec = prepared.spec
+        if (prepared.advisory !== undefined) {
+          compilerAdvisories.push(prepared.advisory)
+        }
+      }
 
       const result = service.presentStage(session, {
         beatId: args.beat_id,
@@ -1565,17 +1589,20 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         ...(args.excerpt === undefined ? {} : { excerpt: args.excerpt }),
         ...(args.caption === undefined ? {} : { caption: args.caption }),
         ...(args.widget_type === undefined ? {} : { widgetType: args.widget_type }),
-        ...(args.spec === undefined ? {} : { spec: parseJsonObjectRecord(args.spec) }),
+        ...(resolvedSpec === undefined ? {} : { spec: resolvedSpec }),
       }, exec.callId)
 
-      const normalizedId = args.module_id.trim()
       const scene = result.state.stage
       const mod = scene?.modules[normalizedId]
-      const extraAdvisories: string[] = result.bundleBytes === undefined
-        ? []
-        : [...collectSimBundleAdvisories(result.bundleBytes)]
+      const extraAdvisories: string[] = [
+        ...(result.bundleBytes === undefined ? [] : collectSimBundleAdvisories(result.bundleBytes)),
+        ...compilerAdvisories,
+      ]
       if (mod?.kind === 'widget') {
-        const specBytes = utf8ByteLength(JSON.stringify(mod.spec))
+        const measurableSpec = mod.widgetType === 'tikz_diagram'
+          ? Object.fromEntries(Object.entries(mod.spec).filter(([key]) => key !== 'compiledSvgDataUrl'))
+          : mod.spec
+        const specBytes = utf8ByteLength(JSON.stringify(measurableSpec))
         if (specBytes > WIDGET_SPEC_ADVISORY_MAX_BYTES) {
           extraAdvisories.push(
             `Widget "${mod.widgetType}" spec is ${specBytes} bytes (advisory <= ${WIDGET_SPEC_ADVISORY_MAX_BYTES} bytes); keep declarative specs concise and grow incrementally via stage_patch.`,
@@ -1583,7 +1610,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         }
       }
       const advisories = visualAdvisoriesAfterMutation(result.state, extraAdvisories)
-      return Promise.resolve({
+      return {
         ok: true,
         module_id: normalizedId,
         kind: args.kind,
@@ -1594,7 +1621,7 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         /* v8 ignore next -- stage_present always populates activeModuleIds */
         active_module_ids: [...(scene?.activeModuleIds ?? [normalizedId])],
         ...(advisories.length === 0 ? {} : { advisories: [...advisories] }),
-      })
+      }
     },
     presentCall: args => ({
       card: 'generic',
@@ -1662,7 +1689,8 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         description:
           'Incremental spec patch for a widget module. Supports appendStrokes (whiteboard), '
           + 'upsertNodes/upsertEdges (mindmap), upsertEvents/upsertCausalLinks (timeline), '
-          + 'upsertCards (practice_cards), and appendTurns/updateObjectives (roleplay_stage).',
+          + 'upsertCards (practice_cards), appendTurns/updateObjectives (roleplay_stage), '
+          + 'and tikzCode/libraries/usePgfplots/caption/equations/upsertAnnotations/highlightAnnotationId (tikz_diagram).',
       },
     },
     output: {
@@ -1691,11 +1719,25 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
       }),
     },
     isConcurrencySafe: () => false,
-    execute(args, exec) {
+    async execute(args, exec) {
       const session = requireSession('stage_patch', exec)
       assertAllowedPhase('stage_patch', service, session, 'TEACHING', exec.callId)
       const params = args.params === undefined ? undefined : parseSimParamRecord(args.params, 'params')
       const referenceImages = normalizeReferenceImageInputs(args.reference_images)
+      const normalizedId = args.module_id.trim()
+      const compilerAdvisories: string[] = []
+      let effectiveSpecPatch = args.spec_patch === undefined ? undefined : parseJsonObjectRecord(args.spec_patch)
+      if (effectiveSpecPatch !== undefined && !service.hasHandledCall(session, exec.callId)) {
+        const existingMod = service.getState(session).stage?.modules[normalizedId]
+        if (existingMod?.kind === 'widget' && existingMod.widgetType === 'tikz_diagram') {
+          const mergedSpec = mergeWidgetSpecPatch('tikz_diagram', existingMod.spec, effectiveSpecPatch)
+          const prepared = await service.prepareTikzDiagramSpec(mergedSpec, existingMod.spec, exec.signal)
+          effectiveSpecPatch = prepared.spec
+          if (prepared.advisory !== undefined) {
+            compilerAdvisories.push(prepared.advisory)
+          }
+        }
+      }
 
       const result = service.patchStage(session, {
         beatId: args.beat_id,
@@ -1717,20 +1759,19 @@ export function registerCourseTools(ctx: Context, service: CourseService): () =>
         ...(args.excerpt === undefined ? {} : { excerpt: args.excerpt }),
         ...(args.caption === undefined ? {} : { caption: args.caption }),
         ...(args.preview_image_url === undefined ? {} : { previewImageUrl: args.preview_image_url }),
-        ...(args.spec_patch === undefined ? {} : { specPatch: parseJsonObjectRecord(args.spec_patch) }),
+        ...(effectiveSpecPatch === undefined ? {} : { specPatch: effectiveSpecPatch }),
       }, exec.callId)
 
-      const normalizedId = args.module_id.trim()
       const mod = result.state.stage?.modules[normalizedId]
-      const advisories = visualAdvisoriesAfterMutation(result.state)
-      return Promise.resolve({
+      const advisories = visualAdvisoriesAfterMutation(result.state, compilerAdvisories)
+      return {
         ok: true,
         module_id: normalizedId,
         /* v8 ignore next -- stage_patch requires an existing module in state.stage */
         revision: mod?.revision ?? 1,
         ...(result.changedLines === undefined ? {} : { changed_lines: [...result.changedLines] }),
         ...(advisories.length === 0 ? {} : { advisories: [...advisories] }),
-      })
+      }
     },
     presentCall: args => ({
       card: 'generic',

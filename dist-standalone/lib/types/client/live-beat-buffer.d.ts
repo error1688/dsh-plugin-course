@@ -123,15 +123,37 @@ export interface LiveBeatBufferSnapshot {
     /** Projection sliced to `activeFrame` (or original `projection` when at tail or legacy). */
     readonly effectiveProjection: CourseState | null;
 }
-/** Create the initial idle state of {@link LiveBeatBufferState}. */
+/**
+ * Create the initial idle state of {@link LiveBeatBufferState}.
+ * @returns initial empty live beat buffer state.
+ */
 export declare function createLiveBeatBufferState(): LiveBeatBufferState;
-/** Build a stable cache key for a code file at a specific revision. */
+/**
+ * Build a stable cache key for a code file at a specific revision.
+ * @param filePath - workspace-relative code file path.
+ * @param revision - monotonic code snapshot revision.
+ * @returns composite cache key string.
+ */
 export declare function codeSnapshotKey(filePath: string, revision: number): string;
-/** Build a stable cache key for a mounted simulation revision. */
+/**
+ * Build a stable cache key for a mounted simulation revision.
+ * @param simId - simulation identifier.
+ * @param mountRevision - monotonic simulation mount revision.
+ * @returns composite cache key string.
+ */
 export declare function simSnapshotKey(simId: string, mountRevision: number): string;
-/** Build a stable cache key for a dynamic stage module revision. */
+/**
+ * Build a stable cache key for a dynamic stage module revision.
+ * @param moduleId - stage module identifier.
+ * @param revision - monotonic module snapshot revision.
+ * @returns composite cache key string.
+ */
 export declare function stageModuleSnapshotKey(moduleId: string, revision: number): string;
-/** Convert ordered {@link CourseBeatFrame} records into {@link TtsQueueBeat} entries. */
+/**
+ * Convert ordered {@link CourseBeatFrame} records into {@link TtsQueueBeat} entries.
+ * @param frames - ordered committed beat frames.
+ * @returns queue beat descriptors matching `frames`.
+ */
 export declare function beatFramesToTtsBeats(frames: readonly CourseBeatFrame[]): readonly TtsQueueBeat[];
 /**
  * Pure reducer reconciling an incoming Host `CourseState` projection into the
@@ -141,18 +163,41 @@ export declare function beatFramesToTtsBeats(frames: readonly CourseBeatFrame[])
  * - Entering `PAUSED_QA` pauses in place; leaving `PAUSED_QA` resumes from `displayIndex`.
  * @param prev - previous buffer state.
  * @param projection - latest Host `'course'` projection (or null/undefined).
+ * @param options - optional attachment behavior configuration.
  * @returns next immutable buffer state and queue action.
  */
 export declare function reconcileLiveBeatBuffer(prev: LiveBeatBufferState, projection: CourseState | null | undefined, options?: LiveBeatBufferOptions): ReconcileLiveBeatBufferResult;
-/** Pure transition when `TtsQueue` begins playing beat `index`. */
+/**
+ * Pure transition when `TtsQueue` begins playing beat `index`.
+ * @param state - current live beat buffer state.
+ * @param index - zero-based beat index now playing.
+ * @returns updated live beat buffer state.
+ */
 export declare function advanceLiveBeatBufferTo(state: LiveBeatBufferState, index: number): LiveBeatBufferState;
-/** Pure transition when `TtsQueue` completes the last buffered beat. */
+/**
+ * Pure transition when `TtsQueue` completes the last buffered beat.
+ * @param state - current live beat buffer state.
+ * @returns updated live beat buffer state marked tail-idle.
+ */
 export declare function markLiveBeatBufferTailIdle(state: LiveBeatBufferState): LiveBeatBufferState;
-/** Pure transition pausing the buffer (for Q&A raise-hand or manual pause). */
+/**
+ * Pure transition pausing the buffer (for Q&A raise-hand or manual pause).
+ * @param state - current live beat buffer state.
+ * @param reason - active pause reason to record.
+ * @returns updated paused live beat buffer state.
+ */
 export declare function pauseLiveBeatBuffer(state: LiveBeatBufferState, reason: ActiveLiveBeatPauseReason): LiveBeatBufferState;
-/** Pure transition resuming the buffer from pause. */
+/**
+ * Pure transition resuming the buffer from pause.
+ * @param state - current live beat buffer state.
+ * @returns updated resumed live beat buffer state.
+ */
 export declare function resumeLiveBeatBuffer(state: LiveBeatBufferState): LiveBeatBufferState;
-/** Pure transition jumping immediately to the latest committed beat frame. */
+/**
+ * Pure transition jumping immediately to the latest committed beat frame.
+ * @param state - current live beat buffer state.
+ * @returns updated live beat buffer state positioned at the latest frame.
+ */
 export declare function jumpLiveBeatBufferToLatest(state: LiveBeatBufferState): LiveBeatBufferState;
 /**
  * Pure transition scrubbing the Live beat buffer to an explicit committed frame index.
@@ -208,7 +253,11 @@ export declare class LiveBeatBufferController {
      * @param options - optional historical-skip and hold/recovery timeout configuration.
      */
     constructor(ttsQueue: TtsQueue, options?: LiveBeatBufferOptions);
-    /** Subscribe to snapshot updates. Returns an unsubscribe disposer. */
+    /**
+     * Subscribe to snapshot updates.
+     * @param listener - callback invoked when the buffer snapshot changes.
+     * @returns unsubscribe disposer.
+     */
     subscribe(listener: () => void): () => void;
     private resolvePrimaryModuleAhead;
     private resolveTailUnspokenHoldKey;
@@ -218,7 +267,10 @@ export declare class LiveBeatBufferController {
     private syncQaPendingTimer;
     private pruneStageModuleCache;
     private resumeQueueAt;
-    /** Read the current immutable buffer snapshot (cached for React `useSyncExternalStore`). */
+    /**
+     * Read the current immutable buffer snapshot (cached for React `useSyncExternalStore`).
+     * @returns current live beat buffer snapshot.
+     */
     getSnapshot(): LiveBeatBufferSnapshot;
     /**
      * Feed the latest Host `'course'` projection into the buffer, caching intermediate
@@ -226,7 +278,10 @@ export declare class LiveBeatBufferController {
      * @param projection - latest Host projection or null/undefined.
      */
     ingestProjection(projection: CourseState | null | undefined): void;
-    /** Called from `TtsQueue` `onBeatStart(index)` to advance displayed visuals in lockstep with audio. */
+    /**
+     * Called from `TtsQueue` `onBeatStart(index)` to advance displayed visuals in lockstep with audio.
+     * @param index - zero-based beat index whose playback started.
+     */
     handleQueueBeatStart(index: number): void;
     /** Called from `TtsQueue` `onQueueComplete()` when the final buffered beat finishes playing. */
     handleQueueComplete(): void;

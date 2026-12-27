@@ -26,6 +26,8 @@ export interface CourseMultiViewProps extends PropsLocale<typeof NS> {
     readonly onAskAnchor: (anchor: QaAnchor, label: string) => void;
     readonly onWidgetAction?: ((event: WidgetActionEvent) => void | Promise<void>) | undefined;
     readonly onExport?: ((format: CourseExportFormat) => void | Promise<void>) | undefined;
+    /** Whether Host LuaLaTeX PDF export is available for the current stage view. */
+    readonly canExportPdf?: boolean | undefined;
 }
 /**
  * Render the selected non-theater projection (`notes`, `mindmap`, `audio`, or `flashcards`)
@@ -33,4 +35,4 @@ export interface CourseMultiViewProps extends PropsLocale<typeof NS> {
  * @param props - view mode, course state, playback controls, export callback, and translator.
  * @returns projected multi-view panel.
  */
-export declare function CourseMultiView({ viewMode, courseState, extraFlashcards, activeBeatIndex, isPlaying, playbackRate, onSelectBeat, onTogglePlay, onAskAnchor, onWidgetAction, onExport, t, }: CourseMultiViewProps): ReactNode;
+export declare function CourseMultiView({ viewMode, courseState, extraFlashcards, activeBeatIndex, isPlaying, playbackRate, onSelectBeat, onTogglePlay, onAskAnchor, onWidgetAction, onExport, canExportPdf, t, }: CourseMultiViewProps): ReactNode;

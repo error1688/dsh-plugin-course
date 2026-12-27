@@ -17,6 +17,7 @@
     "src/widget-protocol.ts",
     "src/widget-schemas.ts",
     "src/export.ts",
+    "src/latex-export.ts",
     "src/fsrs.ts",
     "src/tts-types.ts",
     "src/qa-context.ts"

@@ -7,7 +7,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import { pcmFrames } from './tts-host.ts';
-import type { CourseAbortRequest, CourseBeatAudioFrame, CourseBrainSnapshot, CourseCancelReviewScheduleRequest, CourseCancelReviewScheduleValue, CourseClearBrainValue, CourseConfigureVoiceRequest, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseDeleteBrainEntryRequest, CourseDeleteBrainEntryValue, CourseExportRequest, CourseExportValue, CourseGetCoStudyStatusRequest, CourseGetSnapshotRequest, CourseHistoricalSnapshot, CourseListReviewSchedulesValue, CourseNudgeStalledRequest, CourseNudgeStalledValue, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseResumeFromQaRequest, CourseReviewCardRequest, CourseReviewCardValue, CourseRunLabRequest, CourseRunLabValue, CourseScheduleReviewRequest, CourseScheduleReviewValue, CourseSetPedagogyModeRequest, CourseShareCoStudyRequest, CourseSkipCheckpointRequest, CourseStartRequest, CourseSteerRequest, CourseSttStatus, CourseSubmitCheckpointRequest, CourseSubmitLabRequest, CourseSubmitWidgetActionRequest, CourseSubmitWidgetActionValue, CourseSynthesizeBeatRequest, CourseSynthesizeSampleRequest, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTtsStatus, CourseUpdateOutlineChaptersRequest, CourseUpdateProfileRequest, CourseUpsertMasteryRequest, LearnerProfile, MasteryNode } from './types.ts';
+import type { CourseAbortRequest, CourseBeatAudioFrame, CourseBrainSnapshot, CourseCancelReviewScheduleRequest, CourseCancelReviewScheduleValue, CourseClearBrainValue, CourseConfigureVoiceRequest, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseDeleteBrainEntryRequest, CourseDeleteBrainEntryValue, CourseExportRequest, CourseExportValue, CourseGetCoStudyStatusRequest, CourseGetSnapshotRequest, CourseHistoricalSnapshot, CourseLatexStatus, CourseListReviewSchedulesValue, CourseNudgeStalledRequest, CourseNudgeStalledValue, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseResumeFromQaRequest, CourseReviewCardRequest, CourseReviewCardValue, CourseRunLabRequest, CourseRunLabValue, CourseScheduleReviewRequest, CourseScheduleReviewValue, CourseSetPedagogyModeRequest, CourseShareCoStudyRequest, CourseSkipCheckpointRequest, CourseStartRequest, CourseSteerRequest, CourseSttStatus, CourseSubmitCheckpointRequest, CourseSubmitLabRequest, CourseSubmitWidgetActionRequest, CourseSubmitWidgetActionValue, CourseSynthesizeBeatRequest, CourseSynthesizeSampleRequest, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTtsStatus, CourseUpdateOutlineChaptersRequest, CourseUpdateProfileRequest, CourseUpsertMasteryRequest, LearnerProfile, MasteryNode } from './types.ts';
 export { pcmFrames };
 declare module '@deepseek-ai/cordis' {
     interface Context {
@@ -107,11 +107,19 @@ export declare class CourseRemoteController extends TypertRemoteService {
     steerCourse(request: CourseSteerRequest): Promise<CourseRemoteTransitionValue>;
     /**
      * Export the Session's projected course content (or a historical `courseId` snapshot)
-     * as Markdown notes, Anki CSV, or a self-contained offline HTML pack.
+     * as Markdown notes, Anki CSV, self-contained offline HTML, LuaLaTeX source (`.tex`),
+     * or Host-compiled PDF (`latex_pdf`, owner-only).
      * @param request - target Session, export format, optional language, and optional historical courseId.
-     * @returns filename, MIME type, and file content.
+     * @param signal - Client cancellation signal.
+     * @returns filename, MIME type, content, and encoding.
      */
-    exportCourse(request: CourseExportRequest): Promise<CourseExportValue>;
+    exportCourse(request: CourseExportRequest, signal: AbortSignal): Promise<CourseExportValue>;
+    /**
+     * Query viewer-safe Host LuaLaTeX, TikZ, PGFPlots, `ctex`, `txfonts`, and SVG converter availability.
+     * @param signal - Client cancellation signal.
+     * @returns Host LaTeX toolchain status snapshot.
+     */
+    getLatexStatus(signal: AbortSignal): Promise<CourseLatexStatus>;
     /**
      * Fetch a historical or active after-class course snapshot for `(sessionId, courseId)`
      * so reopening an older course in a multi-course Session displays that exact course.

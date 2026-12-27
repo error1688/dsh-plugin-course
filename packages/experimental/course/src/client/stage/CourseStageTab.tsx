@@ -388,6 +388,12 @@ export function CourseStageTab({
         const result = await courseActions.exportCourse(format, activeLanguage, courseId)
         if (result.ok) return result.value
         setRemoteError(result.error.message)
+        if (format === 'latex_pdf') {
+          throw new CourseError(result.error.message, 'COURSE_LATEX_UNAVAILABLE')
+        }
+      }
+      if (format === 'latex_pdf') {
+        throw new CourseError('PDF export requires Host LuaLaTeX compilation', 'COURSE_LATEX_UNAVAILABLE')
       }
       if (projection !== null && projection !== undefined) {
         return buildCourseExportArtifact(projection, format, activeLanguage, extraFlashcards)

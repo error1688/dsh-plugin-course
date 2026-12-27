@@ -78,7 +78,16 @@ export declare function createFsrsCard(input: CreateFsrsCardInput, nowMs?: numbe
  * @returns updated card, interval in days, and retrievability at review time.
  */
 export declare function scheduleFsrsReview(card: FsrsCard, rating: FsrsRating, nowMs?: number): FsrsReviewOutcome;
-/** Check whether a card's `dueAt` instant is at or before `nowMs`. */
+/**
+ * Check whether a card's `dueAt` instant is at or before `nowMs`.
+ * @param card - flashcard whose `dueAt` timestamp is evaluated.
+ * @param nowMs - epoch millisecond reference instant.
+ * @returns `true` when `card.dueAt` is invalid or at or before `nowMs`.
+ */
 export declare function isFsrsCardDue(card: FsrsCard, nowMs?: number): boolean;
-/** Classify a mastery score (`0..1`) into a semantic tier for Knowledge Star Map rendering. */
+/**
+ * Classify a mastery score (`0..1`) into a semantic tier for Knowledge Star Map rendering.
+ * @param score - normalized mastery score in `0..1`.
+ * @returns `'mastered'` (`>= 0.8`), `'learning'` (`>= 0.45`), or `'needs_review'`.
+ */
 export declare function masteryTierOfScore(score: number): 'mastered' | 'learning' | 'needs_review';

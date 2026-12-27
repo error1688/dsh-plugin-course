@@ -1419,12 +1419,10 @@ describe('remote.ts full RPC and error-mapping coverage', () => {
     vi.spyOn(ctx.course, 'steerCourse').mockRejectedValueOnce(new CourseError('steer fail', 'COURSE_INVALID_INPUT'))
     await expectRemoteError(controller.steerCourse({ sessionId: mainId, signal: 'faster' }), 'course/invalid-argument')
 
-    const exp = await controller.exportCourse({ sessionId: mainId, format: 'markdown' })
+    const exp = await controller.exportCourse({ sessionId: mainId, format: 'markdown' }, new AbortController().signal)
     expect(exp.filename.endsWith('.md')).toBe(true)
-    vi.spyOn(ctx.course, 'exportCourse').mockImplementationOnce(() => {
-      throw new CourseError('export fail', 'COURSE_INVALID_INPUT')
-    })
-    await expectRemoteError(controller.exportCourse({ sessionId: mainId, format: 'markdown' }), 'course/invalid-argument')
+    vi.spyOn(ctx.course, 'exportCourse').mockRejectedValueOnce(new CourseError('export fail', 'COURSE_INVALID_INPUT'))
+    await expectRemoteError(controller.exportCourse({ sessionId: mainId, format: 'markdown' }, new AbortController().signal), 'course/invalid-argument')
 
     // 7. followSttStatus, configureVoice, transcribeVoice
     const sttAc = new AbortController()

@@ -5,7 +5,7 @@ import type {
   TypertRemoteInfo,
   TypertRemoteMethod,
 } from '@deepseek-ai/dsh-typert-protocol'
-import type { CourseAbortRequest, CourseBeatAudioFrame, CourseBrainSnapshot, CourseCancelReviewScheduleRequest, CourseCancelReviewScheduleValue, CourseClearBrainValue, CourseConfigureVoiceRequest, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseDeleteBrainEntryRequest, CourseDeleteBrainEntryValue, CourseExportRequest, CourseExportValue, CourseGetCoStudyStatusRequest, CourseGetSnapshotRequest, CourseHistoricalSnapshot, CourseListReviewSchedulesValue, CourseNudgeStalledRequest, CourseNudgeStalledValue, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseResumeFromQaRequest, CourseReviewCardRequest, CourseReviewCardValue, CourseRunLabRequest, CourseRunLabValue, CourseScheduleReviewRequest, CourseScheduleReviewValue, CourseSetPedagogyModeRequest, CourseShareCoStudyRequest, CourseSkipCheckpointRequest, CourseStartRequest, CourseSteerRequest, CourseSttStatus, CourseSubmitCheckpointRequest, CourseSubmitLabRequest, CourseSubmitWidgetActionRequest, CourseSubmitWidgetActionValue, CourseSynthesizeBeatRequest, CourseSynthesizeSampleRequest, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTtsStatus, CourseUpdateOutlineChaptersRequest, CourseUpdateProfileRequest, CourseUpsertMasteryRequest, LearnerProfile, MasteryNode } from '@deepseek-ai/dsh-course/types'
+import type { CourseAbortRequest, CourseBeatAudioFrame, CourseBrainSnapshot, CourseCancelReviewScheduleRequest, CourseCancelReviewScheduleValue, CourseClearBrainValue, CourseConfigureVoiceRequest, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseDeleteBrainEntryRequest, CourseDeleteBrainEntryValue, CourseExportRequest, CourseExportValue, CourseGetCoStudyStatusRequest, CourseGetSnapshotRequest, CourseHistoricalSnapshot, CourseLatexStatus, CourseListReviewSchedulesValue, CourseNudgeStalledRequest, CourseNudgeStalledValue, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseResumeFromQaRequest, CourseReviewCardRequest, CourseReviewCardValue, CourseRunLabRequest, CourseRunLabValue, CourseScheduleReviewRequest, CourseScheduleReviewValue, CourseSetPedagogyModeRequest, CourseShareCoStudyRequest, CourseSkipCheckpointRequest, CourseStartRequest, CourseSteerRequest, CourseSttStatus, CourseSubmitCheckpointRequest, CourseSubmitLabRequest, CourseSubmitWidgetActionRequest, CourseSubmitWidgetActionValue, CourseSynthesizeBeatRequest, CourseSynthesizeSampleRequest, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTtsStatus, CourseUpdateOutlineChaptersRequest, CourseUpdateProfileRequest, CourseUpsertMasteryRequest, LearnerProfile, MasteryNode } from '@deepseek-ai/dsh-course/types'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertRemoteNamespace$636f75727365 {
@@ -14,13 +14,14 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     clearBrain: () => Promise<RemoteResult<CourseClearBrainValue>>
     configureVoice: (request: CourseConfigureVoiceRequest) => Promise<RemoteResult<void>>
     deleteBrainEntry: (request: CourseDeleteBrainEntryRequest) => Promise<RemoteResult<CourseDeleteBrainEntryValue>>
-    exportCourse: (request: CourseExportRequest) => Promise<RemoteResult<CourseExportValue>>
+    exportCourse: (request: CourseExportRequest, signal?: AbortSignal) => Promise<RemoteResult<CourseExportValue>>
     followBrain: (signal?: AbortSignal) => RemoteStreamHandle<CourseBrainSnapshot, never>
     followSttStatus: (signal?: AbortSignal) => RemoteStreamHandle<CourseSttStatus, never>
     followTtsStatus: (signal?: AbortSignal) => RemoteStreamHandle<CourseTtsStatus, never>
     getBrainSnapshot: () => Promise<RemoteResult<CourseBrainSnapshot>>
     getCoStudyStatus: (request: CourseGetCoStudyStatusRequest) => Promise<RemoteResult<CourseCoStudyStatus>>
     getCourseSnapshot: (request: CourseGetSnapshotRequest) => Promise<RemoteResult<CourseHistoricalSnapshot>>
+    getLatexStatus: (signal?: AbortSignal) => Promise<RemoteResult<CourseLatexStatus>>
     listReviewSchedules: () => Promise<RemoteResult<CourseListReviewSchedulesValue>>
     nudgeStalledCourse: (request: CourseNudgeStalledRequest) => Promise<RemoteResult<CourseNudgeStalledValue>>
     raiseHand: (request: CourseRaiseHandRequest, signal?: AbortSignal) => Promise<RemoteResult<CourseRaiseHandValue>>
@@ -49,13 +50,14 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'course/clearBrain': () => Promise<RemoteResult<CourseClearBrainValue>>
     'course/configureVoice': (request: CourseConfigureVoiceRequest) => Promise<RemoteResult<void>>
     'course/deleteBrainEntry': (request: CourseDeleteBrainEntryRequest) => Promise<RemoteResult<CourseDeleteBrainEntryValue>>
-    'course/exportCourse': (request: CourseExportRequest) => Promise<RemoteResult<CourseExportValue>>
+    'course/exportCourse': (request: CourseExportRequest, signal?: AbortSignal) => Promise<RemoteResult<CourseExportValue>>
     'course/followBrain': (signal?: AbortSignal) => RemoteStreamHandle<CourseBrainSnapshot, never>
     'course/followSttStatus': (signal?: AbortSignal) => RemoteStreamHandle<CourseSttStatus, never>
     'course/followTtsStatus': (signal?: AbortSignal) => RemoteStreamHandle<CourseTtsStatus, never>
     'course/getBrainSnapshot': () => Promise<RemoteResult<CourseBrainSnapshot>>
     'course/getCoStudyStatus': (request: CourseGetCoStudyStatusRequest) => Promise<RemoteResult<CourseCoStudyStatus>>
     'course/getCourseSnapshot': (request: CourseGetSnapshotRequest) => Promise<RemoteResult<CourseHistoricalSnapshot>>
+    'course/getLatexStatus': (signal?: AbortSignal) => Promise<RemoteResult<CourseLatexStatus>>
     'course/listReviewSchedules': () => Promise<RemoteResult<CourseListReviewSchedulesValue>>
     'course/nudgeStalledCourse': (request: CourseNudgeStalledRequest) => Promise<RemoteResult<CourseNudgeStalledValue>>
     'course/raiseHand': (request: CourseRaiseHandRequest, signal?: AbortSignal) => Promise<RemoteResult<CourseRaiseHandValue>>
@@ -96,6 +98,7 @@ export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'course/getBrainSnapshot': TypertRemoteMethod<{  }, CourseBrainSnapshot>
   readonly 'course/getCoStudyStatus': TypertRemoteMethod<{ readonly 'request': CourseGetCoStudyStatusRequest }, CourseCoStudyStatus>
   readonly 'course/getCourseSnapshot': TypertRemoteMethod<{ readonly 'request': CourseGetSnapshotRequest }, CourseHistoricalSnapshot>
+  readonly 'course/getLatexStatus': TypertRemoteMethod<{  }, CourseLatexStatus>
   readonly 'course/listReviewSchedules': TypertRemoteMethod<{  }, CourseListReviewSchedulesValue>
   readonly 'course/nudgeStalledCourse': TypertRemoteMethod<{ readonly 'request': CourseNudgeStalledRequest }, CourseNudgeStalledValue>
   readonly 'course/raiseHand': TypertRemoteMethod<{ readonly 'request': CourseRaiseHandRequest }, CourseRaiseHandValue>

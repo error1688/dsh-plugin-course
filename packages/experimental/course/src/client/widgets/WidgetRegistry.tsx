@@ -34,6 +34,7 @@ const LazyMindmapWidget = lazy(() => import('./MindmapWidget.tsx'))
 const LazyTimelineWidget = lazy(() => import('./TimelineWidget.tsx'))
 const LazyPracticeCardsWidget = lazy(() => import('./PracticeCardsWidget.tsx'))
 const LazyRoleplayStageWidget = lazy(() => import('./RoleplayStageWidget.tsx'))
+const LazyTikzDiagramWidget = lazy(() => import('./TikzDiagramWidget.tsx'))
 
 interface WidgetErrorBoundaryProps {
   readonly resetKey: string
@@ -161,6 +162,15 @@ export function WidgetRegistry({
             onTranscribeVoice={onTranscribeVoice}
             hostSttAvailable={hostSttAvailable}
             isCompleted={isCompleted}
+            t={t}
+          />
+        )
+      case 'tikz_diagram':
+        return (
+          <LazyTikzDiagramWidget
+            module={module}
+            onAskAnchor={onAskAnchor}
+            onWidgetAction={onWidgetAction}
             t={t}
           />
         )

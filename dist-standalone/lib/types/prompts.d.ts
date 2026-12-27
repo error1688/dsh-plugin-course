@@ -78,6 +78,7 @@ export declare function loadAllCourseSkills(options?: RegisterCourseSkillsOption
  * chats incur zero system-prompt and KV-cache overhead.
  * @param state - current projected {@link CourseState} of the Session.
  * @param sessionOrigin - Session header origin (`'side'` / `'subagent'` suppress main-course guidance).
+ * @param learnerMemoryContext - optional Personal Learning Brain context wrapped as untrusted learner data.
  * @returns phase guidance text, or empty string when inactive.
  */
 export declare function renderCoursePhasePrompt(state: CourseState, sessionOrigin?: SessionHeader['origin'], learnerMemoryContext?: string): string;

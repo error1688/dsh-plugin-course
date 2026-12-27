@@ -39,9 +39,17 @@ export declare class CourseAudioPreferencesStore implements ObservableSnapshot<C
     constructor(initial?: Partial<CourseAudioPreferences>, persist?: boolean);
     /** Read the current immutable preferences snapshot. */
     getSnapshot(): CourseAudioPreferences;
-    /** Subscribe to preference changes. Returns an unsubscribe disposer. */
+    /**
+     * Subscribe to preference changes.
+     * @param listener - callback invoked when preferences change.
+     * @returns unsubscribe disposer.
+     */
     subscribe(listener: () => void): () => void;
-    /** Apply a partial preference update and notify all subscribers. */
+    /**
+     * Apply a partial preference update and notify all subscribers.
+     * @param patch - subset of preference fields to update.
+     * @returns updated immutable preferences snapshot.
+     */
     update(patch: Partial<CourseAudioPreferences>): CourseAudioPreferences;
     /** Reset preferences to {@link DEFAULT_COURSE_AUDIO_PREFERENCES}. */
     reset(): void;

@@ -536,6 +536,27 @@ export declare const zh: {
     readonly 'hub.langDe': 'Deutsch';
     readonly 'hub.langRu': 'Русский';
     readonly 'hub.langPt': 'Português';
+    readonly 'export.latexTex': '导出 LaTeX 源码 (.tex)';
+    readonly 'export.latexPdf': '导出 PDF 讲义 (LuaLaTeX)';
+    readonly 'widget.tikz.badge': 'LuaLaTeX · TikZ 矢量图';
+    readonly 'widget.tikz.zoomIn': '放大图示';
+    readonly 'widget.tikz.zoomOut': '缩小图示';
+    readonly 'widget.tikz.zoomReset': '重置缩放';
+    readonly 'widget.tikz.zoomLightbox': '全屏查看矢量图';
+    readonly 'widget.tikz.showSource': '查看 TikZ / LaTeX 源码';
+    readonly 'widget.tikz.hideSource': '收起源码';
+    readonly 'widget.tikz.copyTikz': '复制 TikZ';
+    readonly 'widget.tikz.copied': '已复制';
+    readonly 'widget.tikz.downloadSvg': '下载 SVG';
+    readonly 'widget.tikz.downloadTex': '下载 .tex';
+    readonly 'widget.tikz.equationsLabel': '图示方程';
+    readonly 'widget.tikz.annotationsLabel': '坐标与要点标注';
+    readonly 'widget.tikz.askDiagram': '提问此图';
+    readonly 'widget.tikz.askAnnotation': '追问此标注';
+    readonly 'widget.tikz.sourceOnlyNotice': '当前宿主未检测到 LuaLaTeX / TikZ 环境，已展示方程与可复制的完整 LaTeX 源码。';
+    readonly 'widget.tikz.errorNotice': 'TikZ 编译未成功：{message}';
+    readonly 'widget.tikz.txfontsBadge': 'txfonts Times 数学';
+    readonly 'widget.tikz.ctexBadge': 'ctex 中文';
 };
 /** Complete key set of the `course` locale namespace. */
 export type CourseLocaleKey = keyof typeof zh;

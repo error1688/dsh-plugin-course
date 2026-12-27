@@ -57,6 +57,11 @@ export interface BrowserSpeechBackendOptions {
     readonly speechSynthesis?: SpeechSynthesisLike | undefined;
     readonly defaultLang?: string | undefined;
 }
+/**
+ * Create a {@link TtsBackend} backed by the browser Web Speech API (`speechSynthesis`).
+ * @param options - optional default language and `speechSynthesis` override.
+ * @returns browser speech-synthesis TTS backend.
+ */
 export declare function createBrowserSpeechSynthesisBackend(options?: BrowserSpeechBackendOptions): TtsBackend;
 /**
  * Create a silent word-count timing backend used when audio is muted or when

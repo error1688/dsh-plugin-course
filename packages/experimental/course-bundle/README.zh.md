@@ -71,7 +71,7 @@ kind: "package-bundle"
 <a id="known-limitations-and-deferred-work"></a>
 
 - **独立音色配置** — 由于 `course-text-to-speech` 与 `read-aloud-bundle` 相互隔离，在语音朗读中保存的音色偏好不会自动同步到 `course-text-to-speech`。
-- **可选宿主服务** — `ctx.speechToText`、`ctx.storageDomain`、`ctx.schedule` 与 `ctx.liveshareShares` 不包含在本 Bundle 中，由 profile 挂载后自动启用。
+- **可选宿主服务与 TeX Live** — `ctx.speechToText`、`ctx.storageDomain`、`ctx.schedule` 与 `ctx.liveshareShares` 不包含在本 Bundle 中，由 profile 挂载后自动启用。编译 `tikz_diagram` 矢量 SVG 与 `latex_pdf` 讲义会按需使用宿主 TeX Live（`lualatex`、`ctex`、`txfonts`、`tikz`、`pgfplots` 与 `pdftocairo`/`dvisvgm`）；缺失时优雅降级为 `source-only` 与 `.tex` 源码导出。
 
 -----
 

@@ -63,7 +63,7 @@ const _deepseek_ai_dsh_course_course_deleteBrainEntry_result$schema = () => (_de
 let _deepseek_ai_dsh_course_course_exportCourse_parameter_0$schema$value
 const _deepseek_ai_dsh_course_course_exportCourse_parameter_0$schema = () => (_deepseek_ai_dsh_course_course_exportCourse_parameter_0$schema$value ??= z.object({
   'sessionId': z.string().readonly(),
-  'format': z.union([z.literal("markdown"), z.literal("anki_csv"), z.literal("offline_html")]).readonly(),
+  'format': z.union([z.literal("markdown"), z.literal("anki_csv"), z.literal("offline_html"), z.literal("latex_tex"), z.literal("latex_pdf")]).readonly(),
   'language': z.string().readonly().optional(),
   'courseId': z.string().readonly().optional().describe('Optional historical courseId when exporting a prior course from a multi-course Session.'),
 }))
@@ -72,6 +72,7 @@ const _deepseek_ai_dsh_course_course_exportCourse_result$schema = () => (_deepse
   'filename': z.string().readonly(),
   'mimeType': z.string().readonly(),
   'content': z.string().readonly(),
+  'encoding': z.union([z.literal("utf8"), z.literal("base64")]).readonly().optional().describe('Content encoding of `content` (`utf8` when omitted).'),
 }))
 let _deepseek_ai_dsh_course_course_followBrain_result$schema$value
 const _deepseek_ai_dsh_course_course_followBrain_result$schema = () => (_deepseek_ai_dsh_course_course_followBrain_result$schema$value ??= z.object({
@@ -680,6 +681,18 @@ const _deepseek_ai_dsh_course_course_getCourseSnapshot_result$schema = () => (_d
   'updatedAt': z.string().readonly(),
 }).readonly().optional().describe('Matching indexed library entry when present.'),
 }))
+let _deepseek_ai_dsh_course_course_getLatexStatus_result$schema$value
+const _deepseek_ai_dsh_course_course_getLatexStatus_result$schema = () => (_deepseek_ai_dsh_course_course_getLatexStatus_result$schema$value ??= z.object({
+  'enabled': z.boolean().readonly(),
+  'available': z.boolean().readonly(),
+  'lualatex': z.boolean().readonly(),
+  'ctex': z.boolean().readonly(),
+  'txfonts': z.boolean().readonly(),
+  'tikz': z.boolean().readonly(),
+  'pgfplots': z.boolean().readonly(),
+  'svgConverter': z.union([z.literal(null), z.literal("pdftocairo"), z.literal("dvisvgm")]).readonly(),
+  'missingComponents': z.array(z.string()).readonly(),
+}))
 let _deepseek_ai_dsh_course_course_listReviewSchedules_result$schema$value
 const _deepseek_ai_dsh_course_course_listReviewSchedules_result$schema = () => (_deepseek_ai_dsh_course_course_listReviewSchedules_result$schema$value ??= z.object({
   'available': z.boolean().readonly(),
@@ -1057,7 +1070,7 @@ const _deepseek_ai_dsh_course_course_deleteBrainEntry_parameter_0_strict$schema 
 let _deepseek_ai_dsh_course_course_exportCourse_parameter_0_strict$schema$value
 const _deepseek_ai_dsh_course_course_exportCourse_parameter_0_strict$schema = () => (_deepseek_ai_dsh_course_course_exportCourse_parameter_0_strict$schema$value ??= z.strictObject({
   'sessionId': z.string().readonly(),
-  'format': z.union([z.literal("markdown"), z.literal("anki_csv"), z.literal("offline_html")]).readonly(),
+  'format': z.union([z.literal("markdown"), z.literal("anki_csv"), z.literal("offline_html"), z.literal("latex_tex"), z.literal("latex_pdf")]).readonly(),
   'language': z.string().readonly().optional(),
   'courseId': z.string().readonly().optional().describe('Optional historical courseId when exporting a prior course from a multi-course Session.'),
 }))
@@ -1273,7 +1286,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":328,"column":3},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":335,"column":3},
     },
     'course/cancelReviewSchedule': {
       service: 'courseRemote',
@@ -1306,7 +1319,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'cancellation receipt.',
         jsonSchema: {"type":"object","properties":{"cancelled":{"type":"boolean"},"scheduleId":{"type":"string"},"reason":{"type":"string","enum":["schedule-unavailable","not-found"]}},"required":["cancelled","scheduleId"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":771,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":803,"column":9},
     },
     'course/clearBrain': {
       service: 'courseRemote',
@@ -1321,7 +1334,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'confirmation and cancelled schedule count.',
         jsonSchema: {"type":"object","properties":{"cleared":{"type":"boolean"},"cancelledSchedules":{"type":"number"}},"required":["cleared","cancelledSchedules"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":675,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":707,"column":9},
     },
     'course/configureVoice': {
       service: 'courseRemote',
@@ -1353,7 +1366,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'resolves once persisted.',
         jsonSchemaError: 'typert tool schema: unsupported void value',
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":540,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":572,"column":9},
     },
     'course/deleteBrainEntry': {
       service: 'courseRemote',
@@ -1385,11 +1398,11 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'whether a matching entry was removed.',
         jsonSchema: {"type":"object","properties":{"deleted":{"type":"boolean"},"kind":{"type":"string","enum":["course","analogy","errorNote","flashcard","masteryNode"]}},"required":["deleted","kind"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":661,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":693,"column":9},
     },
     'course/exportCourse': {
       service: 'courseRemote',
-      description: 'Export the Session\'s projected course content (or a historical `courseId` snapshot) as Markdown notes, Anki CSV, or a self-contained offline HTML pack.',
+      description: 'Export the Session\'s projected course content (or a historical `courseId` snapshot) as Markdown notes, Anki CSV, self-contained offline HTML, LuaLaTeX source (`.tex`), or Host-compiled PDF (`latex_pdf`, owner-only).',
       invocation: { kind: 'direct' },
       parameters: [
         {
@@ -1400,24 +1413,25 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
             mode: 'strict',
             typeSymbol: '@deepseek-ai/dsh-course/types#CourseExportRequest',
             create: _deepseek_ai_dsh_course_course_exportCourse_parameter_0$schema,
-            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"format":{"type":"string","enum":["markdown","anki_csv","offline_html"]},"language":{"type":"string"},"courseId":{"type":"string","description":"Optional historical courseId when exporting a prior course from a multi-course Session."}},"required":["sessionId","format"],"additionalProperties":true},
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"format":{"type":"string","enum":["markdown","anki_csv","offline_html","latex_tex","latex_pdf"]},"language":{"type":"string"},"courseId":{"type":"string","description":"Optional historical courseId when exporting a prior course from a multi-course Session."}},"required":["sessionId","format"],"additionalProperties":true},
           },
           strictCodec: {
             mode: 'strict',
             typeSymbol: '@deepseek-ai/dsh-course/types#CourseExportRequest',
             create: _deepseek_ai_dsh_course_course_exportCourse_parameter_0_strict$schema,
-            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"format":{"type":"string","enum":["markdown","anki_csv","offline_html"]},"language":{"type":"string"},"courseId":{"type":"string","description":"Optional historical courseId when exporting a prior course from a multi-course Session."}},"required":["sessionId","format"],"additionalProperties":false},
+            jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"format":{"type":"string","enum":["markdown","anki_csv","offline_html","latex_tex","latex_pdf"]},"language":{"type":"string"},"courseId":{"type":"string","description":"Optional historical courseId when exporting a prior course from a multi-course Session."}},"required":["sessionId","format"],"additionalProperties":false},
           },
         },
       ],
+      cancellation: { parameter: 'signal' },
       result: {
         mode: 'strict',
         typeSymbol: '@deepseek-ai/dsh-course/types#CourseExportValue',
         create: _deepseek_ai_dsh_course_course_exportCourse_result$schema,
-        description: 'filename, MIME type, and file content.',
-        jsonSchema: {"type":"object","properties":{"filename":{"type":"string"},"mimeType":{"type":"string"},"content":{"type":"string"}},"required":["filename","mimeType","content"],"additionalProperties":true},
+        description: 'filename, MIME type, content, and encoding.',
+        jsonSchema: {"type":"object","properties":{"filename":{"type":"string"},"mimeType":{"type":"string"},"content":{"type":"string"},"encoding":{"type":"string","enum":["utf8","base64"],"description":"Content encoding of `content` (`utf8` when omitted)."}},"required":["filename","mimeType","content"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":480,"column":3},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":489,"column":9},
     },
     'course/followBrain': {
       service: 'courseRemote',
@@ -1434,7 +1448,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'initial snapshot followed by every mutation snapshot.',
         jsonSchema: {"type":"object","properties":{"version":{"type":"number","description":"Monotonic revision counter incremented on every brain mutation."},"profile":{"type":"object","properties":{"displayName":{"type":"string"},"background":{"type":"string"},"preferredLanguage":{"type":"string"},"defaultPedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"analogies":{"type":"array","items":{"type":"string"}},"reviewScheduleId":{"type":"string","description":"Persisted Host schedule id of the plugin-managed daily review reminder."},"reviewScheduleIds":{"type":"array","items":{"type":"string"},"description":"All persisted Host schedule ids created by this plugin for safe listing and cancellation."},"updatedAt":{"type":"string"}},"required":["displayName","background","preferredLanguage","defaultPedagogyMode","analogies","updatedAt"],"additionalProperties":true},"masteryNodes":{"type":"array","items":{"type":"object","properties":{"conceptId":{"type":"string"},"label":{"type":"string"},"domain":{"type":"string"},"kind":{"type":"string","enum":["course","concept"],"description":"Optional node role distinguishing normal concepts from course grouping nodes."},"score":{"type":"number","description":"Estimated mastery score in `[0, 1]`."},"attempts":{"type":"number"},"lastReviewedAt":{"type":"string"},"notes":{"type":"string"},"sourceSessionId":{"type":"string"}},"required":["conceptId","label","domain","score","attempts","lastReviewedAt"],"additionalProperties":true}},"masteryEdges":{"type":"array","items":{"type":"object","properties":{"edgeId":{"type":"string"},"fromConceptId":{"type":"string"},"toConceptId":{"type":"string"},"relation":{"type":"string","enum":["prerequisite","related","part_of"]}},"required":["edgeId","fromConceptId","toConceptId","relation"],"additionalProperties":true}},"courses":{"type":"array","items":{"type":"object","properties":{"sessionId":{"type":"string"},"courseId":{"type":"string"},"title":{"type":"string"},"topic":{"type":"string"},"phase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"pedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"beatsCompleted":{"type":"number"},"totalBeats":{"type":"number"},"summary":{"type":"string"},"errorNotes":{"type":"array","items":{"type":"string"}},"updatedAt":{"type":"string"}},"required":["sessionId","courseId","title","topic","phase","beatsCompleted","totalBeats","errorNotes","updatedAt"],"additionalProperties":true}},"cards":{"type":"array","items":{"type":"object","properties":{"cardId":{"type":"string"},"front":{"type":"string"},"back":{"type":"string"},"reading":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},"sourceSessionId":{"type":"string"},"sourceCourseTitle":{"type":"string"},"state":{"type":"string","enum":["new","learning","review","relearning"]},"stability":{"type":"number","description":"Memory stability in days (time for retrievability to decay to 90%)."},"difficulty":{"type":"number","description":"Intrinsic card difficulty in `[1, 10]`."},"reps":{"type":"number"},"lapses":{"type":"number"},"dueAt":{"type":"string","description":"RFC 3339 UTC timestamp when this card is next due for review."},"lastReviewedAt":{"type":"string","description":"RFC 3339 UTC timestamp of the most recent review, if reviewed."}},"required":["cardId","front","back","tags","state","stability","difficulty","reps","lapses","dueAt"],"additionalProperties":true}},"dueCount":{"type":"number"}},"required":["version","profile","masteryNodes","masteryEdges","courses","cards","dueCount"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":622,"column":10},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":654,"column":10},
     },
     'course/followSttStatus': {
       service: 'courseRemote',
@@ -1451,7 +1465,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'current STT availability followed by distinct changes.',
         jsonSchema: {"type":"object","properties":{"available":{"type":"boolean"},"languages":{"type":"array","items":{"type":"string"}},"providerName":{"type":"string"}},"required":["available","languages"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":529,"column":10},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":561,"column":10},
     },
     'course/followTtsStatus': {
       service: 'courseRemote',
@@ -1468,7 +1482,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'current status followed by each distinct change.',
         jsonSchema: {"type":"object","properties":{"state":{"type":"string","enum":["unavailable","ready","sign-in-required"]},"synthesis":{"type":"object","properties":{"voices":{"type":"array","items":{"type":"string"}},"voice":{"type":"string"},"sampleRate":{"type":"number"}},"required":["voices","voice","sampleRate"],"additionalProperties":true}},"required":["state"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":827,"column":10},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":859,"column":10},
     },
     'course/getBrainSnapshot': {
       service: 'courseRemote',
@@ -1483,7 +1497,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'complete {@link CourseBrainSnapshot}.',
         jsonSchema: {"type":"object","properties":{"version":{"type":"number","description":"Monotonic revision counter incremented on every brain mutation."},"profile":{"type":"object","properties":{"displayName":{"type":"string"},"background":{"type":"string"},"preferredLanguage":{"type":"string"},"defaultPedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"analogies":{"type":"array","items":{"type":"string"}},"reviewScheduleId":{"type":"string","description":"Persisted Host schedule id of the plugin-managed daily review reminder."},"reviewScheduleIds":{"type":"array","items":{"type":"string"},"description":"All persisted Host schedule ids created by this plugin for safe listing and cancellation."},"updatedAt":{"type":"string"}},"required":["displayName","background","preferredLanguage","defaultPedagogyMode","analogies","updatedAt"],"additionalProperties":true},"masteryNodes":{"type":"array","items":{"type":"object","properties":{"conceptId":{"type":"string"},"label":{"type":"string"},"domain":{"type":"string"},"kind":{"type":"string","enum":["course","concept"],"description":"Optional node role distinguishing normal concepts from course grouping nodes."},"score":{"type":"number","description":"Estimated mastery score in `[0, 1]`."},"attempts":{"type":"number"},"lastReviewedAt":{"type":"string"},"notes":{"type":"string"},"sourceSessionId":{"type":"string"}},"required":["conceptId","label","domain","score","attempts","lastReviewedAt"],"additionalProperties":true}},"masteryEdges":{"type":"array","items":{"type":"object","properties":{"edgeId":{"type":"string"},"fromConceptId":{"type":"string"},"toConceptId":{"type":"string"},"relation":{"type":"string","enum":["prerequisite","related","part_of"]}},"required":["edgeId","fromConceptId","toConceptId","relation"],"additionalProperties":true}},"courses":{"type":"array","items":{"type":"object","properties":{"sessionId":{"type":"string"},"courseId":{"type":"string"},"title":{"type":"string"},"topic":{"type":"string"},"phase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"pedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"beatsCompleted":{"type":"number"},"totalBeats":{"type":"number"},"summary":{"type":"string"},"errorNotes":{"type":"array","items":{"type":"string"}},"updatedAt":{"type":"string"}},"required":["sessionId","courseId","title","topic","phase","beatsCompleted","totalBeats","errorNotes","updatedAt"],"additionalProperties":true}},"cards":{"type":"array","items":{"type":"object","properties":{"cardId":{"type":"string"},"front":{"type":"string"},"back":{"type":"string"},"reading":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},"sourceSessionId":{"type":"string"},"sourceCourseTitle":{"type":"string"},"state":{"type":"string","enum":["new","learning","review","relearning"]},"stability":{"type":"number","description":"Memory stability in days (time for retrievability to decay to 90%)."},"difficulty":{"type":"number","description":"Intrinsic card difficulty in `[1, 10]`."},"reps":{"type":"number"},"lapses":{"type":"number"},"dueAt":{"type":"string","description":"RFC 3339 UTC timestamp when this card is next due for review."},"lastReviewedAt":{"type":"string","description":"RFC 3339 UTC timestamp of the most recent review, if reviewed."}},"required":["cardId","front","back","tags","state","stability","difficulty","reps","lapses","dueAt"],"additionalProperties":true}},"dueCount":{"type":"number"}},"required":["version","profile","masteryNodes","masteryEdges","courses","cards","dueCount"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":604,"column":3},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":636,"column":3},
     },
     'course/getCoStudyStatus': {
       service: 'courseRemote',
@@ -1515,7 +1529,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'co-study availability and active shares.',
         jsonSchema: {"type":"object","properties":{"available":{"type":"boolean"},"activeShares":{"type":"array","items":{"type":"object","properties":{"shareId":{"type":"string"},"link":{"type":"string"},"sessionId":{"type":"string"},"allowsFork":{"type":"boolean"},"sessionMode":{"type":"string","enum":["write","view"]},"online":{"type":"boolean"}},"required":["shareId","link","sessionId","allowsFork","sessionMode","online"],"additionalProperties":true}}},"required":["available","activeShares"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":790,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":822,"column":9},
     },
     'course/getCourseSnapshot': {
       service: 'courseRemote',
@@ -1547,7 +1561,23 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'compact after-class CourseState, flashcards, and library metadata.',
         jsonSchemaError: 'typert tool schema: selected dictionaries require string keys and unconstrained JSON values',
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":498,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":530,"column":9},
+    },
+    'course/getLatexStatus': {
+      service: 'courseRemote',
+      description: 'Query viewer-safe Host LuaLaTeX, TikZ, PGFPlots, `ctex`, `txfonts`, and SVG converter availability.',
+      invocation: { kind: 'direct' },
+      parameters: [
+      ],
+      cancellation: { parameter: 'signal' },
+      result: {
+        mode: 'strict',
+        typeSymbol: '@deepseek-ai/dsh-course/types#CourseLatexStatus',
+        create: _deepseek_ai_dsh_course_course_getLatexStatus_result$schema,
+        description: 'Host LaTeX toolchain status snapshot.',
+        jsonSchema: {"type":"object","properties":{"enabled":{"type":"boolean"},"available":{"type":"boolean"},"lualatex":{"type":"boolean"},"ctex":{"type":"boolean"},"txfonts":{"type":"boolean"},"tikz":{"type":"boolean"},"pgfplots":{"type":"boolean"},"svgConverter":{"oneOf":[{"type":"null","const":null},{"type":"string","enum":["pdftocairo","dvisvgm"]}]},"missingComponents":{"type":"array","items":{"type":"string"}}},"required":["enabled","available","lualatex","ctex","txfonts","tikz","pgfplots","svgConverter","missingComponents"],"additionalProperties":true},
+      },
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":514,"column":9},
     },
     'course/listReviewSchedules': {
       service: 'courseRemote',
@@ -1562,7 +1592,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'schedule availability and active plugin-managed review schedules.',
         jsonSchema: {"type":"object","properties":{"available":{"type":"boolean"},"schedules":{"type":"array","items":{"type":"object","properties":{"scheduleId":{"type":"string"},"title":{"type":"string"},"kind":{"type":"string","enum":["at","other","daily"]},"dailyTime":{"type":"string","description":"Local wall-clock time (`HH:mm`) when `kind === 'daily'`."},"timeZone":{"type":"string","description":"IANA timezone when `kind === 'daily'`."},"scheduledAt":{"type":"string","description":"Next scheduled UTC occurrence (RFC 3339)."},"status":{"type":"string","enum":["active","paused","ended"]},"sourceSessionId":{"type":"string"}},"required":["scheduleId","title","kind","scheduledAt","status"],"additionalProperties":true}}},"required":["available","schedules"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":755,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":787,"column":9},
     },
     'course/nudgeStalledCourse': {
       service: 'courseRemote',
@@ -1594,7 +1624,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'whether a recovery follow-up was sent.',
         jsonSchema: {"type":"object","properties":{"nudged":{"type":"boolean"},"phase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"reason":{"type":"string","enum":["agent-unavailable","agent-running","not-stalled"]}},"required":["nudged","phase"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":513,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":545,"column":9},
     },
     'course/raiseHand': {
       service: 'courseRemote',
@@ -1627,7 +1657,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'forked Q&A child Session id, committed phase, and serialized context.',
         jsonSchema: {"type":"object","properties":{"qaSessionId":{"type":"string"},"phase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"serializedContext":{"type":"string"}},"required":["qaSessionId","phase","serializedContext"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":389,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":396,"column":9},
     },
     'course/resumeFromQa': {
       service: 'courseRemote',
@@ -1659,7 +1689,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":425,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":432,"column":9},
     },
     'course/reviewFlashcard': {
       service: 'courseRemote',
@@ -1691,7 +1721,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'updated card, interval, retrievability, and remaining due count.',
         jsonSchema: {"type":"object","properties":{"card":{"type":"object","properties":{"cardId":{"type":"string"},"front":{"type":"string"},"back":{"type":"string"},"reading":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},"sourceSessionId":{"type":"string"},"sourceCourseTitle":{"type":"string"},"state":{"type":"string","enum":["new","learning","review","relearning"]},"stability":{"type":"number","description":"Memory stability in days (time for retrievability to decay to 90%)."},"difficulty":{"type":"number","description":"Intrinsic card difficulty in `[1, 10]`."},"reps":{"type":"number"},"lapses":{"type":"number"},"dueAt":{"type":"string","description":"RFC 3339 UTC timestamp when this card is next due for review."},"lastReviewedAt":{"type":"string","description":"RFC 3339 UTC timestamp of the most recent review, if reviewed."}},"required":["cardId","front","back","tags","state","stability","difficulty","reps","lapses","dueAt"],"additionalProperties":true},"intervalDays":{"type":"number"},"retrievability":{"type":"number"},"dueCount":{"type":"number"}},"required":["card","intervalDays","retrievability","dueCount"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":720,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":752,"column":9},
     },
     'course/runLabCode': {
       service: 'courseRemote',
@@ -1724,7 +1754,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'captured stdout/stderr/exit code and runner kind.',
         jsonSchema: {"type":"object","properties":{"runOutput":{"type":"object","properties":{"command":{"type":"string"},"stdout":{"type":"string"},"stderr":{"type":"string"},"exit_code":{"type":"number"}},"required":["stdout","stderr","exit_code"],"additionalProperties":true},"runner":{"type":"string","enum":["unavailable","host-shell"]}},"required":["runOutput","runner"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":255,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":262,"column":9},
     },
     'course/scheduleReview': {
       service: 'courseRemote',
@@ -1757,7 +1787,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'schedule receipt or `schedule-unavailable`.',
         jsonSchema: {"type":"object","properties":{"scheduled":{"type":"boolean"},"scheduleId":{"type":"string"},"scheduledAt":{"type":"string"},"title":{"type":"string"},"dueCardCount":{"type":"number"},"alreadyExists":{"type":"boolean"},"updated":{"type":"boolean","description":"True when an existing plugin-managed daily schedule was updated in place."},"reason":{"type":"string","const":"schedule-unavailable"}},"required":["scheduled","title","dueCardCount"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":737,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":769,"column":9},
     },
     'course/setPedagogyMode': {
       service: 'courseRemote',
@@ -1789,7 +1819,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":445,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":452,"column":9},
     },
     'course/shareCoStudyClassroom': {
       service: 'courseRemote',
@@ -1821,7 +1851,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'created classroom share link metadata.',
         jsonSchema: {"type":"object","properties":{"shareId":{"type":"string"},"link":{"type":"string"},"sessionId":{"type":"string"},"allowsFork":{"type":"boolean"},"sessionMode":{"type":"string","enum":["write","view"]},"online":{"type":"boolean"}},"required":["shareId","link","sessionId","allowsFork","sessionMode","online"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":806,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":838,"column":9},
     },
     'course/skipCheckpoint': {
       service: 'courseRemote',
@@ -1853,7 +1883,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":367,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":374,"column":9},
     },
     'course/startCourse': {
       service: 'courseRemote',
@@ -1885,7 +1915,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":184,"column":3},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":191,"column":3},
     },
     'course/steerCourse': {
       service: 'courseRemote',
@@ -1917,7 +1947,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":462,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":469,"column":9},
     },
     'course/submitCheckpoint': {
       service: 'courseRemote',
@@ -1949,7 +1979,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":346,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":353,"column":9},
     },
     'course/submitLabWork': {
       service: 'courseRemote',
@@ -1981,7 +2011,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":278,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":285,"column":9},
     },
     'course/submitWidgetAction': {
       service: 'courseRemote',
@@ -2013,7 +2043,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'transition summary and whether the snapshot was attached to the tutor vision channel.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]},"imageAttached":{"type":"boolean"}},"required":["previousPhase","nextPhase","eventType","imageAttached"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":303,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":310,"column":9},
     },
     'course/synthesizeBeat': {
       service: 'courseRemote',
@@ -2047,7 +2077,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'whole-sample PCM frames in playback order.',
         jsonSchema: {"type":"object","properties":{"pcm":{"type":"string","description":"Base64-encoded 16-bit signed little-endian mono PCM samples."},"sampleRate":{"type":"number","description":"Samples per second of the encoded PCM frame."}},"required":["pcm","sampleRate"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":841,"column":10},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":873,"column":10},
     },
     'course/synthesizeSample': {
       service: 'courseRemote',
@@ -2081,7 +2111,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'streamed 16-bit mono PCM audio frames.',
         jsonSchema: {"type":"object","properties":{"pcm":{"type":"string","description":"Base64-encoded 16-bit signed little-endian mono PCM samples."},"sampleRate":{"type":"number","description":"Samples per second of the encoded PCM frame."}},"required":["pcm","sampleRate"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":581,"column":10},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":613,"column":10},
     },
     'course/transcribeVoice': {
       service: 'courseRemote',
@@ -2114,7 +2144,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'transcribed text and timing metadata.',
         jsonSchema: {"type":"object","properties":{"text":{"type":"string"},"audioSeconds":{"type":"number"},"inferenceSeconds":{"type":"number"}},"required":["text","audioSeconds","inferenceSeconds"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":560,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":592,"column":9},
     },
     'course/updateLearnerProfile': {
       service: 'courseRemote',
@@ -2146,7 +2176,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'saved {@link LearnerProfile}.',
         jsonSchema: {"type":"object","properties":{"displayName":{"type":"string"},"background":{"type":"string"},"preferredLanguage":{"type":"string"},"defaultPedagogyMode":{"type":"string","enum":["lecture","socratic","workshop","feynman","roleplay","podcast","deep_read","drill"]},"analogies":{"type":"array","items":{"type":"string"}},"reviewScheduleId":{"type":"string","description":"Persisted Host schedule id of the plugin-managed daily review reminder."},"reviewScheduleIds":{"type":"array","items":{"type":"string"},"description":"All persisted Host schedule ids created by this plugin for safe listing and cancellation."},"updatedAt":{"type":"string"}},"required":["displayName","background","preferredLanguage","defaultPedagogyMode","analogies","updatedAt"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":690,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":722,"column":9},
     },
     'course/updateOutlineChapters': {
       service: 'courseRemote',
@@ -2178,7 +2208,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'committed transition summary.',
         jsonSchema: {"type":"object","properties":{"previousPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"nextPhase":{"type":"string","enum":["IDLE","PLANNING","TEACHING","PAUSED_QA","CHECKPOINT","COMPLETED"]},"eventType":{"type":"string","enum":["START_PLANNING","START_INSTANT_TEACHING","PROPOSE_OUTLINE_CHAPTERS","UPDATE_OUTLINE_CHAPTERS","REPORT_PLANNING_PROGRESS","COMMIT_OUTLINE","STAGE_MUTATION","SPEAK_BEAT","ENTER_CHECKPOINT","SUBMIT_CHECKPOINT","SKIP_CHECKPOINT","RAISE_HAND","UPDATE_QA_STATUS","RESUME_FROM_QA","WIDGET_USER_ACTION","SET_PEDAGOGY_MODE","STEER_COURSE","COMPLETE_COURSE","ABORT_COURSE"]}},"required":["previousPhase","nextPhase","eventType"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":231,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":238,"column":9},
     },
     'course/upsertMasteryNode': {
       service: 'courseRemote',
@@ -2210,7 +2240,7 @@ export const TYPERT_REMOTE = createTypertRemoteInfo({
         description: 'saved {@link MasteryNode}.',
         jsonSchema: {"type":"object","properties":{"conceptId":{"type":"string"},"label":{"type":"string"},"domain":{"type":"string"},"kind":{"type":"string","enum":["course","concept"],"description":"Optional node role distinguishing normal concepts from course grouping nodes."},"score":{"type":"number","description":"Estimated mastery score in `[0, 1]`."},"attempts":{"type":"number"},"lastReviewedAt":{"type":"string"},"notes":{"type":"string"},"sourceSessionId":{"type":"string"}},"required":["conceptId","label","domain","score","attempts","lastReviewedAt"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":705,"column":9},
+      sourceLocation: {"file":"packages/experimental/course/src/remote.ts","line":737,"column":9},
     },
   },
 }, z)

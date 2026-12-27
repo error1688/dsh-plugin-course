@@ -133,15 +133,40 @@ export declare function resetBeatPlayer(state: BeatPlayerState): BeatPlayerState
  * @returns updated state.
  */
 export declare function toggleBeatPlayback(state: BeatPlayerState): BeatPlayerState;
-/** Switch the focused pane in tab layout mode. */
+/**
+ * Switch the focused pane in tab layout mode.
+ * @param state - current beat player state.
+ * @param pane - target course pane to focus.
+ * @returns updated beat player state (unchanged when already focused).
+ */
 export declare function setStageActivePane(state: BeatPlayerState, pane: CoursePane): BeatPlayerState;
-/** Switch between tri-pane split view and single-pane focused tabs. */
+/**
+ * Switch between tri-pane split view and single-pane focused tabs.
+ * @param state - current beat player state.
+ * @param layoutMode - target stage layout mode.
+ * @returns updated beat player state (unchanged when already active).
+ */
 export declare function setStageLayoutMode(state: BeatPlayerState, layoutMode: StageLayoutMode): BeatPlayerState;
-/** Select a different open file tab on the Code Stage. */
+/**
+ * Select a different open file tab on the Code Stage.
+ * @param state - current beat player state.
+ * @param filePath - path of the open file tab to activate.
+ * @returns updated beat player state (unchanged if missing or already active).
+ */
 export declare function selectCodeFile(state: BeatPlayerState, filePath: string): BeatPlayerState;
-/** Highlight a specific step on the Math Board. */
+/**
+ * Highlight a specific step on the Math Board.
+ * @param state - current beat player state.
+ * @param stepId - math step identifier to highlight.
+ * @returns updated beat player state (unchanged when `stepId` is absent).
+ */
 export declare function highlightMathStep(state: BeatPlayerState, stepId: string): BeatPlayerState;
-/** Merge updated simulation parameters (from host slider or iframe `PARAM_CHANGE`) without replacing `state.sim`. */
+/**
+ * Merge updated simulation parameters (from host slider or iframe `PARAM_CHANGE`) without replacing `state.sim`.
+ * @param state - current beat player state.
+ * @param patch - simulation parameter updates to merge.
+ * @returns updated beat player state (unchanged when no simulation is mounted).
+ */
 export declare function updateStageSimParams(state: BeatPlayerState, patch: Readonly<Record<string, SimParamValue>>): BeatPlayerState;
 /**
  * Pause the Mock Beat Player, snapshot the immutable {@link MockQaResumeCursor},
@@ -153,7 +178,12 @@ export declare function updateStageSimParams(state: BeatPlayerState, patch: Read
  * @returns paused state with `activeQa` populated.
  */
 export declare function raiseStageQuestion(state: BeatPlayerState, anchor: QaAnchor, label: string, customQuestion?: string): BeatPlayerState;
-/** Update the streaming answer text/status of the active Mock Q&A session without altering main-course beats. */
+/**
+ * Update the streaming answer text/status of the active Mock Q&A session without altering main-course beats.
+ * @param state - current beat player state.
+ * @param patch - updated Q&A status, text, and optional question.
+ * @returns updated beat player state (unchanged when no Mock Q&A session is active).
+ */
 export declare function updateMockQaSession(state: BeatPlayerState, patch: {
     readonly question?: string | undefined;
     readonly answerStatus: QaAnswerStatus;
@@ -167,5 +197,9 @@ export declare function updateMockQaSession(state: BeatPlayerState, patch: {
  * @returns resumed main-course state.
  */
 export declare function resumeFromMockQa(state: BeatPlayerState): BeatPlayerState;
-/** Dismiss the current mock raised-hand question banner and QA overlay without changing play state. */
+/**
+ * Dismiss the current mock raised-hand question banner and QA overlay without changing play state.
+ * @param state - current beat player state.
+ * @returns updated beat player state with question and Q&A overlay cleared.
+ */
 export declare function clearStageQuestion(state: BeatPlayerState): BeatPlayerState;

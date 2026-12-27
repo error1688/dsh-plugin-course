@@ -53,7 +53,11 @@ export interface ProjectedCourseStageView extends StagePaneSnapshotFields {
     readonly qa: ProjectedQaView | null;
     readonly lastSummary: string | null;
 }
-/** Create default ephemeral client UI state for the live projection stage. */
+/**
+ * Create default ephemeral client UI state for the live projection stage.
+ * @param sourcePreference - initial stage source preference (defaults to `'auto'`).
+ * @returns initial ephemeral live stage UI state.
+ */
 export declare function createLiveStageUiState(sourcePreference?: StageSourcePreference): LiveStageUiState;
 /**
  * Compute the mount identity key of a simulation state so local slider overrides

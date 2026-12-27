@@ -46,6 +46,14 @@ export declare function computeSimMountKey(sim: Pick<SimStageState, 'simId' | 'm
  * @returns reconciled mount descriptor and whether a fresh handshake is required.
  */
 export declare function reconcileSimMount(prev: SimMountDescriptor | null, sim: SimStageState | null, reloadCount: number, createNonce?: () => string): SimMountReconciliation;
+/**
+ * Build a `PARAM_SET` message sent over an already-established `MessagePort`.
+ * @param mount - active simulation mount descriptor.
+ * @param seq - next monotonic outgoing sequence number.
+ * @param params - parameter updates to apply inside the iframe.
+ * @param source - origin of the parameter update.
+ * @returns wire `PARAM_SET` envelope.
+ */
 export declare function createSimParamSetMessage(mount: Pick<SimMountDescriptor, 'simId' | 'nonce'>, seq: number, params: Readonly<Record<string, SimParamValue>>, source: 'user-slider' | 'agent-tool' | 'reset'): OutgoingSimMessage;
 /**
  * Build a `SIM_CONTROL` message sent over an already-established `MessagePort`.

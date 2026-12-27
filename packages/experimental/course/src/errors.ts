@@ -20,6 +20,8 @@ export type CourseErrorCode =
   | 'COURSE_VOICE_RECORDING_ERROR'
   | 'COURSE_QA_STREAM_ERROR'
   | 'COURSE_SERVICE_UNLOADING'
+  | 'COURSE_LATEX_COMPILE_ERROR'
+  | 'COURSE_LATEX_UNAVAILABLE'
 
 /** Typed failure owned by `@deepseek-ai/dsh-course`. */
 export class CourseError extends HarnessError {

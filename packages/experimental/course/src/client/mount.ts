@@ -44,6 +44,7 @@ import type {
   CourseDeleteBrainEntryValue,
   CourseGetSnapshotRequest,
   CourseHistoricalSnapshot,
+  CourseLatexStatus,
   CourseListReviewSchedulesValue,
   CourseNudgeStalledRequest,
   CourseNudgeStalledValue,
@@ -227,6 +228,7 @@ interface CourseRemoteExtensions {
   readonly cancelReviewSchedule?: (request: CourseCancelReviewScheduleRequest) => Promise<RemoteResult<CourseCancelReviewScheduleValue>>
   readonly deleteBrainEntry?: (request: CourseDeleteBrainEntryRequest) => Promise<RemoteResult<CourseDeleteBrainEntryValue>>
   readonly clearBrain?: () => Promise<RemoteResult<CourseClearBrainValue>>
+  readonly getLatexStatus?: () => Promise<RemoteResult<CourseLatexStatus>>
 }
 
 function getCourseRemote(ctx: Context): Context['remote']['course'] & CourseRemoteExtensions {
@@ -316,6 +318,7 @@ function createCourseStageActions(
   const courseRemote = getCourseRemote(ctx)
   const getCourseSnapshotFn = courseRemote.getCourseSnapshot
   const nudgeStalledCourseFn = courseRemote.nudgeStalledCourse
+  const getLatexStatusFn = courseRemote.getLatexStatus
   return {
     startCourse: (request) => {
       void audioOutput.unlock()
@@ -425,6 +428,11 @@ function createCourseStageActions(
     ...(typeof courseRemote.getCoStudyStatus === 'function'
       ? {
         getCoStudyStatus: () => courseRemote.getCoStudyStatus({ sessionId }),
+      }
+      : {}),
+    ...(typeof getLatexStatusFn === 'function'
+      ? {
+        getLatexStatus: () => getLatexStatusFn(),
       }
       : {}),
     ...(typeof courseRemote.shareCoStudyClassroom === 'function'

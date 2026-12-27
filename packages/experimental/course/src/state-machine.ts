@@ -62,6 +62,10 @@ export const DEFAULT_COURSE_CONFIG: CourseConfig = {
   coStudyDefaultTtlMinutes: 120,
   enableLegacyStemTools: true,
   customSkillsDir: '',
+  latexCompileTimeoutMs: 15_000,
+  maxTikzBytes: 32_768,
+  maxLatexOutputBytes: 5_242_880,
+  enableLatexCompiler: true,
 }
 
 /**
@@ -860,13 +864,24 @@ function applyStageMutation(
         }
 
         case 'widget': {
+          let nextSpec = existing.spec
+          if (payload.specPatch !== undefined) {
+            const mutableSpec = { ...applyAndValidateWidgetPatch(existing.widgetType, existing.spec, payload.specPatch) }
+            if (existing.widgetType === 'tikz_diagram') {
+              if (mutableSpec['renderStatus'] === 'compiled' && payload.specPatch['renderNotice'] === undefined) {
+                delete mutableSpec['renderNotice']
+              }
+              if (mutableSpec['renderStatus'] === 'source-only' && payload.specPatch['usedCtex'] === undefined) {
+                delete mutableSpec['usedCtex']
+              }
+            }
+            nextSpec = mutableSpec
+          }
           nextModule = {
             ...existing,
             beatId,
             title: nextTitle,
-            spec: payload.specPatch === undefined
-              ? existing.spec
-              : applyAndValidateWidgetPatch(existing.widgetType, existing.spec, payload.specPatch),
+            spec: nextSpec,
             revision: existing.revision + 1,
           }
           break

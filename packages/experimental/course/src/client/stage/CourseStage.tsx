@@ -1507,18 +1507,30 @@ export function CourseStageView({
   const handleExportFormat = useCallback(async (format: CourseExportFormat) => {
     if (isViewingHistorical && historicalState !== null) {
       if (onExportCourse !== undefined) {
-        const artifact = await onExportCourse(format, historicalCourseId)
-        triggerBrowserDownload(artifact)
+        let artifact: CourseExportValue | null = null
+        try {
+          artifact = await onExportCourse(format, historicalCourseId)
+        } catch (_exportErr: unknown) {
+          // Host errors are already surfaced via `remoteError` from CourseStageTab.
+        }
+        if (artifact !== null) triggerBrowserDownload(artifact)
         return
       }
+      if (format === 'latex_pdf') return
       triggerBrowserDownload(buildCourseExportArtifact(historicalState, format, activeLanguage, historicalFlashcards))
       return
     }
     if (isLive && onExportCourse !== undefined) {
-      const artifact = await onExportCourse(format)
-      triggerBrowserDownload(artifact)
+      let artifact: CourseExportValue | null = null
+      try {
+        artifact = await onExportCourse(format)
+      } catch (_exportErr: unknown) {
+        // Host errors are already surfaced via `remoteError` from CourseStageTab.
+      }
+      if (artifact !== null) triggerBrowserDownload(artifact)
       return
     }
+    if (format === 'latex_pdf') return
     triggerBrowserDownload(buildCourseExportArtifact(currentExportState, format, activeLanguage, extraFlashcards))
   }, [
     isViewingHistorical,
@@ -1679,7 +1691,19 @@ export function CourseStageView({
         label: t('export.offlineHtml'),
         icon: <IconDownloadOutlineRegular size={16} />,
       },
+      {
+        id: 'export-latex-tex',
+        label: t('export.latexTex'),
+        icon: <IconCodeOutlineRegular size={16} />,
+      },
     )
+    if (isLive && onExportCourse !== undefined) {
+      entries.push({
+        id: 'export-latex-pdf',
+        label: t('export.latexPdf'),
+        icon: <IconDownloadOutlineRegular size={16} />,
+      })
+    }
     if (isLive && hostTtsStatus?.state === 'sign-in-required' && onSignInForTts !== undefined) {
       entries.push({
         id: 'tts-signin',
@@ -1740,6 +1764,7 @@ export function CourseStageView({
     displayedDynamicLayout,
     activeLayoutMode,
     isLive,
+    onExportCourse,
     hostTtsStatus?.state,
     onSignInForTts,
     projectedView,
@@ -1768,6 +1793,10 @@ export function CourseStageView({
       void handleExportFormat('anki_csv')
     } else if (id === 'export-html') {
       void handleExportFormat('offline_html')
+    } else if (id === 'export-latex-tex') {
+      void handleExportFormat('latex_tex')
+    } else if (id === 'export-latex-pdf') {
+      void handleExportFormat('latex_pdf')
     } else if (id === 'switch-mock') {
       handleEnterDemo()
     } else if (id === 'switch-live') {
@@ -2137,6 +2166,7 @@ export function CourseStageView({
               onTogglePlay={handleHistoricalTogglePlay}
               onAskAnchor={openRaiseHandPopover}
               onExport={handleExportFormat}
+              canExportPdf={isLive && onExportCourse !== undefined}
               t={t}
             />
           )}
@@ -2475,6 +2505,7 @@ export function CourseStageView({
                 onAskAnchor={openRaiseHandPopover}
                 onWidgetAction={onWidgetAction}
                 onExport={handleExportFormat}
+                canExportPdf={isLive && onExportCourse !== undefined}
                 t={t}
               />
             ) : hasDynamicStage ? (

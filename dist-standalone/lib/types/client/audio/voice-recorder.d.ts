@@ -57,9 +57,15 @@ export declare function encodeWavPcm16(samples: Float32Array, sampleRate?: numbe
  * @returns base64-encoded string.
  */
 export declare function bytesToBase64(bytes: Uint8Array): string;
-/** Whether the browser exposes `navigator.mediaDevices.getUserMedia`, `MediaRecorder`, and `AudioContext`. */
+/**
+ * Whether the browser exposes `navigator.mediaDevices.getUserMedia`, `MediaRecorder`, and `AudioContext`.
+ * @returns true when microphone WAV recording is supported.
+ */
 export declare function isMicRecordingSupported(): boolean;
-/** Whether the browser exposes the Web Speech API `SpeechRecognition` fallback. */
+/**
+ * Whether the browser exposes the Web Speech API `SpeechRecognition` fallback.
+ * @returns true when browser speech recognition is available.
+ */
 export declare function isBrowserSpeechRecognitionSupported(): boolean;
 /**
  * Start capturing mono microphone audio via `MediaRecorder` and decode on `stop()`

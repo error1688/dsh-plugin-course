@@ -8,7 +8,11 @@
 export declare const COURSE_PLAYBACK_RATES: readonly [0.75, 1, 1.25, 1.5, 1.75];
 /** Discrete playback speed multiplier exposed in stage controls and plugin settings. */
 export type CoursePlaybackRate = (typeof COURSE_PLAYBACK_RATES)[number];
-/** Check whether a numeric value is one of {@link COURSE_PLAYBACK_RATES}. */
+/**
+ * Check whether a numeric value is one of {@link COURSE_PLAYBACK_RATES}.
+ * @param value - candidate value to check.
+ * @returns true when `value` is a supported playback rate preset.
+ */
 export declare function isCoursePlaybackRate(value: unknown): value is CoursePlaybackRate;
 /**
  * Time-scale a mono `Float32Array` PCM buffer by `rate` (`> 1` faster, `< 1` slower)
@@ -35,9 +39,16 @@ export declare class StreamingWsolaTimeScaler {
      * @param rate - speed multiplier (`0.75` .. `1.75`).
      */
     constructor(sampleRate: number, rate: number);
-    /** Push one incoming mono PCM chunk and return any ready time-scaled samples. */
+    /**
+     * Push one incoming mono PCM chunk and return any ready time-scaled samples.
+     * @param samples - incoming mono PCM samples.
+     * @returns time-scaled PCM samples ready for playback (empty while buffering).
+     */
     push(samples: Float32Array): Float32Array;
-    /** Flush any buffered trailing samples at end of stream. */
+    /**
+     * Flush any buffered trailing samples at end of stream.
+     * @returns remaining time-scaled PCM samples (empty if none buffered).
+     */
     flush(): Float32Array;
     /** Drop buffered audio immediately (on pause/seek/stop). */
     reset(): void;

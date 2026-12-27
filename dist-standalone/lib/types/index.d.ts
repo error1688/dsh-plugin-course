@@ -10,9 +10,10 @@ import z from '@deepseek-ai/schemastery';
 import type { JsonValue } from '@deepseek-ai/dsh-util-values';
 import type { Session, SessionId } from '@deepseek-ai/dsh-session';
 import { CourseBrainStore } from './brain-store.ts';
+import { CourseLatexCompiler } from './latex-compiler.ts';
 import type { TtsBackend, TtsPreparedAudio, TtsSynthesizeRequest } from './tts-types.ts';
 import type { WidgetActionType, WidgetSnapshotImage } from './widget-protocol.ts';
-import type { BeatSpeaker, BeatSyncTarget, CheckpointAnchor, CheckpointKind, CheckpointOption, CodeApplyPatchPayload, CodeRunOutput, CourseBrainSnapshot, CourseCancelReviewScheduleValue, CourseClearBrainValue, CourseConfig, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseDeleteBrainEntryRequest, CourseDeleteBrainEntryValue, CourseEvent, CourseExportFormat, CourseExportValue, CourseHistoricalSnapshot, CourseListReviewSchedulesValue, CourseNudgeStalledValue, CourseOutlineChapter, CourseReviewCardRequest, CourseReviewCardValue, CourseRunLabValue, CourseScheduleReviewRequest, CourseScheduleReviewValue, CourseShareCoStudyRequest, CourseState, CourseSteeringSignal, CourseSubmitWidgetActionValue, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTransitionResult, CourseUpdateProfileRequest, CourseUpsertMasteryRequest, LearnerProfile, MasteryNode, MathAppendStepPayload, PedagogyMode, QaAnchor, QaAnswerStatus, SimParamValue, StageLayoutPayload, StageMountSimPayload, StagePatchPayload, StagePresentPayload, VerifiedArtifact } from './types.ts';
+import type { BeatSpeaker, BeatSyncTarget, CheckpointAnchor, CheckpointKind, CheckpointOption, CodeApplyPatchPayload, CodeRunOutput, CourseBrainSnapshot, CourseCancelReviewScheduleValue, CourseClearBrainValue, CourseConfig, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseDeleteBrainEntryRequest, CourseDeleteBrainEntryValue, CourseEvent, CourseExportFormat, CourseExportValue, CourseHistoricalSnapshot, CourseLatexStatus, CourseListReviewSchedulesValue, CourseNudgeStalledValue, CourseOutlineChapter, CourseReviewCardRequest, CourseReviewCardValue, CourseRunLabValue, CourseScheduleReviewRequest, CourseScheduleReviewValue, CourseShareCoStudyRequest, CourseState, CourseSteeringSignal, CourseSubmitWidgetActionValue, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTransitionResult, CourseUpdateProfileRequest, CourseUpsertMasteryRequest, LearnerProfile, MasteryNode, MathAppendStepPayload, PedagogyMode, QaAnchor, QaAnswerStatus, SimParamValue, StageLayoutPayload, StageMountSimPayload, StagePatchPayload, StagePresentPayload, VerifiedArtifact } from './types.ts';
 export type * from './types.ts';
 export { CourseError } from './errors.ts';
 export type { CourseErrorCode } from './errors.ts';
@@ -161,12 +162,17 @@ export declare class CourseService extends Service {
     readonly ttsBackend: TtsBackend;
     /** Cross-session Personal Learning Brain store backed by optional `ctx.storageDomain`. */
     readonly brain: CourseBrainStore;
+    /** Instance-scoped sandboxed LuaLaTeX/TikZ compiler and toolchain probe. */
+    readonly latexCompiler: CourseLatexCompiler;
     /**
      * @param ctx - owning Cordis context.
      * @param config - validated plugin limits; defaults to {@link DEFAULT_COURSE_CONFIG}.
      */
     constructor(ctx: Context, config?: CourseConfig);
-    /** Read resolved validated plugin configuration. */
+    /**
+     * Read resolved validated plugin configuration.
+     * @returns immutable {@link CourseConfig}.
+     */
     getConfig(): CourseConfig;
     private active;
     private assertActive;
@@ -200,6 +206,7 @@ export declare class CourseService extends Service {
      * Enter `PLANNING` from `IDLE` or `COMPLETED` for a new course topic.
      * @param session - target Session.
      * @param input - topic and optional planning goal/target level.
+     * @param callId - optional tool call id for idempotent retries.
      * @returns committed transition result.
      */
     startPlanning(session: Session, input: StartPlanningInput, callId?: string): CourseTransitionResult;
@@ -237,6 +244,7 @@ export declare class CourseService extends Service {
      * Commit a verified outline and transition `PLANNING -> TEACHING`.
      * @param session - target Session.
      * @param input - verified course outline metadata.
+     * @param callId - optional tool call id for idempotent retries.
      * @returns committed transition result.
      */
     commitOutline(session: Session, input: CommitOutlineInput, callId?: string): CourseTransitionResult;
@@ -319,6 +327,7 @@ export declare class CourseService extends Service {
      * Queue one pure spoken Chinese narration beat during `TEACHING`.
      * @param session - target Session.
      * @param input - beat text, sync target, and pacing fields.
+     * @param callId - optional tool call id for idempotent retries.
      * @returns committed transition result.
      */
     speakBeat(session: Session, input: SpeakBeatInput, callId?: string): CourseTransitionResult;
@@ -388,15 +397,37 @@ export declare class CourseService extends Service {
      */
     steerCourse(session: Session, signal: CourseSteeringSignal, note?: string): Promise<CourseTransitionResult>;
     /**
-     * Generate a take-away export artifact (`markdown`, `anki_csv`, or `offline_html`) from the
-     * Session's active course state or a persisted historical `courseId` snapshot.
+     * Probe local LuaLaTeX, TikZ, PGFPlots, `ctex`, `txfonts`, and SVG converter availability.
+     * @param signal - optional cancellation signal.
+     * @returns detected Host LaTeX toolchain snapshot.
+     */
+    getLatexStatus(signal?: AbortSignal): Promise<CourseLatexStatus>;
+    /**
+     * Validate a `tikz_diagram` widget spec and compile its TikZ/PGFPlots source to a
+     * sanitized vector SVG data URL when missing or changed. Reuses `existingSpec`'s
+     * compiled SVG when `(tikzCode, libraries, usePgfplots, borderPt)` are unchanged,
+     * rethrows `COURSE_LATEX_COMPILE_ERROR` so the tutor LLM can self-correct syntax errors,
+     * and degrades gracefully to `source-only` on `COURSE_LATEX_UNAVAILABLE`.
+     * @param rawSpec - incoming validated or merged `tikz_diagram` specification.
+     * @param existingSpec - prior committed widget spec when updating an existing module.
+     * @param signal - optional cancellation signal forwarded to LuaLaTeX.
+     * @returns prepared widget spec and optional degradation advisory.
+     */
+    prepareTikzDiagramSpec(rawSpec: Readonly<Record<string, JsonValue>>, existingSpec?: Readonly<Record<string, JsonValue>>, signal?: AbortSignal): Promise<{
+        readonly spec: Record<string, JsonValue>;
+        readonly advisory?: string;
+    }>;
+    /**
+     * Generate a take-away export artifact (`markdown`, `anki_csv`, `offline_html`, `latex_tex`, or `latex_pdf`)
+     * from the Session's active course state or a persisted historical `courseId` snapshot.
      * @param session - target Session.
      * @param format - desired export format.
      * @param language - optional BCP-47 language tag for localized headings and chrome.
      * @param courseId - optional historical courseId in a multi-course Session.
-     * @returns downloadable filename, MIME type, and file content.
+     * @param signal - optional cancellation signal forwarded to Host LuaLaTeX PDF compilation.
+     * @returns downloadable filename, MIME type, content, and encoding.
      */
-    exportCourse(session: Session, format: CourseExportFormat, language?: string, courseId?: string): CourseExportValue;
+    exportCourse(session: Session, format: CourseExportFormat, language?: string, courseId?: string, signal?: AbortSignal): Promise<CourseExportValue>;
     /**
      * Resolve a historical or active after-class course snapshot for `(sessionId, courseId)`
      * so reopening an older course in a multi-course Session shows that exact course's
@@ -502,6 +533,7 @@ export declare class CourseService extends Service {
      * Complete the active course and transition `TEACHING -> COMPLETED`, preserving the full stage for review.
      * @param session - target Session.
      * @param summary - optional final course summary.
+     * @param callId - optional tool call id for idempotent retries.
      * @returns committed transition result.
      */
     completeCourse(session: Session, summary?: string, callId?: string): CourseTransitionResult;

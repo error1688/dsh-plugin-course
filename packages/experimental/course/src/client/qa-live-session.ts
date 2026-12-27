@@ -26,6 +26,7 @@ import type {
   CourseExportFormat,
   CourseExportValue,
   CourseHistoricalSnapshot,
+  CourseLatexStatus,
   CourseNudgeStalledValue,
   CourseOutlineChapter,
   CourseRaiseHandRequest,
@@ -130,6 +131,7 @@ export interface CourseStageRemoteActions {
     signal?: AbortSignal,
   ) => Promise<RemoteResult<CourseTranscribeVoiceValue>>
   readonly getCoStudyStatus?: () => Promise<RemoteResult<CourseCoStudyStatus>>
+  readonly getLatexStatus?: () => Promise<RemoteResult<CourseLatexStatus>>
   readonly shareCoStudyClassroom?: (
     options?: string | {
       readonly title?: string | undefined
@@ -160,6 +162,8 @@ export interface CourseStageTabInjected {
   readonly ttsStatus?: ObservableSnapshot<CourseTtsStatus> | undefined
   /** Observable Host STT availability mirrored from `course.followSttStatus`. */
   readonly sttStatus?: ObservableSnapshot<CourseSttStatus> | undefined
+  /** Observable Host LuaLaTeX/TikZ toolchain availability snapshot. */
+  readonly latexStatus?: ObservableSnapshot<CourseLatexStatus> | undefined
   /** Shared user audio preferences (voice mode, WSOLA speed, silent mode). */
   readonly audioPreferences?: CourseAudioPreferencesStore | undefined
   /** Whether the account sign-in dialog service (`ctx.accountSignIn`) is currently available. */

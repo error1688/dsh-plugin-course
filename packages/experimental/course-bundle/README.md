@@ -71,7 +71,7 @@ Matches [`@deepseek-ai/dsh-course`](../course/README.md#model-experience); the s
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Standalone voice setting** — because `course-text-to-speech` is isolated from `read-aloud-bundle`, voice selection saved on `read-aloud` does not automatically synchronize with `course-text-to-speech`.
-- **Optional Host services** — `ctx.speechToText`, `ctx.storageDomain`, `ctx.schedule`, and `ctx.liveshareShares` are not bundled here and activate automatically when mounted by the profile.
+- **Optional Host services and TeX Live** — `ctx.speechToText`, `ctx.storageDomain`, `ctx.schedule`, and `ctx.liveshareShares` are not bundled here and activate automatically when mounted by the profile. Compiling `tikz_diagram` SVGs and `latex_pdf` handouts optionally uses host TeX Live (`lualatex`, `ctex`, `txfonts`, `tikz`, `pgfplots`, and `pdftocairo`/`dvisvgm`), degrading to `source-only` and `.tex` export when absent.
 
 -----
 

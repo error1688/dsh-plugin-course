@@ -1,19 +1,29 @@
 /**
  * Pure multi-view projection builders and take-away course exporters
- * (`markdown`, `anki_csv`, and zero-network self-contained `offline_html`).
+ * (`markdown`, `anki_csv`, zero-network self-contained `offline_html`, and `latex_tex`).
  * Zero Node or DOM dependencies so Host exports and Client multi-view tabs share one truth.
  * @module @deepseek-ai/dsh-course/export
  */
 
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { CourseError } from './errors.ts'
+import { exportCourseLatex } from './latex-export.ts'
 import type { CourseExportFormat, CourseExportValue, CourseState, StageModuleKind } from './types.ts'
 import {
   parseMindmapSpec,
   parsePracticeCardsSpec,
   parseRoleplaySpec,
+  parseTikzDiagramSpec,
   parseTimelineSpec,
   parseWhiteboardSpec,
 } from './widget-protocol.ts'
+
+export {
+  convertMarkdownToLatex,
+  escapeLatexText,
+  exportCourseLatex,
+  type CourseLatexExportOptions,
+} from './latex-export.ts'
 
 /** One study flashcard extracted from a course session for review or Anki export. */
 export interface CourseStudyCard {
@@ -55,6 +65,9 @@ interface ExportCopy {
   readonly answerBadge: string
   readonly promptBadge: string
   readonly remoteImageOmitted: (alt: string, url: string) => string
+  readonly tikzEquationsLabel: string
+  readonly tikzAnnotationsLabel: string
+  readonly tikzSourceLabel: string
 }
 
 const EXPORT_COPY_ZH: ExportCopy = {
@@ -125,6 +138,9 @@ const EXPORT_COPY_ZH: ExportCopy = {
       ? `[外部图片未离线加载：${alt}（${url}）]`
       : `[外部图片未离线加载：${url}]`
   ),
+  tikzEquationsLabel: '图示方程',
+  tikzAnnotationsLabel: '坐标与要点标注',
+  tikzSourceLabel: 'TikZ',
 }
 
 const EXPORT_COPY_EN: ExportCopy = {
@@ -174,6 +190,9 @@ const EXPORT_COPY_EN: ExportCopy = {
       ? `[External image omitted offline: ${alt} (${url})]`
       : `[External image omitted offline: ${url}]`
   ),
+  tikzEquationsLabel: 'Plotted equations',
+  tikzAnnotationsLabel: 'Coordinates and callouts',
+  tikzSourceLabel: 'TikZ',
 }
 
 function resolveExportCopy(state: CourseState, language?: string): ExportCopy {
@@ -718,6 +737,23 @@ function formatMathLatexForCard(latex: string): string {
     return trimmed
   }
   return `$${trimmed}$`
+}
+
+function stripOuterMathDelimiters(latex: string): string {
+  const trimmed = latex.trim()
+  if (trimmed.startsWith('$$') && trimmed.endsWith('$$') && trimmed.length > 4) {
+    return trimmed.slice(2, -2).trim()
+  }
+  if (trimmed.startsWith('\\[') && trimmed.endsWith('\\]') && trimmed.length > 4) {
+    return trimmed.slice(2, -2).trim()
+  }
+  if (trimmed.startsWith('\\(') && trimmed.endsWith('\\)') && trimmed.length > 4) {
+    return trimmed.slice(2, -2).trim()
+  }
+  if (trimmed.startsWith('$') && trimmed.endsWith('$') && trimmed.length > 2) {
+    return trimmed.slice(1, -1).trim()
+  }
+  return trimmed
 }
 
 function shiftMarkdownHeadings(markdown: string, minLevel: number): string {
@@ -1401,6 +1437,34 @@ export function exportCourseMarkdown(state: CourseState, language?: string): str
           const pc = parsePracticeCardsSpec(mod.spec)
           if (pc.prompt !== undefined && pc.prompt.length > 0) lines.push(`> ${pc.prompt}`, '')
           lines.push(`- ${copy.deckLabel(pc.deckTitle ?? mod.title, pc.cards.length)}`, '')
+        } else if (mod.widgetType === 'tikz_diagram') {
+          const td = parseTikzDiagramSpec(mod.spec)
+          if (td.caption !== undefined && td.caption.length > 0) {
+            lines.push(td.caption, '')
+          }
+          if (td.compiledSvgDataUrl !== undefined) {
+            lines.push(`![${td.caption ?? mod.title}](${td.compiledSvgDataUrl})`, '')
+          }
+          if (td.equations.length > 0) {
+            lines.push(`**${copy.tikzEquationsLabel}**`, '')
+            for (const eq of td.equations) {
+              lines.push(`$$${stripOuterMathDelimiters(eq)}$$`)
+            }
+            lines.push('')
+          }
+          if (td.annotations.length > 0) {
+            lines.push(`**${copy.tikzAnnotationsLabel}**`, '')
+            for (const ann of td.annotations) {
+              const coord = ann.coordinate !== undefined ? ` (\`${ann.coordinate}\`)` : ''
+              const eq = ann.equation !== undefined ? ` — $${stripOuterMathDelimiters(ann.equation)}$` : ''
+              const note = ann.note !== undefined ? `: ${ann.note}` : ''
+              lines.push(`- **${ann.label}**${coord}${eq}${note}`)
+            }
+            lines.push('')
+          }
+          if (td.tikzCode.trim().length > 0) {
+            lines.push('```latex', td.tikzCode.trim(), '```', '')
+          }
         } else {
           lines.push(copy.widgetFallback(mod.widgetType), '')
         }
@@ -1563,6 +1627,38 @@ function buildOfflineNotesHtml(state: CourseState, copy: ExportCopy): string {
         } else if (mod.widgetType === 'whiteboard') {
           const wb = parseWhiteboardSpec(mod.spec)
           if (wb.prompt) inner.push(`<blockquote>${renderInlineRichHtml(wb.prompt, copy)}</blockquote>`)
+        } else if (mod.widgetType === 'tikz_diagram') {
+          const td = parseTikzDiagramSpec(mod.spec)
+          const figParts: string[] = []
+          if (isOfflineDataImageSrc(td.compiledSvgDataUrl)) {
+            figParts.push(
+              `<img class="note-img" src="${escapeHtml(td.compiledSvgDataUrl)}" alt="${escapeHtml(td.caption ?? mod.title)}">`,
+            )
+          }
+          if (td.caption !== undefined && td.caption.length > 0) {
+            figParts.push(`<figcaption class="muted">${renderInlineRichHtml(td.caption, copy)}</figcaption>`)
+          }
+          if (figParts.length > 0) {
+            inner.push(`<figure class="tikz-figure">${figParts.join('')}</figure>`)
+          }
+          if (td.equations.length > 0) {
+            const eqHtml = td.equations.map(eq => renderLatexToSafeMathMl(stripOuterMathDelimiters(eq), true)).join('')
+            inner.push(`<div class="tikz-equations"><div class="step-label">${escapeHtml(copy.tikzEquationsLabel)}</div>${eqHtml}</div>`)
+          }
+          if (td.annotations.length > 0) {
+            const annItems = td.annotations.map((ann) => {
+              const coord = ann.coordinate !== undefined ? ` <code class="coord-badge">${escapeHtml(ann.coordinate)}</code>` : ''
+              const eq = ann.equation !== undefined ? ` — ${renderLatexToSafeMathMl(stripOuterMathDelimiters(ann.equation), false)}` : ''
+              const note = ann.note !== undefined ? `: ${renderInlineRichHtml(ann.note, copy)}` : ''
+              return `<li><strong>${escapeHtml(ann.label)}</strong>${coord}${eq}${note}</li>`
+            }).join('')
+            inner.push(`<div class="step-label">${escapeHtml(copy.tikzAnnotationsLabel)}</div><ul class="terms">${annItems}</ul>`)
+          }
+          if (td.tikzCode.trim().length > 0) {
+            inner.push(
+              `<details class="tikz-source"><summary>${escapeHtml(copy.tikzSourceLabel)}</summary><pre class="code-block"><code>${escapeHtml(td.tikzCode.trim())}</code></pre></details>`,
+            )
+          }
         } else {
           inner.push(`<p>${renderInlineRichHtml(copy.widgetFallback(mod.widgetType), copy)}</p>`)
         }
@@ -1688,6 +1784,12 @@ main{max-width:920px;margin:20px auto;padding:0 16px 40px}.panel{display:none}.p
 .checklist{list-style:none;padding-left:0}.checklist li{margin:4px 0}
 .muted{color:var(--muted);font-size:13px}
 .media{margin:10px 0}.note-img{max-width:100%;height:auto;border-radius:8px;border:1px solid var(--border);display:block}
+.tikz-figure{margin:12px 0;padding:14px;border:1px solid var(--border);border-radius:10px;background:#fff;text-align:center}
+.tikz-figure .note-img{margin:0 auto}
+.tikz-figure figcaption{margin-top:8px}
+.tikz-equations{margin:10px 0}
+.tikz-source{margin:10px 0}.tikz-source summary{cursor:pointer;font-size:13px;color:var(--muted)}
+.coord-badge{font-size:12px;padding:1px 6px;border-radius:4px;background:var(--soft);color:var(--accent)}
 .remote-img-placeholder{display:inline-block;padding:4px 8px;border-radius:6px;border:1px dashed var(--border);background:var(--bg);color:var(--muted);font-size:13px;word-break:break-all}
 .code-block,.code-out{white-space:pre-wrap;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,monospace;font-size:13px;margin:8px 0;padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border)}
 .math-step{padding:8px 0;border-top:1px solid var(--border)}.math-step:first-of-type{border-top:none}.step-label{font-size:13px;color:var(--muted);margin-bottom:4px}
@@ -1729,12 +1831,13 @@ math.math-inline{font-size:1.03em}
 }
 
 /**
- * Build a complete take-away export artifact in the requested format (`markdown`, `anki_csv`, or `offline_html`).
+ * Build a complete take-away export artifact in the requested format (`markdown`, `anki_csv`, `offline_html`, or `latex_tex`).
+ * `latex_pdf` requires Host LuaLaTeX compilation and throws `CourseError` with `COURSE_LATEX_UNAVAILABLE` synchronously.
  * @param state - projected course state.
  * @param format - target export format.
  * @param language - optional BCP-47 language code for localized notes and offline HTML chrome.
  * @param extraCards - optional persisted session flashcards (e.g. from `learner_memory`).
- * @returns filename, MIME type, and serialized file contents.
+ * @returns filename, MIME type, encoding, and serialized file contents.
  */
 export function buildCourseExportArtifact(
   state: CourseState,
@@ -1762,5 +1865,17 @@ export function buildCourseExportArtifact(
         mimeType: 'text/html;charset=utf-8',
         content: exportCourseOfflineHtml(state, language, extraCards),
       }
+    case 'latex_tex':
+      return {
+        filename: `${slug}-handout.tex`,
+        mimeType: 'text/x-tex;charset=utf-8',
+        content: exportCourseLatex(state, { language, extraCards }),
+        encoding: 'utf8',
+      }
+    case 'latex_pdf':
+      throw new CourseError(
+        'PDF export requires Host LuaLaTeX compilation (call course.exportCourse on the Host).',
+        'COURSE_LATEX_UNAVAILABLE',
+      )
   }
 }

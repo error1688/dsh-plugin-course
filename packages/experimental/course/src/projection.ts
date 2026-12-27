@@ -605,6 +605,17 @@ export function compactCourseStateForRecord(
           ...mod,
           sim: unchangedBundle ? { ...mod.sim, htmlBundle: null } : mod.sim,
         }
+      } else if (mod.kind === 'widget' && mod.widgetType === 'tikz_diagram') {
+        const prevSvg = prevMod?.kind === 'widget'
+          && prevMod.widgetType === 'tikz_diagram'
+          && prevMod.revision === mod.revision
+          ? prevMod.spec['compiledSvgDataUrl']
+          : undefined
+        const nextSvg = mod.spec['compiledSvgDataUrl']
+        const unchangedSvg = typeof prevSvg === 'string' && prevSvg === nextSvg
+        compactModules[modId] = unchangedSvg
+          ? { ...mod, spec: { ...mod.spec, compiledSvgDataUrl: null } }
+          : mod
       } else {
         compactModules[modId] = mod
       }
@@ -701,6 +712,14 @@ function hydrateCompactStage(
         }
         modules[modId] = { ...mod, sim: { ...mod.sim, htmlBundle: prevSim.htmlBundle } }
       }
+    } else if (mod.kind === 'widget' && mod.widgetType === 'tikz_diagram' && mod.spec['compiledSvgDataUrl'] === null) {
+      const prevSvg = prevMod?.kind === 'widget'
+        && prevMod.widgetType === 'tikz_diagram'
+        && prevMod.revision === mod.revision
+        ? prevMod.spec['compiledSvgDataUrl']
+        : undefined
+      if (typeof prevSvg !== 'string') return null
+      modules[modId] = { ...mod, spec: { ...mod.spec, compiledSvgDataUrl: prevSvg } }
     } else {
       modules[modId] = mod
     }

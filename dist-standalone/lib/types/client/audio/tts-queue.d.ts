@@ -134,9 +134,16 @@ export declare class TtsQueue {
     private disposed;
     private snapshotCache;
     constructor(options?: TtsQueueOptions);
-    /** Subscribe to snapshot changes. Returns an unsubscribe disposer. */
+    /**
+     * Subscribe to snapshot changes.
+     * @param listener - callback invoked when the queue snapshot changes.
+     * @returns unsubscribe disposer.
+     */
     subscribe(listener: () => void): () => void;
-    /** Read the current immutable queue snapshot. */
+    /**
+     * Read the current immutable queue snapshot.
+     * @returns current TTS queue snapshot.
+     */
     getSnapshot(): TtsQueueSnapshot;
     /**
      * Read current cache entry count, occupied byte size, and configured byte cap.
@@ -156,7 +163,10 @@ export declare class TtsQueue {
     private emit;
     private isStale;
     private matchesBeatPrefix;
-    /** Replace the beat playlist; stops any running queue if the beat list changed. */
+    /**
+     * Replace the beat playlist; stops any running queue if the beat list changed.
+     * @param beats - ordered beat playlist to load.
+     */
     setBeats(beats: readonly TtsQueueBeat[]): void;
     /**
      * Synchronize a growing live beat list without interrupting active playback when
@@ -166,19 +176,32 @@ export declare class TtsQueue {
      * @param beats - latest ordered beat list from the live projection.
      */
     syncBeats(beats: readonly TtsQueueBeat[]): void;
-    /** Toggle audible voice vs silent word-count timer; drops stale prefetches and immediately mutes active audible playback. */
+    /**
+     * Toggle audible voice vs silent word-count timer; drops stale prefetches and immediately mutes active audible playback.
+     * @param enabled - true to enable audible narration, false for silent timing.
+     */
     setVoiceEnabled(enabled: boolean): void;
     private armLookaheadIfPlaying;
     private invalidateLookaheadPrefetches;
-    /** Update user playback speed multiplier (WSOLA pitch-preserved); invalidates pending lookahead prefetches. */
+    /**
+     * Update user playback speed multiplier (WSOLA pitch-preserved); invalidates pending lookahead prefetches.
+     * @param rate - requested playback speed multiplier.
+     */
     setPlaybackRate(rate: number): void;
-    /** Update default voice preference (`dual` or any TTS voice id); invalidates pending lookahead prefetches. */
+    /**
+     * Update default voice preference (`dual` or any TTS voice id); invalidates pending lookahead prefetches.
+     * @param voice - default voice identifier, or `undefined` to clear.
+     */
     setDefaultVoice(voice: string | undefined): void;
-    /** Start sequential playback from beat `index` (prefetching `index + 1` immediately). */
+    /**
+     * Start sequential playback from beat `index` (prefetching `index + 1` immediately).
+     * @param index - zero-based target beat index.
+     */
     playFrom(index: number): void;
     /**
      * Jump immediately to beat `index`, cancelling active playback and aborting any
      * stale in-flight prefetches that do not match `index`.
+     * @param index - zero-based target beat index.
      */
     jumpTo(index: number): void;
     /**

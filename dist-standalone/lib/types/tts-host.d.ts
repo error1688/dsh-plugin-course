@@ -23,6 +23,7 @@ export declare const STT_RATE_LIMIT_MAX_REQUESTS = 20;
 export declare const STT_RATE_LIMIT_WINDOW_MS = 60000;
 /** Typed rate-limit failure raised when `course.transcribeVoice` exceeds its sliding-window budget. */
 export declare class SttRateLimitError extends CourseError {
+    /** Minimum wait time in milliseconds before the next request fits in the window. */
     readonly retryAfterMs: number;
     /**
      * @param retryAfterMs - minimum wait time in milliseconds before the next request fits in the window.

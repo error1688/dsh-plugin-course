@@ -163,6 +163,8 @@ export interface CourseMultiViewProps extends PropsLocale<typeof NS> {
   readonly onAskAnchor: (anchor: QaAnchor, label: string) => void
   readonly onWidgetAction?: ((event: WidgetActionEvent) => void | Promise<void>) | undefined
   readonly onExport?: ((format: CourseExportFormat) => void | Promise<void>) | undefined
+  /** Whether Host LuaLaTeX PDF export is available for the current stage view. */
+  readonly canExportPdf?: boolean | undefined
 }
 
 function speakerLocaleKey(speaker: BeatSpeaker | undefined): CourseLocaleKey {
@@ -281,6 +283,7 @@ export function CourseMultiView({
   onAskAnchor,
   onWidgetAction,
   onExport,
+  canExportPdf,
   t,
 }: CourseMultiViewProps): ReactNode {
   const [copiedNotes, setCopiedNotes] = useState(false)
@@ -360,6 +363,14 @@ export function CourseMultiView({
     void onExport?.('offline_html')
   }, [onExport])
 
+  const handleExportLatexTex = useCallback(() => {
+    void onExport?.('latex_tex')
+  }, [onExport])
+
+  const handleExportLatexPdf = useCallback(() => {
+    void onExport?.('latex_pdf')
+  }, [onExport])
+
   const handleExportAnki = useCallback(() => {
     void onExport?.('anki_csv')
   }, [onExport])
@@ -387,6 +398,16 @@ export function CourseMultiView({
                   <IconDownloadOutlineRegular size={13} />
                   <span>{t('export.offlineHtml')}</span>
                 </Button>
+                <Button variant="outline" size="sm" data-testid="course-export-latex-tex" onClick={handleExportLatexTex}>
+                  <IconDownloadOutlineRegular size={13} />
+                  <span>{t('export.latexTex')}</span>
+                </Button>
+                {canExportPdf !== false && (
+                  <Button variant="outline" size="sm" data-testid="course-export-latex-pdf" onClick={handleExportLatexPdf}>
+                    <IconDownloadOutlineRegular size={13} />
+                    <span>{t('export.latexPdf')}</span>
+                  </Button>
+                )}
               </>
             )}
           </div>

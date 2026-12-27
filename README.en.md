@@ -14,7 +14,7 @@ It is no longer limited to maths and code. The teacher picks the right tool for 
 
 | Topic | What appears on stage |
 |---|---|
-| Maths, physics | Step-by-step derivations, small demos with sliders |
+| Maths, physics | Step-by-step derivations, precise TikZ vector figures drawn from equations and coordinates, small demos with sliders |
 | Programming, databases | Code you can edit and run right there (Python, JavaScript, TypeScript, SQL and more) |
 | Literature, languages, history | Original text with pronunciation and notes, side-by-side translation, timelines |
 | Textbooks, papers | The PDF or image you drop in, shown on stage while it is explained |
@@ -55,7 +55,7 @@ It is no longer limited to maths and code. The teacher picks the right tool for 
 
 Each lesson can be viewed in several ways:
 
-- **Notes**: tidy notes with pictures, exportable as Markdown or a single HTML file that opens offline.
+- **Notes**: tidy notes with pictures, exportable as Markdown, a single HTML file that opens offline, or a LuaLaTeX-typeset `.tex` source and PDF (ctex for Chinese, txfonts Times math, TikZ vector figures).
 - **Mind map**: the structure of what you learned.
 - **Two-host podcast**: two voices talk the lesson through.
 - **Flashcards**: question/answer cards drawn from the lesson, exportable as a CSV that Anki can import.
@@ -80,10 +80,10 @@ A **Learning Hub** appears in the left sidebar:
 
 ## Install
 
-**DSH `0.4.0-alpha.2` or later 0.4 releases** (current pre-release `v0.7.0-alpha.3`):
+**DSH `0.4.0-alpha.2` or later 0.4 releases** (current pre-release `v0.8.0-alpha.1`):
 
 ```sh
-dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.7.0-alpha.3&path:dist-standalone"
+dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.8.0-alpha.1&path:dist-standalone"
 ```
 
 **DSH `0.4.0-alpha.1` users: use `v0.7.0-alpha.2`; DSH `0.3.0-rc.3` – `0.3.x` users: keep using `v0.6.2`** (DSH 0.4 automatically rejects and rolls back incompatible plugin versions):
@@ -98,7 +98,7 @@ It is enabled right away; nothing else to configure. In DSH 0.4+, pin a full 40-
 
 | Your DSH version | Recommended plugin | Install ref |
 |---|---|---|
-| `0.4.0-alpha.2` and later `0.4.x` | `v0.7.0-alpha.3` (pre-release) | `#v0.7.0-alpha.3&path:dist-standalone` |
+| `0.4.0-alpha.2` and later `0.4.x` | `v0.8.0-alpha.1` (pre-release) | `#v0.8.0-alpha.1&path:dist-standalone` |
 | `0.4.0-alpha.1` | `v0.7.0-alpha.2` (pre-release) | `#v0.7.0-alpha.2&path:dist-standalone` |
 | `0.3.0-rc.3` – `0.3.x` | `v0.6.2` | `#v0.6.2&path:dist-standalone` |
 | `0.3.0-alpha.1` | `v0.5.1` | `#v0.5.1&path:dist-standalone` |
@@ -126,6 +126,7 @@ dsh plugin --profile web remove @deepseek-ai/dsh-course
 
 - Still experimental; the UI and behaviour may change.
 - All web tests run in a real browser, but real cloud voice playback and microphone questions haven't been tried on a real device yet. Please open an issue if something breaks.
+- TikZ vector figures and PDF handouts need TeX Live on your machine (LuaLaTeX, ctex, pgfplots, txfonts, plus `pdftocairo` or `dvisvgm`); without it figures fall back to the equations and TikZ source, and `.tex` export still works.
 - Rust, Go and C/C++ labs need the compiler installed on your machine. For security, host `bash`/`sh` execution is disabled in code labs; labs validate against the mounted stage file/language and clamp default `workspace-write` sessions to `read-only` unless you explicitly grant session permissions.
 - "Study together" (sharing a lesson) needs DSH's separate LiveShare plugin; privileged host execution and Personal Learning Brain mutations are restricted to the host owner.
 
@@ -154,7 +155,7 @@ After changes, regenerate `dist-standalone/` with `packages/experimental/course/
 ## Changelog
 
 - [CHANGELOG.md](CHANGELOG.md)
-- Release notes: [docs/releases/](docs/releases/README.md) (latest pre-release: [v0.7.0-alpha.3](docs/releases/v0.7.0-alpha.3.md) · DSH 0.3 stable: [v0.6.2](docs/releases/v0.6.2.md))
+- Release notes: [docs/releases/](docs/releases/README.md) (latest pre-release: [v0.8.0-alpha.1](docs/releases/v0.8.0-alpha.1.md) · DSH 0.3 stable: [v0.6.2](docs/releases/v0.6.2.md))
 
 ## License
 

@@ -14,7 +14,7 @@
 
 | 想学的 | 舞台上会出现 |
 |---|---|
-| 数学、物理 | 一步步写出的公式推导、能拖参数的小实验 |
+| 数学、物理 | 一步步写出的公式推导、按方程和坐标精确画出的 TikZ 矢量图、能拖参数的小实验 |
 | 编程、数据库 | 能直接改、直接运行的代码（Python、JavaScript、TypeScript、SQL 等） |
 | 语文、外语、历史 | 带拼音和注释的原文、对照译文、时间线 |
 | 读教材、读论文 | 把你拖进来的 PDF 或图片放在舞台上，边看边讲 |
@@ -55,7 +55,7 @@
 
 同一节课可以切换成几种样子看：
 
-- **讲义**：整理好的图文笔记，可以导出成 Markdown 或单个 HTML 文件，断网也能打开。
+- **讲义**：整理好的图文笔记，可以导出成 Markdown、单个 HTML 文件（断网也能打开），或用 LuaLaTeX 排版的 `.tex` 源码和 PDF（中文用 ctex，数学用 txfonts Times 字体，图用 TikZ 矢量绘制）。
 - **思维导图**：这节课的知识结构。
 - **双人播客**：两个声音一问一答，把课讲一遍。
 - **闪卡**：自动提炼的问答卡片，可以导出成 Anki 能导入的 CSV。
@@ -80,10 +80,10 @@
 
 ## 安装
 
-**DSH `0.4.0-alpha.2` 及更新的 0.4 版本**（当前预发布版 `v0.7.0-alpha.3`）：
+**DSH `0.4.0-alpha.2` 及更新的 0.4 版本**（当前预发布版 `v0.8.0-alpha.1`）：
 
 ```sh
-dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.7.0-alpha.3&path:dist-standalone"
+dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.8.0-alpha.1&path:dist-standalone"
 ```
 
 **DSH `0.4.0-alpha.1` 用户请使用 `v0.7.0-alpha.2`，DSH `0.3.0-rc.3` ~ `0.3.x` 用户请继续使用 `v0.6.2`**（DSH 0.4 安装旧版插件会被自动拦截并回滚）：
@@ -92,13 +92,13 @@ dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.7.0-alpha.3&
 dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.6.2&path:dist-standalone"
 ```
 
-装好后自动启用，不用另外配置。在 DSH 0.4+ 中，若希望在插件管理页内通过 Git 直接更新，可将 `#v0.7.0-alpha.3` 替换为对应的完整 40 位提交哈希。
+装好后自动启用，不用另外配置。在 DSH 0.4+ 中，若希望在插件管理页内通过 Git 直接更新，可将 `#v0.8.0-alpha.1` 替换为对应的完整 40 位提交哈希。
 
 ### 版本对照
 
 | 你的 DSH 版本 | 推荐插件版本 | 安装 ref |
 |---|---|---|
-| `0.4.0-alpha.2` 及之后的 `0.4.x` | `v0.7.0-alpha.3`（预发布） | `#v0.7.0-alpha.3&path:dist-standalone` |
+| `0.4.0-alpha.2` 及之后的 `0.4.x` | `v0.8.0-alpha.1`（预发布） | `#v0.8.0-alpha.1&path:dist-standalone` |
 | `0.4.0-alpha.1` | `v0.7.0-alpha.2`（预发布） | `#v0.7.0-alpha.2&path:dist-standalone` |
 | `0.3.0-rc.3` ~ `0.3.x` | `v0.6.2` | `#v0.6.2&path:dist-standalone` |
 | `0.3.0-alpha.1` | `v0.5.1` | `#v0.5.1&path:dist-standalone` |
@@ -126,6 +126,7 @@ dsh plugin --profile web remove @deepseek-ai/dsh-course
 
 - 还在实验阶段，界面和行为之后可能会改。
 - 网页端的自动化测试都在真实浏览器里跑过，但真实的云端语音播放和麦克风提问还没在真机上试过。遇到问题欢迎提 Issue。
+- TikZ 矢量图和 PDF 讲义需要你电脑上装了 TeX Live（LuaLaTeX、ctex、pgfplots、txfonts，以及 `pdftocairo` 或 `dvisvgm`）；没装时图会退回显示方程和 TikZ 源码，`.tex` 导出不受影响。
 - 代码实操里 Rust、Go、C/C++ 需要你电脑上装了对应的编译器；出于安全限制，代码实操不支持直接运行 `bash`/`sh`，默认以只读沙箱执行（遵循当前会话的权限设置），仅允许运行当前舞台已挂载的代码实验。
 - "一起学"（把课堂分享给别人）需要另外安装 DSH 的 LiveShare 插件；观看者仅可查看和听讲，宿主执行与学习大脑写入均限房主本人。
 
@@ -154,7 +155,7 @@ pnpm install
 ## 更新日志
 
 - [CHANGELOG.md](CHANGELOG.md)
-- 各版本说明：[docs/releases/](docs/releases/README.md)（最新预发布：[v0.7.0-alpha.3](docs/releases/v0.7.0-alpha.3.md) · DSH 0.3 稳定版：[v0.6.2](docs/releases/v0.6.2.md)）
+- 各版本说明：[docs/releases/](docs/releases/README.md)（最新预发布：[v0.8.0-alpha.1](docs/releases/v0.8.0-alpha.1.md) · DSH 0.3 稳定版：[v0.6.2](docs/releases/v0.6.2.md)）
 
 ## 许可
 

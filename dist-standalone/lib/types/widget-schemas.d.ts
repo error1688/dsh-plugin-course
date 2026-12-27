@@ -1,6 +1,6 @@
 /**
  * Host-side strict Zod v4 schemas and patch validators for Wave 1 declarative
- * Micro-Widgets (`whiteboard`, `mindmap`, `timeline`, `practice_cards`, `roleplay_stage`).
+ * Micro-Widgets (`whiteboard`, `mindmap`, `timeline`, `practice_cards`, `roleplay_stage`, `tikz_diagram`).
  * Kept Host-only so the browser Client bundle never pulls in Zod runtime overhead.
  * @module @deepseek-ai/dsh-course/widget-schemas
  */
@@ -249,6 +249,67 @@ export declare const roleplaySpecSchema: z.ZodObject<{
         done: z.ZodOptional<z.ZodBoolean>;
     }, z.core.$strict>>>;
     suggestedReplies: z.ZodOptional<z.ZodArray<z.ZodString>>;
+}, z.core.$strict>;
+/** Strict Zod v4 schema for `tikz_diagram` widget specs. */
+export declare const tikzDiagramSpecSchema: z.ZodObject<{
+    tikzCode: z.ZodString;
+    libraries: z.ZodOptional<z.ZodArray<z.ZodEnum<{
+        "3d": "3d";
+        angles: "angles";
+        arrows: "arrows";
+        "arrows.meta": "arrows.meta";
+        automata: "automata";
+        babel: "babel";
+        backgrounds: "backgrounds";
+        bending: "bending";
+        calc: "calc";
+        "circuits.ee.IEC": "circuits.ee.IEC";
+        "circuits.logic.US": "circuits.logic.US";
+        datavisualization: "datavisualization";
+        "decorations.markings": "decorations.markings";
+        "decorations.pathmorphing": "decorations.pathmorphing";
+        "decorations.pathreplacing": "decorations.pathreplacing";
+        fit: "fit";
+        fpu: "fpu";
+        graphs: "graphs";
+        intersections: "intersections";
+        math: "math";
+        matrix: "matrix";
+        mindmap: "mindmap";
+        patterns: "patterns";
+        "patterns.meta": "patterns.meta";
+        petri: "petri";
+        positioning: "positioning";
+        quotes: "quotes";
+        shadows: "shadows";
+        "shapes.arrows": "shapes.arrows";
+        "shapes.geometric": "shapes.geometric";
+        "shapes.misc": "shapes.misc";
+        spy: "spy";
+        trees: "trees";
+    }>>>;
+    usePgfplots: z.ZodOptional<z.ZodBoolean>;
+    borderPt: z.ZodOptional<z.ZodNumber>;
+    caption: z.ZodOptional<z.ZodString>;
+    equations: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    annotations: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        label: z.ZodString;
+        coordinate: z.ZodOptional<z.ZodString>;
+        equation: z.ZodOptional<z.ZodString>;
+        note: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>>>;
+    highlightAnnotationId: z.ZodOptional<z.ZodString>;
+    compiledSvgDataUrl: z.ZodOptional<z.ZodString>;
+    svgWidth: z.ZodOptional<z.ZodNumber>;
+    svgHeight: z.ZodOptional<z.ZodNumber>;
+    renderStatus: z.ZodOptional<z.ZodEnum<{
+        compiled: "compiled";
+        error: "error";
+        "source-only": "source-only";
+    }>>;
+    renderNotice: z.ZodOptional<z.ZodString>;
+    usedCtex: z.ZodOptional<z.ZodBoolean>;
 }, z.core.$strict>;
 /**
  * Strictly validate a widget specification on the Host when `widgetType` is one of

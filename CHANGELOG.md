@@ -7,6 +7,27 @@
 
 ## [Unreleased]
 
+## [0.8.0-alpha.1] - 2026-12-27
+
+> 预发布 · 兼容 DSH `^0.4.0-alpha.2`（Node `^24.22.3 || >=26.13.1`）· 独立包安装：Tag `v0.8.0-alpha.1` · DSH 0.4.0-alpha.1 用户请使用 `v0.7.0-alpha.2`，DSH 0.3.x 用户请继续使用 `v0.6.2` · [Release 说明](docs/releases/v0.8.0-alpha.1.md)
+
+### 新功能
+
+- `tikz_diagram` 舞台组件：按坐标和方程写 TikZ / PGFPlots，宿主用 LuaLaTeX（ctex 中文、txfonts Times 数学）编译成矢量 SVG；无 TeX 时退回显示方程和源码。
+- LaTeX `.tex` 与 PDF 讲义导出（PDF 由宿主编译，仅房主可用）。
+
+### 安全
+
+- `--no-shell-escape`、受限文件读写、静态拒绝 `\directlua` / `luacode` 等原语；SVG 输出清洗。
+
+### 修复
+
+- 修复 SVG 因 `<pageSet>` 在浏览器空白、英文讲义 `·` 乱码、代码输出框溢出。
+
+### 测试
+
+- 单元测试 323 → 370；无 key Web E2E 9/9；CI 安装 TeX Live 以运行真实编译测试。
+
 ## [0.7.0-alpha.3] - 2026-12-27
 
 > 预发布 · 兼容 DSH `^0.4.0-alpha.2`（Node `^24.22.3 || >=26.13.1`）· 独立包安装：Tag `v0.7.0-alpha.3` · DSH 0.4.0-alpha.1 用户请使用 `v0.7.0-alpha.2`，DSH 0.3.x 用户请继续使用 `v0.6.2` · [Release 说明](docs/releases/v0.7.0-alpha.3.md)
@@ -256,7 +277,8 @@
 - **实时 RPC、举手答疑与流式语音**：接入 Typert `@Remote`（`CourseRemoteController`）、`/course` 命令、独立侧栏子会话 Q&A Fork、N+1 节拍预取、流式 PCM 播放与三层语音回退（DeepSeek 云端语音 → 浏览器朗读 → 静音字幕节奏）。
 - **多语言、隔离 Bundle 与独立分发包**：内置 8 种界面语言（`zh`/`en`/`ja`/`es`/`fr`/`de`/`ru`/`pt`）、隔离 `textToSpeech` 的 `course-bundle`（`cordis.patch.yml`）、预构建独立包 `dist-standalone/` 及导出脚本 `export-standalone.ts`，并补齐单元测试与 Web E2E 测试脚本。
 
-[Unreleased]: https://github.com/error1688/dsh-plugin-course/compare/v0.7.0-alpha.3...HEAD
+[Unreleased]: https://github.com/error1688/dsh-plugin-course/compare/v0.8.0-alpha.1...HEAD
+[0.8.0-alpha.1]: https://github.com/error1688/dsh-plugin-course/compare/v0.7.0-alpha.3...v0.8.0-alpha.1
 [0.7.0-alpha.3]: https://github.com/error1688/dsh-plugin-course/compare/v0.7.0-alpha.2...v0.7.0-alpha.3
 [0.7.0-alpha.2]: https://github.com/error1688/dsh-plugin-course/compare/v0.7.0-alpha.1...v0.7.0-alpha.2
 [0.7.0-alpha.1]: https://github.com/error1688/dsh-plugin-course/compare/v0.6.2...v0.7.0-alpha.1

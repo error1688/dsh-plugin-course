@@ -65,6 +65,14 @@ export interface CourseConfig {
   readonly enableLegacyStemTools: boolean
   /** Optional filesystem directory containing user-authored Markdown pedagogy skills (empty string disables). */
   readonly customSkillsDir: string
+  /** Execution timeout in milliseconds for Host LuaLaTeX compilation. */
+  readonly latexCompileTimeoutMs: number
+  /** Maximum UTF-8 byte size for one TikZ snippet. */
+  readonly maxTikzBytes: number
+  /** Maximum byte size for compiled LuaLaTeX SVG or PDF output. */
+  readonly maxLatexOutputBytes: number
+  /** Whether Host LuaLaTeX/TikZ compilation and PDF export are enabled. */
+  readonly enableLatexCompiler: boolean
 }
 
 /** Artifact category verified or prepared before teaching begins. */
@@ -114,7 +122,7 @@ export interface CourseSteeringEntry {
 }
 
 /** Exportable take-away artifact formats generated from a course projection. */
-export type CourseExportFormat = 'markdown' | 'anki_csv' | 'offline_html'
+export type CourseExportFormat = 'markdown' | 'anki_csv' | 'offline_html' | 'latex_tex' | 'latex_pdf'
 
 /** Switchable multi-view projections over the same course session event stream. */
 export type CourseStageViewMode = 'theater' | 'notes' | 'mindmap' | 'audio' | 'flashcards'
@@ -1059,6 +1067,21 @@ export interface CourseExportValue {
   readonly filename: string
   readonly mimeType: string
   readonly content: string
+  /** Content encoding of `content` (`utf8` when omitted). */
+  readonly encoding?: 'utf8' | 'base64'
+}
+
+/** Host LuaLaTeX/TikZ toolchain availability snapshot reported to the Course Client. */
+export interface CourseLatexStatus {
+  readonly enabled: boolean
+  readonly available: boolean
+  readonly lualatex: boolean
+  readonly ctex: boolean
+  readonly txfonts: boolean
+  readonly tikz: boolean
+  readonly pgfplots: boolean
+  readonly svgConverter: 'pdftocairo' | 'dvisvgm' | null
+  readonly missingComponents: readonly string[]
 }
 
 /** Wire status snapshot reporting Host `ctx.speechToText` availability to the Course Client. */
@@ -1457,6 +1480,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'course/owner-only': { readonly method: string }
     /** Rate limit exceeded on a billable or resource-intensive course Remote method. */
     'course/rate-limited': { readonly retryAfterMs: number; readonly reason: string }
+    /** Host LuaLaTeX compilation failed or the toolchain is unavailable. */
+    'course/latex-failed': { readonly code: string; readonly reason: string }
   }
 }
 

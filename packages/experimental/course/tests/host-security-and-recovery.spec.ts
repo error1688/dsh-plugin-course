@@ -612,7 +612,7 @@ describe('Multi-course historical snapshot, startedAtSeq, stalled-course recover
       sessionId,
       format: 'markdown',
       courseId: 'course-fourier',
-    })
+    }, new AbortController().signal)
     expect(oldMd.content).toContain('Fourier Analysis')
     expect(oldMd.content).not.toContain('Eigenvectors Visualized')
 
@@ -658,7 +658,7 @@ describe('Multi-course historical snapshot, startedAtSeq, stalled-course recover
       sessionId,
       format: 'anki_csv',
       courseId: 'other-course',
-    })
+    }, new AbortController().signal)
     expect(exported.content).not.toContain('Secret Session A Front')
     expect(exported.content).not.toContain('Secret Session A Back')
   })

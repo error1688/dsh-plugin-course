@@ -12,7 +12,7 @@ import type { SessionProviderComponent } from '@deepseek-ai/dsh-client-ui-slots/
 import type { AssistantMessage } from '@deepseek-ai/dsh-llm/types';
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import type { RemoteResult, RemoteStreamHandle } from '@deepseek-ai/dsh-typert-protocol';
-import type { CourseBeatAudioFrame, CourseBrainSnapshot, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseExportFormat, CourseExportValue, CourseHistoricalSnapshot, CourseNudgeStalledValue, CourseOutlineChapter, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseRunLabRequest, CourseRunLabValue, CourseStartRequest, CourseSteeringSignal, CourseSttStatus, CourseSubmitLabRequest, CourseSubmitWidgetActionRequest, CourseSubmitWidgetActionValue, CourseSynthesizeBeatRequest, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTtsStatus, PedagogyMode } from '../types.ts';
+import type { CourseBeatAudioFrame, CourseBrainSnapshot, CourseCoStudyShareInfo, CourseCoStudyStatus, CourseExportFormat, CourseExportValue, CourseHistoricalSnapshot, CourseLatexStatus, CourseNudgeStalledValue, CourseOutlineChapter, CourseRaiseHandRequest, CourseRaiseHandValue, CourseRemoteTransitionValue, CourseRunLabRequest, CourseRunLabValue, CourseStartRequest, CourseSteeringSignal, CourseSttStatus, CourseSubmitLabRequest, CourseSubmitWidgetActionRequest, CourseSubmitWidgetActionValue, CourseSynthesizeBeatRequest, CourseTranscribeVoiceRequest, CourseTranscribeVoiceValue, CourseTtsStatus, PedagogyMode } from '../types.ts';
 import type { CourseAudioPreferencesStore } from './audio/audio-preferences.ts';
 import type { CourseAudioOutput } from './audio/pcm-stream-player.ts';
 /** Child slot name rendered inside `<SessionProvider>` to mount the native Conversation UI. */
@@ -54,6 +54,7 @@ export interface CourseStageRemoteActions {
     readonly nudgeStalledCourse?: () => Promise<RemoteResult<CourseNudgeStalledValue>>;
     readonly transcribeVoice?: (request: CourseTranscribeVoiceRequest, signal?: AbortSignal) => Promise<RemoteResult<CourseTranscribeVoiceValue>>;
     readonly getCoStudyStatus?: () => Promise<RemoteResult<CourseCoStudyStatus>>;
+    readonly getLatexStatus?: () => Promise<RemoteResult<CourseLatexStatus>>;
     readonly shareCoStudyClassroom?: (options?: string | {
         readonly title?: string | undefined;
         readonly ttlMinutes?: number | undefined;
@@ -80,6 +81,8 @@ export interface CourseStageTabInjected {
     readonly ttsStatus?: ObservableSnapshot<CourseTtsStatus> | undefined;
     /** Observable Host STT availability mirrored from `course.followSttStatus`. */
     readonly sttStatus?: ObservableSnapshot<CourseSttStatus> | undefined;
+    /** Observable Host LuaLaTeX/TikZ toolchain availability snapshot. */
+    readonly latexStatus?: ObservableSnapshot<CourseLatexStatus> | undefined;
     /** Shared user audio preferences (voice mode, WSOLA speed, silent mode). */
     readonly audioPreferences?: CourseAudioPreferencesStore | undefined;
     /** Whether the account sign-in dialog service (`ctx.accountSignIn`) is currently available. */

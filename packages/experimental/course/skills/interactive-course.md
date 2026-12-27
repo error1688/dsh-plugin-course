@@ -33,6 +33,7 @@ Keep the core tool surface stable and lean; activate the matching bundled pedago
      - `widget_type: "timeline"` — Multi-track causal timeline (`orientation`, `tracks`, `eras`, `events`, `causalLinks`, `activeEventId`, `quizMode`: `explore|sort`; supports `spec_patch.upsertEvents` / `upsertCausalLinks`).
      - `widget_type: "practice_cards"` — 5-in-1 cognitive drill deck (`cards` with `kind`: `flashcard | drag_sort | matching | categorize | cloze_matrix`; supports `spec_patch.upsertCards`, `activeCardId`, `revealCardId`).
      - `widget_type: "roleplay_stage"` — Bilingual dialogue theater (`sceneTitle`, `setting`, `backdropStyle`, `learnerRole`, `partnerRole`, `turns`, `phrasebook`, `objectives`, `suggestedReplies`; supports `spec_patch.appendTurns`, `updateObjectives`).
+     - `widget_type: "tikz_diagram"` — Precision coordinate and equation vector diagrams compiled on the Host with LuaLaTeX + `ctex` + `txfonts` Times math + TikZ/PGFPlots (`tikzCode`, optional allowlisted `libraries`, `usePgfplots`, `borderPt`, `caption`, `equations`, `annotations`, `highlightAnnotationId`; supports `spec_patch.tikzCode`, `libraries`, `usePgfplots`, `caption`, `equations`, `upsertAnnotations`, `highlightAnnotationId`; gracefully falls back to `source-only` when TeX Live is absent and returns actionable `COURSE_LATEX_COMPILE_ERROR` diagnostics on syntax errors so you can self-correct).
    - **`kind: "canvas"`**: Markdown + KaTeX + structured `blocks` (`heading | prose | comparison | callout | quote | media`) + clickable term `annotations`.
    - **`kind: "lab"`**: Multi-language coding workshop (`observe | editable | fill-blank | diff`) with one-click Run and Submit-to-tutor.
    - **`kind: "source"`**: Grounded PDF/Office/image/web material side-by-side (`keep_existing: true`, `layout: "split-horizontal"`).
@@ -59,6 +60,9 @@ Keep the core tool surface stable and lean; activate the matching bundled pedago
 
 // roleplay_stage (bilingual theater)
 { "sceneTitle": "Tokyo Cafe", "setting": "Ordering coffee politely", "backdropStyle": "cafe", "learnerRole": { "name": "Alex", "role": "Traveler", "goal": "Order iced latte" }, "partnerRole": { "name": "Yuki", "role": "Barista" }, "turns": [{ "id": "t1", "speaker": "partner", "text": "いらっしゃいませ！ご注文はお決まりですか？", "translation": "Welcome! Are you ready to order?" }], "objectives": [{ "id": "o1", "label": "Order a drink politely", "done": false }] }
+
+// tikz_diagram (precision coordinate/equation figure compiled via LuaLaTeX + ctex + txfonts)
+{ "tikzCode": "\\begin{tikzpicture}[scale=1.1]\n  \\draw[->] (-0.5,0) -- (3.5,0) node[right] {$x$};\n  \\draw[->] (0,-0.5) -- (0,3.2) node[above] {$y$};\n  \\draw[thick,blue,domain=0:1.7,smooth] plot (\\x,{\\x*\\x}) node[right] {$y=x^2$};\n  \\coordinate (P) at (1,1);\n  \\fill (P) circle (2pt) node[above left] {切点 $P(1,1)$};\n  \\draw[dashed,red] (0.2,-0.6) -- (2,3) node[right] {切线 $y=2x-1$};\n\\end{tikzpicture}", "libraries": ["arrows.meta", "calc", "angles", "quotes"], "caption": "抛物线 $y=x^2$ 在 $P(1,1)$ 处的切线", "equations": ["y = x^2", "y' = 2x \\implies y = 2x - 1"], "annotations": [{ "id": "p", "label": "切点 P", "coordinate": "(1,1)", "equation": "y'(1)=2" }] }
 ```
 
 ## 4. Minimal Reusable `window.DshSim` Creative Studio Template

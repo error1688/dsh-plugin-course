@@ -109,6 +109,11 @@ jobs:
         working-directory: dsh
         run: pnpm exec tsx scripts/verify-cordis-service-keys.ts
 
+      - name: Install LuaLaTeX toolchain for TikZ / PDF integration tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends texlive-luatex texlive-lang-chinese texlive-pictures texlive-latex-recommended texlive-fonts-recommended tex-gyre fonts-urw-base35 poppler-utils
+
       - name: Run course unit and integration tests
         working-directory: dsh
         run: pnpm exec vitest run packages/experimental/course/tests

@@ -237,15 +237,29 @@ export function pedagogyModeLabelKey(mode: PedagogyMode): CourseLocaleKey {
   return PEDAGOGY_MODES.find(item => item.id === mode)?.labelKey ?? 'mode.lecture'
 }
 
+function decodeBase64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
+  const binary = globalThis.atob(base64.replace(/\s+/g, ''))
+  const buffer = new ArrayBuffer(binary.length)
+  const bytes = new Uint8Array(buffer)
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  return bytes
+}
+
 /**
  * Trigger an immediate browser file download for an exported course artifact.
- * @param artifact - exported file content, MIME type, and filename.
+ * Decodes `encoding: 'base64'` payloads into binary bytes so PDF/SVG downloads remain valid.
+ * @param artifact - exported file content, MIME type, encoding, and filename.
  */
 export function triggerBrowserDownload(artifact: CourseExportValue): void {
   if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
     return
   }
-  const blob = new Blob([artifact.content], { type: artifact.mimeType })
+  const payload = artifact.encoding === 'base64'
+    ? decodeBase64ToBytes(artifact.content)
+    : artifact.content
+  const blob = new Blob([payload], { type: artifact.mimeType })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url

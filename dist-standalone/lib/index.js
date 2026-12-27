@@ -1,791 +1,25 @@
 import { Service } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
 import { brandString } from "@deepseek-ai/dsh-brand";
-import { HarnessError, createUserMessage } from "@deepseek-ai/dsh-llm";
+import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { appendPluginRecord, pluginRecordOf } from "@deepseek-ai/dsh-session-store";
 import { z as z$1 } from "zod";
-import { HarnessError as HarnessError$1 } from "@deepseek-ai/dsh-error";
+import { isJsonValue } from "@deepseek-ai/dsh-util-values";
+import { HarnessError } from "@deepseek-ai/dsh-error";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
 import { ToolContextUnavailableError, defineTool } from "@deepseek-ai/dsh-tools";
-import { addAbortListener, once } from "node:events";
-import { emitAgentEvent, installModelSelection } from "@deepseek-ai/dsh-agent";
-import { scopeTarget } from "@deepseek-ai/dsh-scope";
+import { UserQuestionError } from "@deepseek-ai/dsh-user-questions";
+import { installModelSelection } from "@deepseek-ai/dsh-agent";
+import { SessionSeq } from "@deepseek-ai/dsh-session";
+import { addAbortListener } from "node:events";
 import { Remote, RemoteError, TypertRemoteService, principalOf } from "@deepseek-ai/dsh-typert-protocol";
-import { SessionLogOffset, SessionSeq, TOOL_OUTCOME_UNKNOWN } from "@deepseek-ai/dsh-session";
 import { Buffer as Buffer$1 } from "node:buffer";
-//#region ../../util/values/lib/index.js
-/**
-* Lazily scanned view of one JSON object's top-level fields, built from text
-* that may still be streaming or from an already parsed object. Nothing is
-* scanned until a reader asks; the view remembers every question it answered
-* and reports changed answers when the owner refreshes for publication.
-* Used for model tool-call arguments: a row reads the fields it
-* cares about at whatever granularity it displays, at every stage of the call.
-* @module @deepseek-ai/dsh-util-values/src/partial-json
-*/
-const SIMPLE_ESCAPES = {
-	"\"": "\"",
-	"\\": "\\",
-	"/": "/",
-	b: "\b",
-	f: "\f",
-	n: "\n",
-	r: "\r",
-	t: "	"
-};
-const CONTENT_ESCAPE = /[\\\u0000-\u001f]/u;
-function isWhitespace(c) {
-	return c === " " || c === "\n" || c === "\r" || c === "	";
-}
-function isHex(c) {
-	return c >= "0" && c <= "9" || c >= "a" && c <= "f" || c >= "A" && c <= "F";
-}
-(class PartialArguments {
-	/** The view of a call with no arguments available. */
-	static EMPTY = PartialArguments.fromObject({});
-	/**
-	* View finished argument text without scanning it until a reader asks.
-	* @param text - the complete argument JSON text.
-	* @returns a sealed view.
-	*/
-	static fromText(text) {
-		const view = new PartialArguments();
-		view.append(text);
-		view.sealed = true;
-		return view;
-	}
-	/**
-	* View an already parsed argument payload, such as a PTC dispatch object.
-	* @param value - the parsed argument value.
-	* @returns a sealed view; a non-object payload has no fields.
-	*/
-	static fromObject(value) {
-		const view = new PartialArguments();
-		view.object = typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
-		view.sealed = true;
-		return view;
-	}
-	/**
-	* The source: text so far or a parsed object, plus whether it can still grow.
-	* These are the only enumerable fields, so two views over the same source
-	* compare equal structurally however far each has been read.
-	*/
-	chunks = [];
-	object;
-	sealed = false;
-	#ends = [];
-	#size = 0;
-	#consumed = 0;
-	#mode = "root";
-	#escape = false;
-	#keyStart = 0;
-	#keyEscaped = false;
-	#key = "";
-	#current = null;
-	#nestedEnds = [];
-	#nestedInString = false;
-	#invalidAt;
-	#invalidValue = false;
-	#entries = /* @__PURE__ */ new Map();
-	#order = [];
-	#reads = /* @__PURE__ */ new Map();
-	/** Whether this view rejects further appends; does not scan text or register reads. */
-	get isSealed() {
-		return this.sealed;
-	}
-	/** Whether indexing or a content read found invalid JSON; unread value contents are not validated. */
-	get invalid() {
-		this.scan();
-		return this.#mode === "invalid" || this.#invalidValue;
-	}
-	/**
-	* Retain streamed argument text without scanning or comparing observed answers.
-	* @param fragment - the text following every fragment appended before.
-	*/
-	append(fragment) {
-		if (this.sealed) throw new Error("PartialArguments: cannot append to a sealed view");
-		if (fragment.length === 0) return;
-		this.chunks.push(fragment);
-		this.#size += fragment.length;
-		this.#ends.push(this.#size);
-	}
-	/**
-	* Reconcile a streamed prefix with authoritative complete text without joining the fragments.
-	* @param text - the final argument text, which replaces missing or conflicting deltas.
-	* @returns this view sealed with its caches retained when every character matches; otherwise a new sealed view.
-	*/
-	settle(text) {
-		if (this.object !== void 0 || text.length !== this.#size) return PartialArguments.fromText(text);
-		let offset = 0;
-		for (const chunk of this.chunks) {
-			if (!text.startsWith(chunk, offset)) return PartialArguments.fromText(text);
-			offset += chunk.length;
-		}
-		this.chunks = text.length === 0 ? [] : [text];
-		this.#ends = text.length === 0 ? [] : [text.length];
-		this.sealed = true;
-		return this;
-	}
-	/**
-	* Compare observed answers and advance their publication baseline. Unread views remain unscanned.
-	* @returns whether any observed answer changed since its first read or the preceding refresh.
-	*/
-	refresh() {
-		if (this.#reads.size === 0) return false;
-		this.scan();
-		let changed = false;
-		let completions = false;
-		for (const read of this.#reads.values()) {
-			if (read.completion) {
-				completions = true;
-				continue;
-			}
-			changed = this.refreshRead(read) || changed;
-		}
-		if (completions) {
-			for (const read of this.#reads.values()) if (read.completion) changed = this.refreshRead(read) || changed;
-		}
-		if (this.sealed) this.#reads.clear();
-		return changed;
-	}
-	refreshRead(read) {
-		const now = read.answer();
-		if (Object.is(now, read.last)) return false;
-		read.last = now;
-		return true;
-	}
-	/**
-	* Check whether no further fields can arrive.
-	* @returns whether the outer object closed, indexing failed, or the view is sealed; unread values are not validated.
-	*/
-	closed() {
-		return this.remember("closed", "", () => this.closedNow());
-	}
-	/**
-	* List discovered fields in first-appearance order.
-	* @returns top-level keys seen so far, in first-appearance order.
-	*/
-	keys() {
-		return this.remember("keys", "", () => this.keysNow(), (keys) => keys.length);
-	}
-	/**
-	* Check whether a top-level field has appeared.
-	* @param key - argument name.
-	* @returns whether the field has appeared (a string opened or another value began).
-	*/
-	has(key) {
-		return this.remember("has", key, () => this.hasNow(key));
-	}
-	/**
-	* Check whether a field's closing delimiter has arrived, without validating its contents.
-	* @param key - argument name.
-	* @returns whether its delimiter arrived and no content reader has reported an error for this value.
-	*/
-	complete(key) {
-		return this.remember("complete", key, () => this.completeNow(key));
-	}
-	/**
-	* Read string length without materializing its text.
-	* @param key - argument name.
-	* @param options - change granularity for a streaming string.
-	* @returns decoded UTF-16 length of the string field so far; undefined when absent or not a string.
-	*/
-	stringLength(key, options) {
-		const step = Math.max(1, Math.floor(options?.step ?? 1));
-		const offset = options?.offset ?? 0;
-		return this.remember(`length:${step}:${offset}`, key, () => this.lengthNow(key), (length) => length === void 0 ? void 0 : Math.ceil((length + offset) / step));
-	}
-	/**
-	* Check a string against a decoded UTF-16 length limit without materializing it.
-	* @param key - argument name.
-	* @param maxLength - decoded UTF-16 limit, floored to at least zero.
-	* @returns whether the string is longer than the limit; false when absent or not a string.
-	*/
-	stringExceeds(key, maxLength) {
-		const limit = Math.max(0, Math.floor(maxLength));
-		return this.remember(`exceeds:${limit}`, key, () => (this.lengthNow(key, limit + 1) ?? 0) > limit);
-	}
-	/**
-	* Read a decoded string, including a streaming prefix.
-	* @param key - argument name.
-	* @returns the string field's decoded text so far; undefined when absent or not a string.
-	*/
-	text(key) {
-		return this.remember("text", key, () => this.textNow(key));
-	}
-	/**
-	* Read at most the first decoded UTF-16 units of a string.
-	* @param key - argument name.
-	* @param maxLength - maximum decoded UTF-16 length, floored to at least one.
-	* @returns the bounded string prefix; undefined when absent or not a string.
-	*/
-	textPrefix(key, maxLength) {
-		const limit = Math.max(1, Math.floor(maxLength));
-		return this.remember(`prefix:${limit}`, key, () => this.textPrefixNow(key, limit));
-	}
-	/**
-	* Read a completed non-string argument.
-	* @param key - argument name.
-	* @returns the parsed non-string value once it closed; undefined while open, absent, or a string.
-	*/
-	value(key) {
-		return this.remember("value", key, () => this.valueNow(key));
-	}
-	/** Answer a question and, on a streaming view, remember it for change detection. */
-	remember(kind, key, read, comparison) {
-		this.scan();
-		const result = read();
-		if (!this.sealed) {
-			const id = `${kind}/${key}`;
-			if (!this.#reads.has(id)) this.#reads.set(id, {
-				completion: kind === "complete",
-				answer: comparison === void 0 ? read : () => comparison(read()),
-				last: comparison === void 0 ? result : comparison(result)
-			});
-		}
-		return result;
-	}
-	closedNow() {
-		return this.sealed || this.#mode === "closed" || this.#mode === "invalid";
-	}
-	keysNow() {
-		return this.object === void 0 ? this.#order : Object.keys(this.object);
-	}
-	hasNow(key) {
-		return this.object === void 0 ? this.#entries.has(key) : Object.hasOwn(this.object, key);
-	}
-	completeNow(key) {
-		if (this.object !== void 0) return Object.hasOwn(this.object, key);
-		const entry = this.#entries.get(key);
-		return entry !== void 0 && entry.end >= 0 && (entry.kind === "string" ? entry.invalidAt === void 0 : !entry.invalid);
-	}
-	lengthNow(key, limit = Number.POSITIVE_INFINITY) {
-		if (this.object !== void 0) {
-			const field = Object.hasOwn(this.object, key) ? this.object[key] : void 0;
-			return typeof field === "string" ? field.length : void 0;
-		}
-		const entry = this.#entries.get(key);
-		if (entry?.kind !== "string") return void 0;
-		if (entry.text !== void 0 && entry.text.at === entry.end) return entry.text.length;
-		const read = entry.length ??= {
-			at: entry.start,
-			length: 0,
-			text: ""
-		};
-		this.readString(entry, read, limit, false);
-		return read.length;
-	}
-	textNow(key) {
-		if (this.object !== void 0) {
-			const field = Object.hasOwn(this.object, key) ? this.object[key] : void 0;
-			return typeof field === "string" ? field : void 0;
-		}
-		const entry = this.#entries.get(key);
-		if (entry?.kind !== "string") return void 0;
-		if (entry.text === void 0 && entry.end >= 0 && entry.needsDecoding && entry.invalidAt === void 0) {
-			let text;
-			try {
-				text = JSON.parse(`"${this.slice(entry.start, entry.end)}"`);
-			} catch (_error) {}
-			if (text !== void 0) entry.text = {
-				at: entry.end,
-				length: text.length,
-				text
-			};
-		}
-		const read = entry.text ??= {
-			at: entry.start,
-			length: 0,
-			text: ""
-		};
-		this.readString(entry, read, Number.POSITIVE_INFINITY, true);
-		return read.text;
-	}
-	textPrefixNow(key, maxLength) {
-		if (this.object !== void 0) {
-			const field = Object.hasOwn(this.object, key) ? this.object[key] : void 0;
-			return typeof field === "string" ? field.slice(0, maxLength) : void 0;
-		}
-		const entry = this.#entries.get(key);
-		if (entry?.kind !== "string") return void 0;
-		const prefixes = entry.prefixes ??= /* @__PURE__ */ new Map();
-		let read = prefixes.get(maxLength);
-		if (read === void 0) {
-			read = {
-				at: entry.start,
-				length: 0,
-				text: ""
-			};
-			prefixes.set(maxLength, read);
-		}
-		this.readString(entry, read, maxLength, true);
-		return read.text;
-	}
-	valueNow(key) {
-		if (this.object !== void 0) {
-			if (!Object.hasOwn(this.object, key)) return void 0;
-			const field = this.object[key];
-			return typeof field === "string" ? void 0 : field;
-		}
-		const entry = this.#entries.get(key);
-		if (entry?.kind !== "value" || entry.end < 0 || entry.invalid) return void 0;
-		if (entry.parsed === void 0) try {
-			entry.parsed = JSON.parse(this.slice(entry.start, entry.end));
-		} catch (_error) {
-			entry.invalid = true;
-			this.#invalidValue = true;
-		}
-		return entry.parsed;
-	}
-	chunkAt(at) {
-		let low = 0;
-		let high = this.#ends.length;
-		while (low < high) {
-			const mid = low + high >>> 1;
-			if (this.#ends[mid] <= at) low = mid + 1;
-			else high = mid;
-		}
-		return low;
-	}
-	/** Materialize only a requested range, never the cumulative source. */
-	slice(start, end) {
-		if (start >= end) return "";
-		const first = this.chunkAt(start);
-		const last = this.chunkAt(end - 1);
-		const base = first === 0 ? 0 : this.#ends[first - 1];
-		if (first === last) return this.chunks[first].slice(start - base, end - base);
-		const parts = [this.chunks[first].slice(start - base)];
-		for (let i = first + 1; i < last; i++) parts.push(this.chunks[i]);
-		parts.push(this.chunks[last].slice(0, end - this.#ends[last - 1]));
-		return parts.join("");
-	}
-	readString(entry, read, limit, materialize) {
-		const end = Math.min(entry.end < 0 ? this.#consumed : entry.end, entry.invalidAt ?? Number.POSITIVE_INFINITY, this.#invalidAt ?? Number.POSITIVE_INFINITY);
-		if (!entry.needsDecoding) {
-			const length = Math.min(end - read.at, limit - read.length);
-			if (length <= 0) return;
-			if (materialize) read.text += this.slice(read.at, read.at + length);
-			read.at += length;
-			read.length += length;
-			return;
-		}
-		let chunkIndex = this.chunkAt(read.at);
-		while (read.at < end && read.length < limit) {
-			const base = chunkIndex === 0 ? 0 : this.#ends[chunkIndex - 1];
-			const chunk = this.chunks[chunkIndex];
-			const remaining = chunk.slice(read.at - base, Math.min(chunk.length, end - base));
-			const boundary = remaining.search(CONTENT_ESCAPE);
-			const length = Math.min(boundary < 0 ? remaining.length : boundary, limit - read.length);
-			if (length > 0) {
-				if (materialize) read.text += remaining.slice(0, length);
-				read.at += length;
-				read.length += length;
-				if (read.at === base + chunk.length) chunkIndex++;
-				continue;
-			}
-			const type = remaining.length > 1 ? remaining[1] : read.at + 1 < end ? this.chunks[chunkIndex + 1][0] : void 0;
-			let decoded;
-			let width = 2;
-			if (remaining[0] === "\\" && type === void 0 && entry.end < 0) return;
-			if (remaining[0] === "\\" && type === "u") {
-				const hex = this.slice(read.at + 2, Math.min(end, read.at + 6));
-				let valid = true;
-				for (let i = 0; i < hex.length; i++) if (!isHex(hex[i])) valid = false;
-				if (valid) {
-					if (hex.length < 4 && entry.end < 0) return;
-					if (hex.length === 4) decoded = String.fromCharCode(Number.parseInt(hex, 16));
-				}
-				width = 6;
-			} else if (remaining[0] === "\\" && type !== void 0) decoded = SIMPLE_ESCAPES[type];
-			if (decoded === void 0) {
-				entry.invalidAt = read.at;
-				this.#invalidValue = true;
-				return;
-			}
-			if (materialize) read.text += decoded;
-			read.length++;
-			read.at += width;
-			while (chunkIndex < this.chunks.length && read.at >= this.#ends[chunkIndex]) chunkIndex++;
-		}
-	}
-	/** Locate new field ranges without decoding or parsing their contents. */
-	scan() {
-		if (this.object !== void 0 || this.#consumed === this.#size) return;
-		for (let i = this.chunkAt(this.#consumed); i < this.chunks.length && this.#invalidAt === void 0; i++) {
-			const pending = this.chunks[i];
-			const base = i === 0 ? 0 : this.#ends[i - 1];
-			for (let index = this.#consumed - base; index < pending.length && this.#mode !== "invalid"; index++) {
-				if (this.#mode === "string" || this.#mode === "nested" && this.#nestedInString) {
-					const end = this.stringBoundary(pending, index);
-					this.#consumed += end - index;
-					index = end;
-					if (index === pending.length) break;
-				}
-				this.step(pending[index], this.#consumed);
-				this.#consumed++;
-			}
-		}
-	}
-	/** Only raw quotes and their preceding backslash runs can terminate a string. */
-	stringBoundary(fragment, start) {
-		let at = start;
-		while (true) {
-			const quote = fragment.indexOf("\"", at);
-			const end = quote < 0 ? fragment.length : quote;
-			if (this.#mode === "string") {
-				const entry = this.#current;
-				if (!entry.needsDecoding && CONTENT_ESCAPE.test(fragment.slice(at, end))) entry.needsDecoding = true;
-			}
-			let slashStart = end;
-			while (slashStart > at && fragment[slashStart - 1] === "\\") slashStart--;
-			const escaped = (end - slashStart) % 2 === 1 !== (slashStart === at && this.#escape);
-			this.#escape = quote < 0 && escaped;
-			if (quote < 0 || !escaped) return end;
-			at = quote + 1;
-		}
-	}
-	step(c, at) {
-		switch (this.#mode) {
-			case "root":
-				if (isWhitespace(c)) return;
-				if (c === "{") {
-					this.#mode = "key-or-end";
-					return;
-				}
-				this.fail();
-				return;
-			case "key-or-end":
-				if (isWhitespace(c)) return;
-				if (c === "}") {
-					this.#mode = "closed";
-					return;
-				}
-				if (c === "\"") {
-					this.beginKey(at);
-					return;
-				}
-				this.fail();
-				return;
-			case "key-only":
-				if (isWhitespace(c)) return;
-				if (c === "\"") {
-					this.beginKey(at);
-					return;
-				}
-				this.fail();
-				return;
-			case "key":
-				this.stepKey(c, at);
-				return;
-			case "colon":
-				if (isWhitespace(c)) return;
-				if (c === ":") {
-					this.#mode = "value";
-					return;
-				}
-				this.fail();
-				return;
-			case "value":
-				this.beginValue(c, at);
-				return;
-			case "string": {
-				const entry = this.#current;
-				entry.end = at;
-				this.#current = null;
-				this.#mode = "comma-or-end";
-				return;
-			}
-			case "scalar":
-				this.stepScalar(c, at);
-				return;
-			case "nested":
-				this.stepNested(c, at);
-				return;
-			case "comma-or-end":
-				if (isWhitespace(c)) return;
-				if (c === ",") {
-					this.#mode = "key-only";
-					return;
-				}
-				if (c === "}") {
-					this.#mode = "closed";
-					return;
-				}
-				this.fail();
-				return;
-			case "closed":
-				if (isWhitespace(c)) return;
-				this.fail();
-				return;
-			/* v8 ignore next 2 -- scan() stops stepping once the view is invalid. */
-			case "invalid": return;
-			/* v8 ignore next 2 -- Every scanner mode has a handler above. */
-			default: assertNever$1(this.#mode);
-		}
-	}
-	fail() {
-		this.#invalidAt = this.#consumed;
-		this.#mode = "invalid";
-		this.#current = null;
-	}
-	beginKey(at) {
-		this.#mode = "key";
-		this.#keyStart = at + 1;
-		this.#keyEscaped = false;
-		this.#escape = false;
-	}
-	stepKey(c, at) {
-		if (c < " ") {
-			this.fail();
-			return;
-		}
-		if (this.#escape) {
-			this.#escape = false;
-			return;
-		}
-		if (c === "\\") {
-			this.#escape = true;
-			this.#keyEscaped = true;
-			return;
-		}
-		if (c !== "\"") return;
-		const raw = this.slice(this.#keyStart, at);
-		if (this.#keyEscaped) try {
-			this.#key = JSON.parse(`"${raw}"`);
-		} catch (_error) {
-			this.fail();
-			return;
-		}
-		else this.#key = raw;
-		this.#mode = "colon";
-	}
-	open(entry) {
-		if (!this.#entries.has(this.#key)) this.#order.push(this.#key);
-		this.#entries.set(this.#key, entry);
-		this.#current = entry;
-	}
-	beginValue(c, at) {
-		if (isWhitespace(c)) return;
-		if (c === "\"") {
-			this.open({
-				kind: "string",
-				start: at + 1,
-				end: -1,
-				needsDecoding: false,
-				invalidAt: void 0,
-				length: void 0,
-				text: void 0,
-				prefixes: void 0
-			});
-			this.#escape = false;
-			this.#mode = "string";
-			return;
-		}
-		if (c === "}" || c === "," || c === ":" || c === "]") {
-			this.fail();
-			return;
-		}
-		this.open({
-			kind: "value",
-			start: at,
-			end: -1,
-			parsed: void 0,
-			invalid: false
-		});
-		if (c === "{" || c === "[") {
-			this.#mode = "nested";
-			this.#nestedEnds = [c === "{" ? "}" : "]"];
-			this.#nestedInString = false;
-			this.#escape = false;
-			return;
-		}
-		this.#mode = "scalar";
-	}
-	stepScalar(c, at) {
-		if (c !== "," && c !== "}" && !isWhitespace(c)) return;
-		this.closeValue(at);
-		this.#mode = c === "," ? "key-only" : c === "}" ? "closed" : "comma-or-end";
-	}
-	stepNested(c, at) {
-		if (this.#nestedInString) {
-			this.#nestedInString = false;
-			return;
-		}
-		if (c === "\"") {
-			this.#nestedInString = true;
-			return;
-		}
-		if (c === "{" || c === "[") {
-			this.#nestedEnds.push(c === "{" ? "}" : "]");
-			return;
-		}
-		if (c === "}" || c === "]") {
-			if (this.#nestedEnds.pop() !== c) {
-				this.fail();
-				return;
-			}
-			if (this.#nestedEnds.length === 0) {
-				this.closeValue(at + 1);
-				this.#mode = "comma-or-end";
-			}
-		}
-	}
-	closeValue(end) {
-		const entry = this.#current;
-		entry.end = end;
-		this.#current = null;
-	}
-});
-/** Duplicate-install-safe JSON and immutable-value helpers. @module @deepseek-ai/dsh-util-values */
-/**
-* Mark an unreachable closed-union branch.
-* @param value - impossible value; an unhandled typed variant fails at the call site.
-* @param context - optional switch-site label included in the failure message.
-* @returns never; a runtime value that escaped its type always throws.
-*/
-function assertNever$1(value, context) {
-	const rendered = JSON.stringify(value) ?? String(value);
-	throw new Error(`unreachable variant${context ? ` in ${context}` : ""}: ${rendered}`);
-}
-/** Whether a realm-owned intrinsic prototype has a native constructor matching this engine's representation. */
-function hasIntrinsicConstructor(prototype, name) {
-	const constructor = Object.getOwnPropertyDescriptor(prototype, "constructor")?.value;
-	if (typeof constructor !== "function") return false;
-	try {
-		return constructor.name === name && constructor.prototype === prototype && Function.prototype.toString.call(constructor) === Function.prototype.toString.call(name === "Array" ? Array : Object);
-	} catch {
-		return false;
-	}
-}
-/** Whether a candidate is this or another realm's intrinsic `Object.prototype`. */
-function isIntrinsicObjectPrototype(value) {
-	return value === Object.prototype || Object.getPrototypeOf(value) === null && hasIntrinsicConstructor(value, "Object");
-}
-/** Whether an array uses one realm's intrinsic `Array.prototype`, not a subclass or forged prototype. */
-function hasPlainArrayPrototype(value) {
-	const prototype = Object.getPrototypeOf(value);
-	if (prototype === Array.prototype) return true;
-	if (!Array.isArray(prototype) || !hasIntrinsicConstructor(prototype, "Array")) return false;
-	const objectPrototype = Object.getPrototypeOf(prototype);
-	return typeof objectPrototype === "object" && objectPrototype !== null && isIntrinsicObjectPrototype(objectPrototype);
-}
-/** Whether an object is a plain or null-prototype record from any JavaScript realm. */
-function hasPlainObjectPrototype(value) {
-	const prototype = Object.getPrototypeOf(value);
-	return prototype === null || typeof prototype === "object" && isIntrinsicObjectPrototype(prototype);
-}
-/** Return every JSON-visible object key, or reject own data JSON would discard. */
-function enumerableStringKeys(value) {
-	const keys = Reflect.ownKeys(value);
-	if (keys.some((key) => typeof key !== "string" || !Object.prototype.propertyIsEnumerable.call(value, key))) return void 0;
-	return keys;
-}
-/** Validate lossless JSON iteratively, optionally materializing a detached snapshot. */
-function walkJsonValue(value, detach) {
-	const ancestors = /* @__PURE__ */ new Set();
-	let root;
-	let parent;
-	const assign = (item) => {
-		if (parent === void 0) {
-			if (detach) root = item;
-		} else if (parent.kind === "array") {
-			if (parent.target !== void 0) parent.target[parent.key] = item;
-		} else if (parent.target !== void 0) Object.defineProperty(parent.target, parent.key, {
-			value: item,
-			enumerable: true,
-			configurable: true,
-			writable: true
-		});
-	};
-	const frames = [];
-	let current = value;
-	for (;;) {
-		if (current === null) assign(null);
-		else if (typeof current === "boolean" || typeof current === "string") assign(current);
-		else if (typeof current === "number") {
-			if (!Number.isFinite(current) || Object.is(current, -0)) return void 0;
-			assign(current);
-		} else {
-			if (typeof current !== "object") return void 0;
-			if (ancestors.has(current)) return void 0;
-			if (Array.isArray(current)) {
-				if (!hasPlainArrayPrototype(current)) return void 0;
-				const length = current.length;
-				if (Reflect.ownKeys(current).length !== length + 1) return void 0;
-				const target = detach ? [] : void 0;
-				if (target !== void 0) assign(target);
-				let indices;
-				if (!Number.isInteger(length)) {
-					indices = [];
-					for (let index = length - 1; index >= 0; index--) indices.push(index);
-				}
-				frames.push({
-					kind: "array",
-					source: current,
-					length: indices?.length ?? length,
-					index: 0,
-					key: 0,
-					indices,
-					target
-				});
-			} else {
-				if (!hasPlainObjectPrototype(current)) return void 0;
-				const keys = enumerableStringKeys(current);
-				if (keys === void 0) return void 0;
-				const target = detach ? {} : void 0;
-				if (target !== void 0) assign(target);
-				frames.push({
-					kind: "object",
-					source: current,
-					keys,
-					index: 0,
-					key: "",
-					target
-				});
-			}
-			ancestors.add(current);
-		}
-		for (;;) {
-			const frame = frames.at(-1);
-			if (frame === void 0) return detach ? root : true;
-			const length = frame.kind === "array" ? frame.length : frame.keys.length;
-			if (frame.index >= length) {
-				ancestors.delete(frame.source);
-				frames.pop();
-				continue;
-			}
-			const index = frame.index++;
-			parent = frame;
-			if (frame.kind === "array") {
-				const key = frame.indices === void 0 ? index : frame.indices[frame.indices.length - index - 1];
-				/* v8 ignore next -- the loop is bounded by the captured index count. */
-				if (key === void 0) return void 0;
-				if (!Object.prototype.hasOwnProperty.call(frame.source, key)) return void 0;
-				frame.key = key;
-				current = frame.source[key];
-			} else {
-				const key = frame.keys[index];
-				/* v8 ignore next -- the loop is bounded by the captured key count. */
-				if (key === void 0) return void 0;
-				frame.key = key;
-				current = frame.source[key];
-			}
-			break;
-		}
-	}
-}
-/**
-* Test the same lossless JSON rules as {@link snapshotJsonValue} without detaching the value.
-* @param value - candidate value to test.
-* @returns whether the value survives a JSON round trip without loss.
-*/
-function isJsonValue(value) {
-	return walkJsonValue(value, false) === true;
-}
-//#endregion
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 //#region lib/types/projection.js
 /**
 * Session projection for `@deepseek-ai/dsh-course`, folding committed
@@ -1395,6 +629,16 @@ function compactCourseStateForRecord(previous, next) {
 						htmlBundle: null
 					} : mod.sim
 				};
+			} else if (mod.kind === "widget" && mod.widgetType === "tikz_diagram") {
+				const prevSvg = prevMod?.kind === "widget" && prevMod.widgetType === "tikz_diagram" && prevMod.revision === mod.revision ? prevMod.spec["compiledSvgDataUrl"] : void 0;
+				const nextSvg = mod.spec["compiledSvgDataUrl"];
+				compactModules[modId] = typeof prevSvg === "string" && prevSvg === nextSvg ? {
+					...mod,
+					spec: {
+						...mod.spec,
+						compiledSvgDataUrl: null
+					}
+				} : mod;
 			} else compactModules[modId] = mod;
 		}
 		compactStage = {
@@ -1480,7 +724,17 @@ function hydrateCompactStage(previous, compactStage) {
 				}
 			};
 		}
-		else modules[modId] = mod;
+		else if (mod.kind === "widget" && mod.widgetType === "tikz_diagram" && mod.spec["compiledSvgDataUrl"] === null) {
+			const prevSvg = prevMod?.kind === "widget" && prevMod.widgetType === "tikz_diagram" && prevMod.revision === mod.revision ? prevMod.spec["compiledSvgDataUrl"] : void 0;
+			if (typeof prevSvg !== "string") return null;
+			modules[modId] = {
+				...mod,
+				spec: {
+					...mod.spec,
+					compiledSvgDataUrl: prevSvg
+				}
+			};
+		} else modules[modId] = mod;
 	}
 	return {
 		layout: compactStage.layout,
@@ -1672,7 +926,7 @@ function assertNever(value, label) {
 * @module @deepseek-ai/dsh-course/errors
 */
 /** Typed failure owned by `@deepseek-ai/dsh-course`. */
-var CourseError = class extends HarnessError$1 {
+var CourseError = class extends HarnessError {
 	code;
 	/**
 	* @param message - actionable description of the violated invariant.
@@ -2298,10 +1552,49 @@ const COURSE_WAVE1_WIDGET_TYPES = [
 	"mindmap",
 	"timeline",
 	"practice_cards",
-	"roleplay_stage"
+	"roleplay_stage",
+	"tikz_diagram"
 ];
 /** Maximum UTF-8 byte length for a base64-encoded widget snapshot image (4 MiB). */
 const WIDGET_SNAPSHOT_MAX_BYTES = 4 * 1024 * 1024;
+/** Safe TikZ library identifiers permitted inside `\usetikzlibrary{...}`. */
+const TIKZ_ALLOWED_LIBRARIES = [
+	"arrows.meta",
+	"arrows",
+	"calc",
+	"angles",
+	"quotes",
+	"positioning",
+	"decorations.markings",
+	"decorations.pathreplacing",
+	"decorations.pathmorphing",
+	"patterns",
+	"patterns.meta",
+	"intersections",
+	"shapes.geometric",
+	"shapes.arrows",
+	"shapes.misc",
+	"backgrounds",
+	"fit",
+	"matrix",
+	"trees",
+	"graphs",
+	"mindmap",
+	"shadows",
+	"bending",
+	"3d",
+	"babel",
+	"math",
+	"fpu",
+	"spy",
+	"circuits.ee.IEC",
+	"circuits.logic.US",
+	"automata",
+	"petri",
+	"datavisualization"
+];
+const TIKZ_ALLOWED_LIBRARY_SET = new Set(TIKZ_ALLOWED_LIBRARIES);
+const SVG_DATA_URL_PREFIX = "data:image/svg+xml;base64,";
 /**
 * Check whether a widget type string is one of the built-in Wave 1 micro-widgets.
 * @param value - candidate widget type identifier.
@@ -2846,6 +2139,67 @@ function parseRoleplaySpec(raw) {
 		suggestedReplies
 	};
 }
+/**
+* Parse a raw JSON object into a normalized {@link TikzDiagramWidgetSpec}.
+* Filters `libraries` against {@link TIKZ_ALLOWED_LIBRARIES}, clamps `borderPt`
+* to `[0, 48]` (default `6`), and accepts `compiledSvgDataUrl` only when it starts
+* with `data:image/svg+xml;base64,`.
+* @param raw - raw JSON specification stored on a widget stage module.
+* @returns normalized TikZ diagram specification.
+*/
+function parseTikzDiagramSpec(raw) {
+	const tikzCode = readString(raw, "tikzCode") ?? "";
+	const libraries = [];
+	for (const lib of readStringArray(raw, "libraries")) if (TIKZ_ALLOWED_LIBRARY_SET.has(lib) && !libraries.includes(lib)) libraries.push(lib);
+	const usePgfplots = readBoolean(raw, "usePgfplots") ?? false;
+	const borderPt = Math.max(0, Math.min(48, readNumber(raw, "borderPt") ?? 6));
+	const caption = readString(raw, "caption");
+	const equations = readStringArray(raw, "equations");
+	const annotations = [];
+	if (Array.isArray(raw["annotations"])) for (const item of raw["annotations"]) {
+		if (!isJsonRecord(item)) continue;
+		const id = readString(item, "id");
+		const label = readString(item, "label");
+		if (id === void 0 || label === void 0) continue;
+		const coordinate = readString(item, "coordinate");
+		const equation = readString(item, "equation");
+		const note = readString(item, "note");
+		annotations.push({
+			id,
+			label,
+			...coordinate === void 0 ? {} : { coordinate },
+			...equation === void 0 ? {} : { equation },
+			...note === void 0 ? {} : { note }
+		});
+	}
+	const highlightAnnotationId = readString(raw, "highlightAnnotationId");
+	const rawSvgDataUrl = raw["compiledSvgDataUrl"];
+	const compiledSvgDataUrl = typeof rawSvgDataUrl === "string" && rawSvgDataUrl.startsWith(SVG_DATA_URL_PREFIX) ? rawSvgDataUrl : void 0;
+	const rawSvgWidth = readNumber(raw, "svgWidth");
+	const svgWidth = rawSvgWidth !== void 0 && rawSvgWidth > 0 ? rawSvgWidth : void 0;
+	const rawSvgHeight = readNumber(raw, "svgHeight");
+	const svgHeight = rawSvgHeight !== void 0 && rawSvgHeight > 0 ? rawSvgHeight : void 0;
+	const statusRaw = raw["renderStatus"];
+	const renderStatus = statusRaw === "compiled" || statusRaw === "source-only" || statusRaw === "error" ? statusRaw : compiledSvgDataUrl !== void 0 ? "compiled" : "source-only";
+	const renderNotice = readString(raw, "renderNotice");
+	const usedCtex = readBoolean(raw, "usedCtex");
+	return {
+		tikzCode,
+		libraries,
+		usePgfplots,
+		borderPt,
+		...caption === void 0 ? {} : { caption },
+		equations,
+		annotations,
+		...highlightAnnotationId === void 0 ? {} : { highlightAnnotationId },
+		...compiledSvgDataUrl === void 0 ? {} : { compiledSvgDataUrl },
+		...svgWidth === void 0 ? {} : { svgWidth },
+		...svgHeight === void 0 ? {} : { svgHeight },
+		renderStatus,
+		...renderNotice === void 0 ? {} : { renderNotice },
+		...usedCtex === void 0 ? {} : { usedCtex }
+	};
+}
 function upsertObjectListById(existing, incoming) {
 	const baseList = Array.isArray(existing) ? existing.slice() : [];
 	const indexById = /* @__PURE__ */ new Map();
@@ -2887,7 +2241,10 @@ function upsertObjectListById(existing, incoming) {
 * Merge a declarative `stage_patch` `specPatch` into an existing widget spec,
 * honoring incremental append/upsert verbs (`appendStrokes`, `upsertNodes`,
 * `upsertEdges`, `upsertEvents`, `upsertCausalLinks`, `upsertCards`,
-* `appendTurns`, `updateObjectives`) without requiring callers to resend the whole spec.
+* `appendTurns`, `updateObjectives`, `upsertAnnotations`) without requiring callers
+* to resend the whole spec. For `tikz_diagram`, updating `tikzCode`, `libraries`,
+* `usePgfplots`, or `borderPt` without supplying a new `compiledSvgDataUrl` clears
+* stale `compiledSvgDataUrl`, `svgWidth`, and `svgHeight` so the Host recompiles.
 * @param widgetType - target widget type identifier.
 * @param baseSpec - current widget specification object.
 * @param patch - partial patch fields from `stage_patch.spec_patch`.
@@ -2896,7 +2253,7 @@ function upsertObjectListById(existing, incoming) {
 function mergeWidgetSpecPatch(widgetType, baseSpec, patch) {
 	const merged = { ...baseSpec };
 	for (const [key, value] of Object.entries(patch)) {
-		if (key === "appendStrokes" || key === "upsertNodes" || key === "upsertEdges" || key === "upsertEvents" || key === "upsertCausalLinks" || key === "upsertTracks" || key === "upsertEras" || key === "upsertCards" || key === "appendTurns" || key === "updateObjectives") continue;
+		if (key === "appendStrokes" || key === "upsertNodes" || key === "upsertEdges" || key === "upsertEvents" || key === "upsertCausalLinks" || key === "upsertTracks" || key === "upsertEras" || key === "upsertCards" || key === "appendTurns" || key === "updateObjectives" || key === "upsertAnnotations") continue;
 		merged[key] = value;
 	}
 	if (widgetType === "whiteboard" && Array.isArray(patch["appendStrokes"])) merged["strokes"] = upsertObjectListById(merged["strokes"], patch["appendStrokes"]);
@@ -2931,6 +2288,14 @@ function mergeWidgetSpecPatch(widgetType, baseSpec, patch) {
 				};
 				return entry;
 			});
+		}
+	}
+	if (widgetType === "tikz_diagram") {
+		if (Array.isArray(patch["upsertAnnotations"])) merged["annotations"] = upsertObjectListById(merged["annotations"], patch["upsertAnnotations"]);
+		if ((patch["tikzCode"] !== void 0 || patch["libraries"] !== void 0 || patch["usePgfplots"] !== void 0 || patch["borderPt"] !== void 0) && patch["compiledSvgDataUrl"] === void 0) {
+			delete merged["compiledSvgDataUrl"];
+			delete merged["svgWidth"];
+			delete merged["svgHeight"];
 		}
 	}
 	return merged;
@@ -2973,6 +2338,11 @@ function summarizeWidgetForQa(widgetType, rawSpec, refId) {
 			const latestTurn = refId === void 0 ? spec.turns[spec.turns.length - 1] : spec.turns.find((turn) => turn.id === refId) ?? spec.turns[spec.turns.length - 1];
 			return [`Roleplay scene: ${spec.sceneTitle} (${spec.learnerRole.name} <-> ${spec.partnerRole.name}; objectives ${doneCount}/${spec.objectives.length})`, ...latestTurn === void 0 ? [] : [`Focused line (${latestTurn.speaker}): ${latestTurn.text}`]];
 		}
+		case "tikz_diagram": {
+			const spec = parseTikzDiagramSpec(rawSpec);
+			const target = refId === void 0 ? void 0 : spec.annotations.find((ann) => ann.id === refId);
+			return [`TikZ diagram (${spec.renderStatus}): ${spec.caption ?? `${spec.equations.length} equations, ${spec.annotations.length} callouts`}`, ...target === void 0 ? [] : [`Focused callout: ${target.label}${target.equation ? ` (${target.equation})` : ""}`]];
+		}
 		default: return [`Widget type: ${widgetType}`];
 	}
 }
@@ -2980,7 +2350,7 @@ function summarizeWidgetForQa(widgetType, rawSpec, refId) {
 //#region lib/types/widget-schemas.js
 /**
 * Host-side strict Zod v4 schemas and patch validators for Wave 1 declarative
-* Micro-Widgets (`whiteboard`, `mindmap`, `timeline`, `practice_cards`, `roleplay_stage`).
+* Micro-Widgets (`whiteboard`, `mindmap`, `timeline`, `practice_cards`, `roleplay_stage`, `tikz_diagram`).
 * Kept Host-only so the browser Client bundle never pulls in Zod runtime overhead.
 * @module @deepseek-ai/dsh-course/widget-schemas
 */
@@ -3221,31 +2591,60 @@ const roleplayObjectiveSchema = z$1.object({
 	label: nonEmptyText,
 	done: z$1.boolean().optional()
 }).strict();
+/** Strict Zod v4 schema for `roleplay_stage` widget specs. */
+const roleplaySpecSchema = z$1.object({
+	sceneTitle: nonEmptyText,
+	setting: z$1.string().max(500),
+	backdropStyle: z$1.enum([
+		"cafe",
+		"office",
+		"airport",
+		"clinic",
+		"stage",
+		"study",
+		"custom"
+	]).optional(),
+	backdropImageUrl: z$1.string().trim().min(1).optional(),
+	learnerRole: roleplayRoleSchema,
+	partnerRole: roleplayRoleSchema,
+	turns: z$1.array(roleplayTurnSchema).max(120),
+	hideTranslations: z$1.boolean().optional(),
+	phrasebook: z$1.array(roleplayPhraseSchema).max(30).optional(),
+	objectives: z$1.array(roleplayObjectiveSchema).max(12).optional(),
+	suggestedReplies: z$1.array(nonEmptyText).max(8).optional()
+}).strict();
+const tikzAnnotationSchema = z$1.object({
+	id: nonEmptyText,
+	label: nonEmptyText.max(160),
+	coordinate: z$1.string().max(80).optional(),
+	equation: z$1.string().max(300).optional(),
+	note: z$1.string().max(500).optional()
+}).strict();
 const WAVE1_SCHEMAS = {
 	whiteboard: whiteboardSpecSchema,
 	mindmap: mindmapSpecSchema,
 	timeline: timelineSpecSchema,
 	practice_cards: practiceCardsSpecSchema,
-	roleplay_stage: z$1.object({
-		sceneTitle: nonEmptyText,
-		setting: z$1.string().max(500),
-		backdropStyle: z$1.enum([
-			"cafe",
-			"office",
-			"airport",
-			"clinic",
-			"stage",
-			"study",
-			"custom"
+	roleplay_stage: roleplaySpecSchema,
+	tikz_diagram: z$1.object({
+		tikzCode: nonEmptyText.max(32768),
+		libraries: z$1.array(z$1.enum(TIKZ_ALLOWED_LIBRARIES)).max(20).optional(),
+		usePgfplots: z$1.boolean().optional(),
+		borderPt: z$1.number().min(0).max(48).optional(),
+		caption: z$1.string().max(600).optional(),
+		equations: z$1.array(nonEmptyText.max(600)).max(12).optional(),
+		annotations: z$1.array(tikzAnnotationSchema).max(24).optional(),
+		highlightAnnotationId: nonEmptyText.optional(),
+		compiledSvgDataUrl: z$1.string().regex(/^data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+$/).optional(),
+		svgWidth: z$1.number().positive().optional(),
+		svgHeight: z$1.number().positive().optional(),
+		renderStatus: z$1.enum([
+			"compiled",
+			"source-only",
+			"error"
 		]).optional(),
-		backdropImageUrl: z$1.string().trim().min(1).optional(),
-		learnerRole: roleplayRoleSchema,
-		partnerRole: roleplayRoleSchema,
-		turns: z$1.array(roleplayTurnSchema).max(120),
-		hideTranslations: z$1.boolean().optional(),
-		phrasebook: z$1.array(roleplayPhraseSchema).max(30).optional(),
-		objectives: z$1.array(roleplayObjectiveSchema).max(12).optional(),
-		suggestedReplies: z$1.array(nonEmptyText).max(8).optional()
+		renderNotice: z$1.string().max(1e3).optional(),
+		usedCtex: z$1.boolean().optional()
 	}).strict()
 };
 function formatZodIssue(issue) {
@@ -3303,7 +2702,11 @@ const DEFAULT_COURSE_CONFIG = {
 	widgetSnapshotMaxBytes: 15e5,
 	coStudyDefaultTtlMinutes: 120,
 	enableLegacyStemTools: true,
-	customSkillsDir: ""
+	customSkillsDir: "",
+	latexCompileTimeoutMs: 15e3,
+	maxTikzBytes: 32768,
+	maxLatexOutputBytes: 5242880,
+	enableLatexCompiler: true
 };
 /**
 * Authoritative transition table mapping `(currentPhase, eventType)` to allowed target phase(s).
@@ -3902,15 +3305,25 @@ function applyStageMutation(state, event, config) {
 					};
 					break;
 				}
-				case "widget":
+				case "widget": {
+					let nextSpec = existing.spec;
+					if (payload.specPatch !== void 0) {
+						const mutableSpec = { ...applyAndValidateWidgetPatch(existing.widgetType, existing.spec, payload.specPatch) };
+						if (existing.widgetType === "tikz_diagram") {
+							if (mutableSpec["renderStatus"] === "compiled" && payload.specPatch["renderNotice"] === void 0) delete mutableSpec["renderNotice"];
+							if (mutableSpec["renderStatus"] === "source-only" && payload.specPatch["usedCtex"] === void 0) delete mutableSpec["usedCtex"];
+						}
+						nextSpec = mutableSpec;
+					}
 					nextModule = {
 						...existing,
 						beatId,
 						title: nextTitle,
-						spec: payload.specPatch === void 0 ? existing.spec : applyAndValidateWidgetPatch(existing.widgetType, existing.spec, payload.specPatch),
+						spec: nextSpec,
 						revision: existing.revision + 1
 					};
 					break;
+				}
 				/* v8 ignore next 2 -- exhaustive switch; TypeScript narrows all StageModule variants */
 				default: return assertNever(existing, "StageModule");
 			}
@@ -4802,907 +4215,6 @@ async function executeCourseLabCode(ctx, input) {
 		}
 	};
 }
-//#endregion
-//#region ../../interaction/user-questions/lib/index.js
-const toolOptionSchema = z$1.object({
-	label: z$1.string(),
-	description: z$1.string().optional()
-}).loose();
-const toolQuestionSchema = z$1.object({
-	id: z$1.string(),
-	question: z$1.string(),
-	header: z$1.string().optional(),
-	options: z$1.array(toolOptionSchema).optional(),
-	multi_select: z$1.boolean().optional()
-}).loose();
-const toolArgumentsSchema = z$1.object({ questions: z$1.array(toolQuestionSchema).min(1) }).loose();
-const optionSchema = z$1.object({
-	label: z$1.string(),
-	description: z$1.string().optional()
-}).strict().transform((option) => ({
-	label: option.label,
-	...option.description === void 0 ? {} : { description: option.description }
-}));
-const questionSchema = z$1.object({
-	id: z$1.string(),
-	question: z$1.string(),
-	detail: z$1.string().optional(),
-	header: z$1.string().optional(),
-	options: z$1.array(optionSchema).optional(),
-	multiSelect: z$1.boolean().optional()
-}).strict().transform((question) => ({
-	id: question.id,
-	question: question.question,
-	...question.detail === void 0 ? {} : { detail: question.detail },
-	...question.header === void 0 ? {} : { header: question.header },
-	...question.options === void 0 ? {} : { options: question.options },
-	...question.multiSelect === void 0 ? {} : { multiSelect: question.multiSelect }
-}));
-const pendingQuestionsSchema = z$1.array(z$1.object({
-	callId: z$1.string().min(1).transform(brandString),
-	questions: z$1.array(questionSchema).min(1),
-	state: z$1.enum(["open", "continued"])
-}).strict()).superRefine((active, context) => {
-	if (new Set(active.map((question) => question.callId)).size !== active.length) context.addIssue({
-		code: "custom",
-		message: "callIds must be unique"
-	});
-});
-const answerSchema = z$1.object({
-	id: z$1.string(),
-	selected: z$1.array(z$1.string()),
-	custom: z$1.string().optional()
-}).strict().transform((answer) => ({
-	id: answer.id,
-	selected: answer.selected,
-	...answer.custom === void 0 ? {} : { custom: answer.custom }
-}));
-const settledQuestionsSchema = z$1.array(z$1.object({
-	callId: z$1.string().min(1).transform(brandString),
-	answers: z$1.array(answerSchema)
-}).strict());
-const projectionViewSchema = z$1.object({
-	active: pendingQuestionsSchema,
-	settled: settledQuestionsSchema
-}).strict();
-/** The `answers` batch as both the in-time tool result and the steered late reply spell it. */
-const answerBatchSchema = z$1.object({ answers: z$1.array(answerSchema) }).loose();
-const initialFold = {
-	timed: false,
-	questions: {
-		active: [],
-		settled: []
-	}
-};
-function isRecord$1(value) {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-/**
-* Whether one logged tool schema is the timed `ask_user_question` tool's.
-* @param tool - One entry of a request header's assembled tool schemas.
-* @returns True only for an `ask_user_question` schema whose parameters declare {@link TIMED_WAIT_PARAMETER}.
-*/
-function isTimedAskUserQuestionSchema(tool) {
-	if (tool.name !== "ask_user_question") return false;
-	const properties = tool.parameters["properties"];
-	return isRecord$1(properties) && "timeout" in properties;
-}
-/**
-* Read the question batch out of logged `ask_user_question` arguments.
-* @param argumentsText - Raw JSON arguments recorded on the `tool/call` event.
-* @returns The questions in service vocabulary, or null when the arguments are unreadable.
-*/
-function questionsOf(argumentsText) {
-	let parsed;
-	try {
-		parsed = JSON.parse(argumentsText);
-	} catch (error) {
-		return null;
-	}
-	const result = toolArgumentsSchema.safeParse(parsed);
-	if (!result.success) return null;
-	return result.data.questions.map((question) => ({
-		id: question.id,
-		question: question.question,
-		...question.header === void 0 ? {} : { header: question.header },
-		...question.options === void 0 ? {} : { options: question.options.map((option) => ({
-			label: option.label,
-			...option.description === void 0 ? {} : { description: option.description }
-		})) },
-		...question.multi_select === void 0 ? {} : { multiSelect: question.multi_select }
-	}));
-}
-function isPendingResult(content) {
-	const text = content.find((block) => block.type === "text");
-	if (text === void 0) return false;
-	try {
-		const parsed = JSON.parse(text.text);
-		return typeof parsed === "object" && parsed !== null && parsed.pending === true;
-	} catch (error) {
-		return false;
-	}
-}
-/**
-* Read the answer batch out of one recorded text: a tool result or a late reply.
-* @param content - Content blocks of the recorded message.
-* @returns The batch, or null when the text carries none this reader can use.
-*/
-function answerBatchOf(content) {
-	const text = content.find((block) => block.type === "text");
-	if (text === void 0) return null;
-	let parsed;
-	try {
-		parsed = JSON.parse(text.text);
-	} catch (error) {
-		return null;
-	}
-	const result = answerBatchSchema.safeParse(parsed);
-	return result.success ? result.data.answers : null;
-}
-/**
-* Close one answerable question and keep the answers it settled with.
-* A reply whose call is no longer answerable changes nothing.
-* @param view - Current question state.
-* @param callId - Call the result or reply named.
-* @param answers - The batch it carried; empty when a late reply carried none.
-* @returns The same view when that call was not answerable, otherwise the updated one.
-*/
-function settleQuestion(view, callId, answers) {
-	const question = view.active.find((item) => item.callId === callId);
-	if (question === void 0) return view;
-	return {
-		active: view.active.filter((item) => item.callId !== callId),
-		settled: [...view.settled, {
-			callId: question.callId,
-			answers
-		}]
-	};
-}
-/**
-* Apply one Session event to this Session's question fold.
-* A `request/header` decides, from the assembled tool schemas it records,
-* whether the `ask_user_question` calls that follow are timed; a call made
-* under the blocking legacy schema is never tracked, so a Session that only
-* ever used that tool folds to the empty view. A tracked question stays
-* answerable as `continued` in exactly two cases: the tool returned the
-* pending payload, or Session resume repair appended the synthetic
-* `TOOL_OUTCOME_UNKNOWN` result for a call the process never finished. An
-* answer batch settles it with that batch; any failure drops it. A PTC
-* sub-call enters the fold when its recorded result is pending. A late reply
-* settles only when the agent admits its user message; queued inbox messages
-* can still be discarded before that point.
-* @param fold - Current fold state.
-* @param event - Next Session event in append order.
-* @returns The same fold when the event is unrelated, otherwise the updated one.
-*/
-function applyUserQuestionEvent(fold, event) {
-	const view = fold.questions;
-	switch (event.type) {
-		case "request/header": {
-			const tools = event.data.header.tools;
-			const timed = Array.isArray(tools) && tools.some((tool) => isRecord$1(tool) && typeof tool.name === "string" && isRecord$1(tool.parameters) && isTimedAskUserQuestionSchema({
-				name: tool.name,
-				parameters: tool.parameters
-			}));
-			return timed === fold.timed ? fold : {
-				...fold,
-				timed
-			};
-		}
-		case "tool/call": {
-			if (!fold.timed || event.data.name !== "ask_user_question") return fold;
-			const questions = questionsOf(event.data.arguments);
-			if (questions === null) return fold;
-			const callId = event.data.callId;
-			return {
-				...fold,
-				questions: {
-					...view,
-					active: [...view.active.filter((question) => question.callId !== callId), {
-						callId,
-						questions,
-						state: "open"
-					}]
-				}
-			};
-		}
-		case "tool/result": {
-			const callId = event.data.message.toolCallId;
-			if (!view.active.some((question) => question.callId === callId)) return fold;
-			if (isPendingResult(event.data.message.content) || event.data.error?.code === TOOL_OUTCOME_UNKNOWN) return {
-				...fold,
-				questions: {
-					...view,
-					active: view.active.map((question) => question.callId === callId ? {
-						...question,
-						state: "continued"
-					} : question)
-				}
-			};
-			const answers = event.data.error === void 0 && event.data.message.isError !== true ? answerBatchOf(event.data.message.content) : null;
-			return {
-				...fold,
-				questions: answers === null ? {
-					...view,
-					active: view.active.filter((question) => question.callId !== callId)
-				} : settleQuestion(view, callId, answers)
-			};
-		}
-		case "tool/ptc-dispatch": {
-			if (event.data.name !== "ask_user_question" || event.data.isError || !isPendingResult(event.data.content)) return fold;
-			const questions = questionsOf(JSON.stringify(event.data.arguments));
-			if (questions === null) return fold;
-			const callId = event.data.subCallId;
-			return {
-				...fold,
-				questions: {
-					...view,
-					active: [...view.active.filter((question) => question.callId !== callId), {
-						callId,
-						questions,
-						state: "continued"
-					}]
-				}
-			};
-		}
-		case "user/message": {
-			const source = event.data.source;
-			if (source.kind !== "user-question-reply") return fold;
-			const questions = settleQuestion(view, source.callId, answerBatchOf(event.data.content) ?? []);
-			return questions === view ? fold : {
-				...fold,
-				questions
-			};
-		}
-		default: return fold;
-	}
-}
-/** Session projection exposing open, continued, and settled timed questions to every Client. */
-const userQuestionProjectionDefinition = {
-	key: "userQuestions",
-	stateSchema: z$1.object({
-		inheritedEventCount: z$1.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).transform(SessionLogOffset),
-		timed: z$1.boolean(),
-		questions: projectionViewSchema
-	}).strict(),
-	init: (_header, inheritedEventCount) => ({
-		inheritedEventCount,
-		...initialFold
-	}),
-	apply: (state, event) => {
-		if (event.seq < state.inheritedEventCount) return state;
-		const fold = applyUserQuestionEvent(state, event);
-		return fold === state ? state : {
-			...state,
-			...fold
-		};
-	},
-	wire: {
-		viewSchema: projectionViewSchema,
-		view: (state) => state.questions
-	},
-	stateVersion: 2
-};
-/** Host deadline for a blocking question. Observing it never pauses the timer. */
-/** A hold cancels expiry for every observer without ending the question. */
-var QuestionDeadline = class {
-	expired;
-	closed = new AbortController();
-	held = new AbortController();
-	expiresAt;
-	timer;
-	/** Cancellation of the answer request, independent of the caller's Turn. */
-	signal = this.closed.signal;
-	constructor(timeoutMs, expired) {
-		this.expired = expired;
-		this.expiresAt = Date.now() + timeoutMs;
-		this.timer = setTimeout(() => {
-			this.close(expired);
-		}, timeoutMs);
-	}
-	/** Check the deadline even when the event loop has delayed the timer callback. */
-	checkExpiry() {
-		if (!this.held.signal.aborted && Date.now() >= this.expiresAt) this.close(this.expired);
-	}
-	/**
-	* Permanently disable expiry for a live request.
-	* @returns Whether the request was still open.
-	*/
-	hold() {
-		this.checkExpiry();
-		if (this.signal.aborted) return false;
-		clearTimeout(this.timer);
-		this.held.abort();
-		return true;
-	}
-	/**
-	* Report the current deadline without taking ownership of the timer.
-	* @param signal - Observer lifetime.
-	* @returns Remaining duration followed by a permanent hold, or only the hold on reconnect.
-	*/
-	async *watch(signal) {
-		this.checkExpiry();
-		const ended = () => signal.aborted || this.signal.aborted;
-		if (ended()) return;
-		if (!this.held.signal.aborted) {
-			yield { remainingMs: Math.max(0, this.expiresAt - Date.now()) };
-			const changed = AbortSignal.any([
-				signal,
-				this.signal,
-				this.held.signal
-			]);
-			if (!changed.aborted) await once(changed, "abort");
-		}
-		if (!ended()) yield { held: true };
-	}
-	/**
-	* End the request and its observers.
-	* @param reason - Expiry, disposal, or completion of the answer request.
-	*/
-	close(reason) {
-		clearTimeout(this.timer);
-		this.closed.abort(reason);
-	}
-};
-/** Foreground question lifetime and Client claims; durable question state stays in the projection. */
-/** One live foreground wait, counted by the Host only while no answer UI holds it. */
-var TimedQuestionWait = class {
-	deadline;
-	parent;
-	timeout;
-	controller = new AbortController();
-	completion = Promise.withResolvers();
-	claims = /* @__PURE__ */ new Set();
-	timer;
-	/**
-	* @param deadline - Host-clock deadline used while no Client holds the wait.
-	* @param parent - Calling Turn's cancellation signal.
-	* @param timeout - Business error used to settle an unattended wait.
-	*/
-	constructor(deadline, parent, timeout) {
-		this.deadline = deadline;
-		this.parent = parent;
-		this.timeout = timeout;
-		parent?.addEventListener("abort", this.parentAborted, { once: true });
-		if (parent?.aborted === true) this.parentAborted();
-		else this.schedule();
-	}
-	/** Cancellation shared with the foreground waterfall, not with the calling Turn. */
-	get signal() {
-		return this.controller.signal;
-	}
-	/** Settles when the wait is cancelled, expires, or is disposed. */
-	get done() {
-		return this.completion.promise;
-	}
-	parentAborted = () => {
-		this.close(this.parent?.reason);
-	};
-	schedule() {
-		clearTimeout(this.timer);
-		this.timer = void 0;
-		if (this.signal.aborted || this.claims.size > 0) return;
-		this.timer = setTimeout(() => {
-			this.close(this.timeout);
-		}, Math.max(0, this.deadline - Date.now()));
-	}
-	/**
-	* Hold the wait for one answer UI until its stream closes or the question settles.
-	* @param signal - This business stream's cancellation lifetime.
-	* @returns One remaining-duration frame; completion releases the claim.
-	*/
-	async *attach(signal) {
-		if (signal.aborted || this.signal.aborted) return;
-		if (this.claims.size === 0 && Date.now() >= this.deadline) {
-			this.close(this.timeout);
-			return;
-		}
-		const ended = Promise.withResolvers();
-		const release = () => {
-			if (!this.claims.delete(release)) return;
-			signal.removeEventListener("abort", release);
-			this.signal.removeEventListener("abort", release);
-			ended.resolve();
-			this.schedule();
-		};
-		this.claims.add(release);
-		signal.addEventListener("abort", release, { once: true });
-		this.signal.addEventListener("abort", release, { once: true });
-		this.schedule();
-		try {
-			yield { remainingMs: Math.max(0, this.deadline - Date.now()) };
-			await ended.promise;
-		} finally {
-			release();
-		}
-	}
-	/**
-	* Release timers, parent cancellation, and all Client claims.
-	* @param reason - Cancellation delivered to the foreground waterfall.
-	*/
-	close(reason) {
-		if (this.signal.aborted) return;
-		clearTimeout(this.timer);
-		this.timer = void 0;
-		this.parent?.removeEventListener("abort", this.parentAborted);
-		this.controller.abort(reason);
-		this.completion.resolve();
-	}
-};
-/**
-* Service Definition for the user-questions capability seam (`ctx.userQuestions`): a UI-backed service for
-* pausing an agent tool call until the human answers a question. The model-
-* facing tool lives in `@deepseek-ai/dsh-tool-ask-user`; UI packages compose
-* answerers on the Agent-scoped Cordis waterfall.
-*
-* @module @deepseek-ai/dsh-user-questions
-*/
-var __runInitializers$1 = function(thisArg, initializers, value) {
-	var useValue = arguments.length > 2;
-	for (var i = 0; i < initializers.length; i++) value = useValue ? initializers[i].call(thisArg, value) : initializers[i].call(thisArg);
-	return useValue ? value : void 0;
-};
-var __esDecorate$1 = function(ctor, descriptorIn, decorators, contextIn, initializers, extraInitializers) {
-	function accept(f) {
-		if (f !== void 0 && typeof f !== "function") throw new TypeError("Function expected");
-		return f;
-	}
-	var kind = contextIn.kind, key = kind === "getter" ? "get" : kind === "setter" ? "set" : "value";
-	var target = !descriptorIn && ctor ? contextIn["static"] ? ctor : ctor.prototype : null;
-	var descriptor = descriptorIn || (target ? Object.getOwnPropertyDescriptor(target, contextIn.name) : {});
-	var _, done = false;
-	for (var i = decorators.length - 1; i >= 0; i--) {
-		var context = {};
-		for (var p in contextIn) context[p] = p === "access" ? {} : contextIn[p];
-		for (var p in contextIn.access) context.access[p] = contextIn.access[p];
-		context.addInitializer = function(f) {
-			if (done) throw new TypeError("Cannot add initializers after decoration has completed");
-			extraInitializers.push(accept(f || null));
-		};
-		var result = (0, decorators[i])(kind === "accessor" ? {
-			get: descriptor.get,
-			set: descriptor.set
-		} : descriptor[key], context);
-		if (kind === "accessor") {
-			if (result === void 0) continue;
-			if (result === null || typeof result !== "object") throw new TypeError("Object expected");
-			if (_ = accept(result.get)) descriptor.get = _;
-			if (_ = accept(result.set)) descriptor.set = _;
-			if (_ = accept(result.init)) initializers.unshift(_);
-		} else if (_ = accept(result)) if (kind === "field") initializers.unshift(_);
-		else descriptor[key] = _;
-	}
-	if (target) Object.defineProperty(target, contextIn.name, descriptor);
-	done = true;
-};
-/** Stable error taxonomy for user-questions failures. */
-var UserQuestionError = class extends HarnessError {
-	constructor(message, code, options) {
-		super(message, code, options);
-		this.name = "UserQuestionError";
-	}
-};
-function validateTimeout(timeoutMs) {
-	if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647) throw new UserQuestionError("timeout must fit a positive platform timer", "BAD_TIMEOUT");
-}
-function abortedQuestion(cause) {
-	return new UserQuestionError("ask_user_question was aborted before the user answered", "ASK_ABORTED", cause === void 0 ? void 0 : { cause });
-}
-function isRecord(value) {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function restoreUserQuestionError(reason) {
-	if (reason instanceof UserQuestionError) return reason;
-	if (isRecord(reason) && reason.name === "UserQuestionError" && typeof reason.message === "string" && typeof reason.code === "string") return new UserQuestionError(reason.message, reason.code, { cause: reason });
-	return reason;
-}
-(() => {
-	let _classSuper = TypertRemoteService;
-	let _instanceExtraInitializers = [];
-	let _answer_decorators;
-	let _attachWait_decorators;
-	let _watchTimeout_decorators;
-	let _holdTimeout_decorators;
-	return class UserQuestionService extends _classSuper {
-		static {
-			const _metadata = typeof Symbol === "function" && Symbol.metadata ? Object.create(_classSuper[Symbol.metadata] ?? null) : void 0;
-			_answer_decorators = [Remote];
-			_attachWait_decorators = [Remote({ mode: "stream" })];
-			_watchTimeout_decorators = [Remote({ mode: "stream" })];
-			_holdTimeout_decorators = [Remote];
-			__esDecorate$1(this, null, _answer_decorators, {
-				kind: "method",
-				name: "answer",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "answer" in obj,
-					get: (obj) => obj.answer
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _attachWait_decorators, {
-				kind: "method",
-				name: "attachWait",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "attachWait" in obj,
-					get: (obj) => obj.attachWait
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _watchTimeout_decorators, {
-				kind: "method",
-				name: "watchTimeout",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "watchTimeout" in obj,
-					get: (obj) => obj.watchTimeout
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			__esDecorate$1(this, null, _holdTimeout_decorators, {
-				kind: "method",
-				name: "holdTimeout",
-				static: false,
-				private: false,
-				access: {
-					has: (obj) => "holdTimeout" in obj,
-					get: (obj) => obj.holdTimeout
-				},
-				metadata: _metadata
-			}, null, _instanceExtraInitializers);
-			if (_metadata) Object.defineProperty(this, Symbol.metadata, {
-				enumerable: true,
-				configurable: true,
-				writable: true,
-				value: _metadata
-			});
-		}
-		static Config = z.object({});
-		userQuestionProjectionHandle = __runInitializers$1(this, _instanceExtraInitializers);
-		deadlines = /* @__PURE__ */ new Map();
-		waits = /* @__PURE__ */ new Map();
-		queuedReplies = /* @__PURE__ */ new WeakMap();
-		constructor(ctx) {
-			super(ctx, "userQuestions");
-			ctx.effect(() => () => {
-				for (const calls of this.waits.values()) for (const wait of calls.values()) wait.close(abortedQuestion());
-				this.waits.clear();
-				for (const { deadline } of this.deadlines.values()) deadline.close(abortedQuestion());
-				this.deadlines.clear();
-			}, "userQuestions: foreground waits");
-			ctx.on("agent/inbox/claimed", ({ agent, message, turn }) => {
-				const source = message.source;
-				if (source.kind !== "user-question-reply") return;
-				const calls = this.queuedReplies.get(agent.session) ?? /* @__PURE__ */ new Map();
-				const reply = calls.get(source.callId);
-				if (reply === void 0) {
-					calls.set(source.callId, {
-						messageId: message.id,
-						claimedTurn: turn
-					});
-					this.queuedReplies.set(agent.session, calls);
-				} else if (reply.messageId === message.id) reply.claimedTurn = turn;
-			}, { global: true });
-			ctx.on("agent/inbox/discarded", ({ agent, message }) => {
-				const source = message.source;
-				if (source.kind === "user-question-reply") this.releaseReply(agent.session, source.callId, message.id);
-			}, { global: true });
-			ctx.on("session/event", (session, event) => {
-				if (event.type === "user/message") {
-					const source = event.data.source;
-					if (source.kind === "user-question-reply") this.releaseReply(session, source.callId, event.data.id);
-				} else if (event.type === "turn/end") {
-					const calls = this.queuedReplies.get(session);
-					if (calls === void 0) return;
-					for (const [callId, reply] of calls) if (reply.claimedTurn === event.data.turn) calls.delete(callId);
-				}
-			}, { global: true });
-		}
-		releaseReply(session, callId, messageId) {
-			const calls = this.queuedReplies.get(session);
-			if (calls?.get(callId)?.messageId !== messageId) return;
-			calls.delete(callId);
-		}
-		async [Service.init]() {
-			const binding = this.ctx.inject(["sessionProjections"], async (ctx) => {
-				this.userQuestionProjectionHandle = await ctx.sessionProjections.register(userQuestionProjectionDefinition);
-				return () => {
-					this.userQuestionProjectionHandle = void 0;
-				};
-			});
-			if (this.ctx.get("sessionProjections") !== void 0) await binding;
-		}
-		assertLiveRoot(agent) {
-			const agents = this.ctx.get("agents");
-			if (agents === void 0 || agents.get(agent.id) !== agent) throw new UserQuestionError("human interaction requires the exact live calling agent when an agent is supplied", "CALLER_NOT_LIVE");
-			if (agent.session.header.origin === "subagent") throw new UserQuestionError("human interaction is unavailable while the calling agent is owned by another live agent; include the unresolved question or decision in the child agent's final result", "DELEGATED_CALLER");
-		}
-		continued(agent) {
-			return this.userQuestionProjectionHandle?.stateOf(agent.session).questions.active.filter((question) => question.state === "continued") ?? [];
-		}
-		/**
-		* Answer a continued question. The reply is steered into the agent as a
-		* user message whose source names the call; that message is also the
-		* record that closes the question in the projection.
-		*
-		* The only call this method can answer is one the projection lists as
-		* `continued` on this Session, and it steers a user message into the running
-		* turn, so it speaks for the person the Session runs for. A LiveShare reader
-		* reaches it through the Session read role, which is safe only while an
-		* approval question cannot become `continued`: the projection tracks only
-		* calls made under the timed `ask_user_question` schema, and a call becomes
-		* `continued` only by returning the pending result a timed wait produces (or,
-		* for PTC, a pending dispatch) or by resume repair recording
-		* `TOOL_OUTCOME_UNKNOWN` for a call the process never finished. Plan review
-		* (`plan-review`) and the CUA approvals (`approval`) reach `ctx.userQuestions.ask`
-		* without a `wait` and without a `timeout`, so their result is a settled
-		* answer, an abort, or a failure, never a pending result, and they stay out
-		* of the projection. A future approval surface must keep asking without
-		* `wait`/`timeout`, or it must gain its own owner-only gate; giving it a timed
-		* form makes an approval answerable by a share viewer.
-		* @param agent - Live root agent for the owning Session.
-		* @param callId - Continued question identity.
-		* @param answer - Complete structured answer batch, one item per question of the call.
-		* @returns Whether the question is still continued (`false` when this Session
-		*   lists no such continued call, or its composition carries no Session
-		*   projections); an accepted reply stays queued until the agent admits its
-		*   user message.
-		* @throws {UserQuestionError} `BAD_ANSWER` when the batch does not name each
-		*   question of the call exactly once, or `REPLY_QUEUED` when a reply is
-		*   already waiting for admission.
-		*/
-		answer(agent, callId, answer) {
-			this.assertLiveRoot(agent);
-			const question = this.continued(agent).find((item) => item.callId === callId);
-			if (question === void 0) return false;
-			const queued = this.queuedReplies.get(agent.session);
-			const matches = (message) => message.source.kind === "user-question-reply" && message.source.callId === callId;
-			if (queued?.has(callId) || agent.inbox.nextTurn.some(matches) || agent.inbox.nextStep.some(matches)) throw new UserQuestionError("a reply is already queued for this question", "REPLY_QUEUED");
-			const answered = new Set(answer.answers.map((item) => item.id));
-			if (answered.size !== answer.answers.length || question.questions.length !== answer.answers.length || !question.questions.every((item) => answered.has(item.id))) throw new UserQuestionError(`the answer batch for ${callId} must name each of its ${String(question.questions.length)} questions exactly once`, "BAD_ANSWER");
-			const message = createUserMessage({
-				source: {
-					kind: "user-question-reply",
-					callId,
-					outcome: "answered"
-				},
-				content: [{
-					type: "text",
-					text: JSON.stringify({
-						kind: "answer_to_pending_question",
-						tool: "ask_user_question",
-						callId,
-						questions: question.questions,
-						answers: answer.answers
-					})
-				}]
-			});
-			const calls = queued ?? /* @__PURE__ */ new Map();
-			calls.set(callId, { messageId: message.id });
-			this.queuedReplies.set(agent.session, calls);
-			try {
-				agent.steer(message);
-			} catch (error) {
-				this.releaseReply(agent.session, callId, message.id);
-				throw error;
-			}
-			return true;
-		}
-		/**
-		* Let one answer UI hold a live timed wait. Closing the stream releases its claim.
-		* @param agent - Live root agent owning the question.
-		* @param callId - Foreground tool call to attach to.
-		* @param signal - Remote stream cancellation, including Client disconnect.
-		* @returns One Host-computed remaining duration, or no frames once the wait ended.
-		*/
-		async *attachWait(agent, callId, signal) {
-			this.assertLiveRoot(agent);
-			const wait = this.waits.get(agent)?.get(callId);
-			if (wait !== void 0) yield* wait.attach(signal);
-		}
-		/**
-		* Observe a blocking timeout without suspending it.
-		* @param agent - Live root agent owning the request.
-		* @param id - Timeout handle from the forwarded question.
-		* @param signal - Client stream cancellation.
-		* @returns Remaining duration and any subsequent hold, or no frames for an inactive request.
-		*/
-		async *watchTimeout(agent, id, signal) {
-			this.assertLiveRoot(agent);
-			const entry = this.deadlines.get(id);
-			if (entry?.agent === agent) yield* entry.deadline.watch(signal);
-		}
-		/**
-		* Permanently disable a blocking timeout while keeping the question answerable.
-		* @param agent - Live root agent owning the request.
-		* @param id - Timeout handle from the forwarded question.
-		* @returns Whether the deadline belongs to this agent and the question is still open.
-		*/
-		holdTimeout(agent, id) {
-			this.assertLiveRoot(agent);
-			const entry = this.deadlines.get(id);
-			return entry?.agent === agent && entry.deadline.hold();
-		}
-		/**
-		* Foreground wait whose first settlement the Client decides: the Client
-		* rejects with `ASK_TIMED_OUT` when its countdown ends, and this method maps
-		* that code to the pending result.
-		* @param request - Questions, live owner agent, and abort signal.
-		* @param callId - Tool call identity the Client card is keyed by.
-		* @param timeoutMs - Positive foreground wait in milliseconds.
-		* @returns The answer when it arrives inside the window, otherwise a pending
-		*   result, also when no connected Client claimed the request by the deadline.
-		* @throws {UserQuestionError} `BAD_TIMEOUT` for a non-integer, non-positive,
-		*   or oversized wait.
-		*/
-		async askTimed(request, callId, timeoutMs) {
-			validateTimeout(timeoutMs);
-			this.assertLiveRoot(request.agent);
-			const calls = this.waits.get(request.agent) ?? /* @__PURE__ */ new Map();
-			if (calls.has(callId)) throw new UserQuestionError("the question call already has a foreground wait", "DUPLICATE_WAIT");
-			const wait = new TimedQuestionWait(Date.now() + timeoutMs, request.signal, new UserQuestionError("ask_user_question timed out before the user answered", "ASK_TIMED_OUT"));
-			calls.set(callId, wait);
-			this.waits.set(request.agent, calls);
-			try {
-				const inner = {
-					...request,
-					signal: wait.signal,
-					wait: {
-						callId,
-						timed: true
-					}
-				};
-				this.validateAsk(inner);
-				return await this.withPause(request.agent, request.signal, async () => {
-					try {
-						return await this.executeAsk(inner);
-					} catch (error) {
-						if (wait.signal.aborted) throw wait.signal.reason;
-						if (error instanceof UserQuestionError && error.code === "NO_PROVIDER") {
-							await wait.done;
-							throw wait.signal.reason;
-						}
-						throw error;
-					}
-				});
-			} catch (error) {
-				if (error instanceof UserQuestionError && error.code === "ASK_TIMED_OUT") return {
-					pending: true,
-					callId
-				};
-				if (wait.signal.aborted) throw abortedQuestion(error);
-				throw error;
-			} finally {
-				wait.close(abortedQuestion());
-				calls.delete(callId);
-				if (calls.size === 0) this.waits.delete(request.agent);
-			}
-		}
-		/**
-		* Ask the scoped answerer waterfall and wait for the user's answer.
-		*
-		* When a caller supplies an agent, human interaction is valid only for the
-		* exact live instance of an ordinary Session. Explicit subagent origin
-		* rejects delegated callers; historical ordinary forks may retain parent
-		* metadata and still ask normally.
-		*
-		* @param request Questions, owner agent, abort signal, and optional blocking timeout in milliseconds.
-		* @returns The answer chosen or typed by the human.
-		* @throws {UserQuestionError} code `ASK_ABORTED` when the supplied signal
-		*   is already or becomes aborted, `ASK_TIMED_OUT` when an unheld deadline expires,
-		*   `BAD_TIMEOUT` for an invalid platform timer duration, `CALLER_NOT_LIVE` when a supplied agent
-		*   is not the registry's exact live instance, `DELEGATED_CALLER` when
-		*   that live agent has subagent origin, or `PROVIDER_ERROR`, keeping the
-		*   original message, when an answerer fails with a value that is not a
-		*   `HarnessError`; a coded `HarnessError` from an answerer keeps its `name`
-		*   and `code`.
-		*/
-		async ask(request) {
-			this.validateAsk(request);
-			if (request.agent === void 0) return this.executeAsk(request);
-			return this.withPause(request.agent, request.signal, () => this.executeAsk(request));
-		}
-		async withPause(agent, signal, run) {
-			const pauseId = brandString(randomUUID());
-			emitAgentEvent(this.ctx, agent, "agent/paused", { id: pauseId });
-			try {
-				return await run();
-			} finally {
-				emitAgentEvent(this.ctx, agent, "agent/resumed", {
-					id: pauseId,
-					...signal?.aborted ? { cancelled: true } : {}
-				});
-			}
-		}
-		validateAsk(request) {
-			if (request.signal?.aborted) throw abortedQuestion();
-			if (request.questions.length === 0) throw new UserQuestionError("ask_user_question requires at least one question", "EMPTY_QUESTIONS");
-			const agent = request.agent;
-			if (agent !== void 0) this.assertLiveRoot(agent);
-			for (const question of request.questions) {
-				const intent = question.intent;
-				if (intent === void 0) continue;
-				let labels;
-				if (intent.kind === "approval") {
-					labels = [intent.approve, intent.reject];
-					if (intent.remember !== void 0) labels.push(intent.remember.approve, intent.remember.reject);
-				} else labels = [intent.approve];
-				const options = question.options ?? [];
-				const unoffered = labels.find((label) => !options.some((option) => option.label === label));
-				if (unoffered !== void 0) {
-					if (intent.kind === "plan-review") throw new UserQuestionError(`question ${question.id} declares intent ${intent.kind} whose approve label ${JSON.stringify(intent.approve)} names none of its options`, "BAD_INTENT");
-					throw new UserQuestionError(`question ${question.id} declares intent ${intent.kind} whose action label ${JSON.stringify(unoffered)} names none of its options`, "BAD_INTENT");
-				}
-				if (question.detail === void 0) {
-					const detail = intent.kind === "approval" ? "scope detail it requires" : "detail it reviews";
-					throw new UserQuestionError(`question ${question.id} declares intent ${intent.kind} without the ${detail}`, "BAD_INTENT");
-				}
-				if (intent.kind === "approval") {
-					if (request.questions.length !== 1) throw new UserQuestionError(`approval presentation requires one question; received ${request.questions.length}`, "BAD_INTENT");
-					if (question.multiSelect === true) throw new UserQuestionError(`approval question ${question.id} does not support multiSelect`, "BAD_INTENT");
-					if (request.wait !== void 0) throw new UserQuestionError(`approval question ${question.id} requires a blocking request without wait`, "BAD_INTENT");
-					if (new Set(labels).size !== labels.length) throw new UserQuestionError(`approval question ${question.id} requires distinct action labels; received ${JSON.stringify(labels)}`, "BAD_INTENT");
-					if (options.length !== labels.length) throw new UserQuestionError(`approval question ${question.id} requires ${labels.length} options matching its actions; received ${options.length}`, "BAD_INTENT");
-				}
-			}
-			if (request.timeoutMs !== void 0) validateTimeout(request.timeoutMs);
-		}
-		async executeAsk(request) {
-			const agent = request.agent;
-			if (request.signal?.aborted) throw abortedQuestion();
-			if (request.timeoutMs === void 0) return await this.dispatch(request);
-			const { timeoutMs, ...question } = request;
-			const id = brandString(randomUUID());
-			const expired = new UserQuestionError("user question timed out before the user answered", "ASK_TIMED_OUT");
-			const deadline = new QuestionDeadline(timeoutMs, expired);
-			const signal = question.signal === void 0 ? deadline.signal : AbortSignal.any([question.signal, deadline.signal]);
-			this.deadlines.set(id, {
-				agent,
-				deadline
-			});
-			try {
-				const cancelled = once(signal, "abort").then(() => {
-					throw signal.reason;
-				});
-				const answer = await Promise.race([cancelled, this.dispatch({
-					...question,
-					signal,
-					timeout: { id }
-				})]);
-				deadline.checkExpiry();
-				signal.throwIfAborted();
-				return answer;
-			} catch (error) {
-				if (signal.reason === expired) throw expired;
-				if (signal.aborted) throw abortedQuestion(error);
-				throw error;
-			} finally {
-				this.deadlines.delete(id);
-				deadline.close(abortedQuestion());
-			}
-		}
-		async dispatch(request) {
-			const agent = request.agent;
-			const noAnswerer = () => Promise.reject(new UserQuestionError("no user-questions answerer accepted the request", "NO_PROVIDER"));
-			try {
-				return await (agent === void 0 ? this.ctx.waterfall("user-questions/request", request, noAnswerer) : this.ctx.waterfall(scopeTarget(agent, agent), "user-questions/request", {
-					...request,
-					agent
-				}, noAnswerer));
-			} catch (error) {
-				const restored = restoreUserQuestionError(error);
-				if (restored instanceof UserQuestionError) throw restored;
-				if (request.signal?.aborted) throw abortedQuestion(error);
-				if (restored instanceof HarnessError) throw restored;
-				throw new UserQuestionError(error instanceof Error ? error.message : "the user-questions answerer failed before the user answered", "PROVIDER_ERROR", { cause: error });
-			}
-		}
-	};
-})();
 //#endregion
 //#region lib/types/tools.js
 /**
@@ -7327,7 +5839,7 @@ function registerCourseTools(ctx, service) {
 				},
 				widget_type: {
 					type: "string",
-					description: "Declarative micro-widget type for a widget module. Built-in Wave 1 widgets: \"whiteboard\" (vector/freehand drawing + reference tracing + vision crop), \"mindmap\" (interactive collapsible concept graph + missing-node fill-in), \"timeline\" (multi-track causal timeline + ordering quiz), \"practice_cards\" (flashcard/drag_sort/matching/categorize/cloze_matrix deck), \"roleplay_stage\" (bilingual dialogue theater + phrasebook + objectives)."
+					description: "Declarative micro-widget type for a widget module. Built-in Wave 1 widgets: \"whiteboard\" (vector/freehand drawing + reference tracing + vision crop), \"mindmap\" (interactive collapsible concept graph + missing-node fill-in), \"timeline\" (multi-track causal timeline + ordering quiz), \"practice_cards\" (flashcard/drag_sort/matching/categorize/cloze_matrix deck), \"roleplay_stage\" (bilingual dialogue theater + phrasebook + objectives), \"tikz_diagram\" (LuaLaTeX + ctex + txfonts Times math + TikZ/PGFPlots coordinate/equation vector diagrams)."
 				},
 				spec: {
 					type: "object",
@@ -7399,7 +5911,7 @@ function registerCourseTools(ctx, service) {
 				})
 			},
 			isConcurrencySafe: () => false,
-			execute(args, exec) {
+			async execute(args, exec) {
 				const session = requireSession("stage_present", exec);
 				assertAllowedPhase("stage_present", service, session, "TEACHING", exec.callId);
 				if (args.kind === "studio" && args.html_bundle !== void 0) {
@@ -7410,6 +5922,16 @@ function registerCourseTools(ctx, service) {
 				const referenceImages = normalizeReferenceImageInputs(args.reference_images);
 				const blocks = args.blocks?.map(normalizeAnnotatedBlockInput);
 				const runOutput = normalizeRunOutput(args.run_output);
+				const normalizedId = args.module_id.trim();
+				const compilerAdvisories = [];
+				let resolvedSpec = args.spec === void 0 ? void 0 : parseJsonObjectRecord(args.spec);
+				if (args.kind === "widget" && args.widget_type === "tikz_diagram" && !service.hasHandledCall(session, exec.callId)) {
+					const existingMod = service.getState(session).stage?.modules[normalizedId];
+					const existingSpec = existingMod?.kind === "widget" && existingMod.widgetType === "tikz_diagram" ? existingMod.spec : void 0;
+					const prepared = await service.prepareTikzDiagramSpec(resolvedSpec ?? {}, existingSpec, exec.signal);
+					resolvedSpec = prepared.spec;
+					if (prepared.advisory !== void 0) compilerAdvisories.push(prepared.advisory);
+				}
 				const result = service.presentStage(session, {
 					beatId: args.beat_id,
 					moduleId: args.module_id,
@@ -7446,18 +5968,18 @@ function registerCourseTools(ctx, service) {
 					...args.excerpt === void 0 ? {} : { excerpt: args.excerpt },
 					...args.caption === void 0 ? {} : { caption: args.caption },
 					...args.widget_type === void 0 ? {} : { widgetType: args.widget_type },
-					...args.spec === void 0 ? {} : { spec: parseJsonObjectRecord(args.spec) }
+					...resolvedSpec === void 0 ? {} : { spec: resolvedSpec }
 				}, exec.callId);
-				const normalizedId = args.module_id.trim();
 				const scene = result.state.stage;
 				const mod = scene?.modules[normalizedId];
-				const extraAdvisories = result.bundleBytes === void 0 ? [] : [...collectSimBundleAdvisories(result.bundleBytes)];
+				const extraAdvisories = [...result.bundleBytes === void 0 ? [] : collectSimBundleAdvisories(result.bundleBytes), ...compilerAdvisories];
 				if (mod?.kind === "widget") {
-					const specBytes = utf8ByteLength(JSON.stringify(mod.spec));
+					const measurableSpec = mod.widgetType === "tikz_diagram" ? Object.fromEntries(Object.entries(mod.spec).filter(([key]) => key !== "compiledSvgDataUrl")) : mod.spec;
+					const specBytes = utf8ByteLength(JSON.stringify(measurableSpec));
 					if (specBytes > 2048) extraAdvisories.push(`Widget "${mod.widgetType}" spec is ${specBytes} bytes (advisory <= ${WIDGET_SPEC_ADVISORY_MAX_BYTES} bytes); keep declarative specs concise and grow incrementally via stage_patch.`);
 				}
 				const advisories = visualAdvisoriesAfterMutation(result.state, extraAdvisories);
-				return Promise.resolve({
+				return {
 					ok: true,
 					module_id: normalizedId,
 					kind: args.kind,
@@ -7468,7 +5990,7 @@ function registerCourseTools(ctx, service) {
 					/* v8 ignore next -- stage_present always populates activeModuleIds */
 					active_module_ids: [...scene?.activeModuleIds ?? [normalizedId]],
 					...advisories.length === 0 ? {} : { advisories: [...advisories] }
-				});
+				};
 			},
 			presentCall: (args) => ({
 				card: "generic",
@@ -7606,7 +6128,7 @@ function registerCourseTools(ctx, service) {
 				spec_patch: {
 					type: "object",
 					additionalProperties: true,
-					description: "Incremental spec patch for a widget module. Supports appendStrokes (whiteboard), upsertNodes/upsertEdges (mindmap), upsertEvents/upsertCausalLinks (timeline), upsertCards (practice_cards), and appendTurns/updateObjectives (roleplay_stage)."
+					description: "Incremental spec patch for a widget module. Supports appendStrokes (whiteboard), upsertNodes/upsertEdges (mindmap), upsertEvents/upsertCausalLinks (timeline), upsertCards (practice_cards), appendTurns/updateObjectives (roleplay_stage), and tikzCode/libraries/usePgfplots/caption/equations/upsertAnnotations/highlightAnnotationId (tikz_diagram)."
 				}
 			},
 			output: {
@@ -7648,11 +6170,23 @@ function registerCourseTools(ctx, service) {
 				})
 			},
 			isConcurrencySafe: () => false,
-			execute(args, exec) {
+			async execute(args, exec) {
 				const session = requireSession("stage_patch", exec);
 				assertAllowedPhase("stage_patch", service, session, "TEACHING", exec.callId);
 				const params = args.params === void 0 ? void 0 : parseSimParamRecord(args.params, "params");
 				const referenceImages = normalizeReferenceImageInputs(args.reference_images);
+				const normalizedId = args.module_id.trim();
+				const compilerAdvisories = [];
+				let effectiveSpecPatch = args.spec_patch === void 0 ? void 0 : parseJsonObjectRecord(args.spec_patch);
+				if (effectiveSpecPatch !== void 0 && !service.hasHandledCall(session, exec.callId)) {
+					const existingMod = service.getState(session).stage?.modules[normalizedId];
+					if (existingMod?.kind === "widget" && existingMod.widgetType === "tikz_diagram") {
+						const mergedSpec = mergeWidgetSpecPatch("tikz_diagram", existingMod.spec, effectiveSpecPatch);
+						const prepared = await service.prepareTikzDiagramSpec(mergedSpec, existingMod.spec, exec.signal);
+						effectiveSpecPatch = prepared.spec;
+						if (prepared.advisory !== void 0) compilerAdvisories.push(prepared.advisory);
+					}
+				}
 				const result = service.patchStage(session, {
 					beatId: args.beat_id,
 					moduleId: args.module_id,
@@ -7673,19 +6207,18 @@ function registerCourseTools(ctx, service) {
 					...args.excerpt === void 0 ? {} : { excerpt: args.excerpt },
 					...args.caption === void 0 ? {} : { caption: args.caption },
 					...args.preview_image_url === void 0 ? {} : { previewImageUrl: args.preview_image_url },
-					...args.spec_patch === void 0 ? {} : { specPatch: parseJsonObjectRecord(args.spec_patch) }
+					...effectiveSpecPatch === void 0 ? {} : { specPatch: effectiveSpecPatch }
 				}, exec.callId);
-				const normalizedId = args.module_id.trim();
 				const mod = result.state.stage?.modules[normalizedId];
-				const advisories = visualAdvisoriesAfterMutation(result.state);
-				return Promise.resolve({
+				const advisories = visualAdvisoriesAfterMutation(result.state, compilerAdvisories);
+				return {
 					ok: true,
 					module_id: normalizedId,
 					/* v8 ignore next -- stage_patch requires an existing module in state.stage */
 					revision: mod?.revision ?? 1,
 					...result.changedLines === void 0 ? {} : { changed_lines: [...result.changedLines] },
 					...advisories.length === 0 ? {} : { advisories: [...advisories] }
-				});
+				};
 			},
 			presentCall: (args) => ({
 				card: "generic",
@@ -8575,6 +7108,7 @@ const STEERING_SIGNAL_GUIDANCE = {
 * chats incur zero system-prompt and KV-cache overhead.
 * @param state - current projected {@link CourseState} of the Session.
 * @param sessionOrigin - Session header origin (`'side'` / `'subagent'` suppress main-course guidance).
+* @param learnerMemoryContext - optional Personal Learning Brain context wrapped as untrusted learner data.
 * @returns phase guidance text, or empty string when inactive.
 */
 function renderCoursePhasePrompt(state, sessionOrigin, learnerMemoryContext) {
@@ -8620,7 +7154,7 @@ function renderCoursePhasePrompt(state, sessionOrigin, learnerMemoryContext) {
 			const lines = [
 				`[Course Phase: TEACHING${outline === null ? "" : ` (${outline.title}; beat ${state.beats.length}/${outline.beatsCount})`}]`,
 				"Follow these strict beat-pacing, stage, and narration rules:",
-				"- Choose the best stage primitive for the subject via `stage_present` / `stage_patch` / `stage_layout`: `widget` (PREFER compact <= 1.5 KB JSON Wave 1 interactive suites: `whiteboard`, `mindmap`, `timeline`, `practice_cards`, `roleplay_stage`, grown incrementally via `stage_patch`), `canvas` (Markdown + KaTeX + parallel translation & clickable term annotations), `lab` (multi-language `observe | editable | fill-blank | diff` hands-on code), `studio` (open sandboxed `html | canvas | svg | webgl | audio` with hot-patchable params), `source` (side-by-side PDF/Office/image/web material grounded via `document_render`), or legacy STEM tools (`math_append_step`, `code_apply_patch`, `stage_mount_sim`).",
+				"- Choose the best stage primitive for the subject via `stage_present` / `stage_patch` / `stage_layout`: `widget` (PREFER compact <= 1.5 KB JSON Wave 1 interactive suites: `whiteboard`, `mindmap`, `timeline`, `practice_cards`, `roleplay_stage`, and `tikz_diagram` for precision coordinate/equation vector diagrams compiled by LuaLaTeX + `ctex` + `txfonts` + TikZ/PGFPlots, grown incrementally via `stage_patch`), `canvas` (Markdown + KaTeX + parallel translation & clickable term annotations), `lab` (multi-language `observe | editable | fill-blank | diff` hands-on code), `studio` (open sandboxed `html | canvas | svg | webgl | audio` with hot-patchable params), `source` (side-by-side PDF/Office/image/web material grounded via `document_render`), or legacy STEM tools (`math_append_step`, `code_apply_patch`, `stage_mount_sim`).",
 				"- Strictly alternate 1 visual stage action (`stage_present`, `stage_patch`, `math_append_step`, `code_apply_patch`, or `stage_mount_sim`) -> 1 `speak_beat` sharing the same `beat_id`. NEVER batch 2+ consecutive silent visual calls before speaking.",
 				"- During active TEACHING, deliver all lesson narration through `speak_beat` and stage tools; do NOT send separate progress-update chat messages between beats.",
 				"- Emit 1 to 3 beats per turn; keep each `speak_beat.spoken_script` concise (~60-150 CJK characters or ~35-70 English words).",
@@ -9331,6 +7865,7 @@ function concatChunks(chunks) {
 }
 /** Typed rate-limit failure raised when `course.transcribeVoice` exceeds its sliding-window budget. */
 var SttRateLimitError = class extends CourseError {
+	/** Minimum wait time in milliseconds before the next request fits in the window. */
 	retryAfterMs;
 	/**
 	* @param retryAfterMs - minimum wait time in milliseconds before the next request fits in the window.
@@ -9926,6 +8461,11 @@ function mapCourseFailure(error) {
 				reason: error.message
 			});
 			case "COURSE_FORK_FAILED": throw new RemoteError("course/fork-failed", error.message, { reason: error.message });
+			case "COURSE_LATEX_COMPILE_ERROR":
+			case "COURSE_LATEX_UNAVAILABLE": throw new RemoteError("course/latex-failed", error.message, {
+				code: error.code,
+				reason: error.message
+			});
 			default: throw new RemoteError("course/invalid-argument", error.message, {
 				code: error.code,
 				reason: error.message
@@ -9957,6 +8497,7 @@ let CourseRemoteController = (() => {
 	let _setPedagogyMode_decorators;
 	let _steerCourse_decorators;
 	let _exportCourse_decorators;
+	let _getLatexStatus_decorators;
 	let _getCourseSnapshot_decorators;
 	let _nudgeStalledCourse_decorators;
 	let _followSttStatus_decorators;
@@ -9993,6 +8534,7 @@ let CourseRemoteController = (() => {
 			_setPedagogyMode_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
 			_steerCourse_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
 			_exportCourse_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
+			_getLatexStatus_decorators = [Remote("getLatexStatus")];
 			_getCourseSnapshot_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
 			_nudgeStalledCourse_decorators = [Remote({ resources: { session: (request) => request.sessionId } })];
 			_followSttStatus_decorators = [Remote({ mode: "stream" })];
@@ -10156,6 +8698,17 @@ let CourseRemoteController = (() => {
 				access: {
 					has: (obj) => "exportCourse" in obj,
 					get: (obj) => obj.exportCourse
+				},
+				metadata: _metadata
+			}, null, _instanceExtraInitializers);
+			__esDecorate(this, null, _getLatexStatus_decorators, {
+				kind: "method",
+				name: "getLatexStatus",
+				static: false,
+				private: false,
+				access: {
+					has: (obj) => "getLatexStatus" in obj,
+					get: (obj) => obj.getLatexStatus
 				},
 				metadata: _metadata
 			}, null, _instanceExtraInitializers);
@@ -10648,19 +9201,34 @@ let CourseRemoteController = (() => {
 		}
 		/**
 		* Export the Session's projected course content (or a historical `courseId` snapshot)
-		* as Markdown notes, Anki CSV, or a self-contained offline HTML pack.
+		* as Markdown notes, Anki CSV, self-contained offline HTML, LuaLaTeX source (`.tex`),
+		* or Host-compiled PDF (`latex_pdf`, owner-only).
 		* @param request - target Session, export format, optional language, and optional historical courseId.
-		* @returns filename, MIME type, and file content.
+		* @param signal - Client cancellation signal.
+		* @returns filename, MIME type, content, and encoding.
 		*/
-		exportCourse(request) {
-			return Promise.resolve().then(() => {
-				const session = this.requireSession(request.sessionId);
-				try {
-					return this.requireCourse().exportCourse(session, request.format, request.language, request.courseId);
-				} catch (error) {
-					mapCourseFailure(error);
-				}
-			});
+		async exportCourse(request, signal) {
+			signal.throwIfAborted();
+			if (request.format === "latex_pdf") this.requireOwner("exportCourse:latex_pdf");
+			const session = this.requireSession(request.sessionId);
+			try {
+				return await this.requireCourse().exportCourse(session, request.format, request.language, request.courseId, signal);
+			} catch (error) {
+				mapCourseFailure(error);
+			}
+		}
+		/**
+		* Query viewer-safe Host LuaLaTeX, TikZ, PGFPlots, `ctex`, `txfonts`, and SVG converter availability.
+		* @param signal - Client cancellation signal.
+		* @returns Host LaTeX toolchain status snapshot.
+		*/
+		async getLatexStatus(signal) {
+			signal.throwIfAborted();
+			try {
+				return await this.requireCourse().getLatexStatus(signal);
+			} catch (error) {
+				mapCourseFailure(error);
+			}
 		}
 		/**
 		* Fetch a historical or active after-class course snapshot for `(sessionId, courseId)`
@@ -11011,10 +9579,1026 @@ let CourseRemoteController = (() => {
 	};
 })();
 //#endregion
+//#region lib/types/latex-export.js
+/**
+* Pure LuaLaTeX course handout generator (`ctexart` for Chinese/CJK and `article`
+* for Latin/fallback compilation, paired with `amsmath`, `txfonts`, TikZ, and PGFPlots).
+* Zero Node or DOM dependencies so Host and browser Client bundles share one exporter.
+* @module @deepseek-ai/dsh-course/latex-export
+*/
+const LATEX_COPY_ZH = {
+	isChinese: true,
+	defaultTitle: "互动课程讲义",
+	pedagogyModeLabel: "教学模式",
+	summaryHeading: "课程总结",
+	outlineHeading: "课程大纲",
+	stageHeading: "课堂板书与资料",
+	mathHeading: "公式推导",
+	codeHeading: "代码实验",
+	flashcardsHeading: "复习闪卡与自测",
+	transcriptHeading: "课程逐字稿",
+	equationsLabel: "图示方程",
+	annotationsLabel: "坐标与要点标注",
+	calloutFallbackTitle: "要点提示",
+	translationFallback: "译文",
+	outputLabel: "运行输出",
+	answerLabel: "参考答案",
+	derivedFromLabel: (refs) => `由 ${refs} 推导`,
+	sourceLabel: (kind) => {
+		if (kind === "document") return "文档资料";
+		if (kind === "image") return "图片资料";
+		if (kind === "web") return "网页资料";
+		return kind;
+	},
+	pageLabel: (page, total) => total !== void 0 ? `第 ${page} / ${total} 页` : `第 ${page} 页`,
+	imageOmitted: (alt) => alt.length > 0 ? `[图片略：${alt}]` : "[外部图片略]",
+	deckLabel: (title, count) => `牌组：${title}（${count} 张）`,
+	widgetFallback: (widgetType) => `互动组件：${widgetType}`,
+	moduleKindLabel: (kind) => {
+		switch (kind) {
+			case "canvas": return "板书";
+			case "lab": return "实验";
+			case "studio": return "互动演示";
+			case "source": return "资料";
+			case "widget": return "互动组件";
+		}
+	},
+	speakerLabel: (speaker) => {
+		switch (speaker) {
+			case "host": return "主讲";
+			case "cohost": return "搭档";
+			case "character_a": return "角色 A";
+			case "character_b": return "角色 B";
+			default: return speaker;
+		}
+	},
+	pedagogyModeValueLabel: (mode) => {
+		switch (mode) {
+			case "lecture": return "精讲模式";
+			case "socratic": return "苏格拉底追问";
+			case "workshop": return "动手实战";
+			case "feynman": return "费曼复述";
+			case "roleplay": return "情景角色扮演";
+			case "podcast": return "双人播客";
+			case "deep_read": return "文本精读";
+			case "drill": return "刷题特训";
+			default: return mode;
+		}
+	},
+	emptyCourseNote: "本课程暂无已记录的讲义内容。",
+	objectivesLabel: "交际目标",
+	phrasebookLabel: "常用表达",
+	dialogueLabel: "情景对话",
+	rolesLabel: "角色设定"
+};
+const LATEX_COPY_EN = {
+	isChinese: false,
+	defaultTitle: "Interactive Course Handout",
+	pedagogyModeLabel: "Pedagogy mode",
+	summaryHeading: "Summary",
+	outlineHeading: "Outline",
+	stageHeading: "Stage Notes & Materials",
+	mathHeading: "Math Derivations",
+	codeHeading: "Code Stage",
+	flashcardsHeading: "Review Flashcards & Checkpoints",
+	transcriptHeading: "Spoken Transcript",
+	equationsLabel: "Plotted equations",
+	annotationsLabel: "Coordinates and callouts",
+	calloutFallbackTitle: "Key note",
+	translationFallback: "Translation",
+	outputLabel: "Output",
+	answerLabel: "Answer",
+	derivedFromLabel: (refs) => `derived from ${refs}`,
+	sourceLabel: (kind) => `Source (${kind})`,
+	pageLabel: (page, total) => total !== void 0 ? `Page ${page} / ${total}` : `Page ${page}`,
+	imageOmitted: (alt) => alt.length > 0 ? `[Image omitted: ${alt}]` : "[External image omitted]",
+	deckLabel: (title, count) => `Deck: ${title} (${count} ${count === 1 ? "card" : "cards"})`,
+	widgetFallback: (widgetType) => `Interactive widget: ${widgetType}`,
+	moduleKindLabel: (kind) => kind,
+	speakerLabel: (speaker) => speaker,
+	pedagogyModeValueLabel: (mode) => {
+		switch (mode) {
+			case "lecture": return "Guided lecture";
+			case "socratic": return "Socratic";
+			case "workshop": return "Hands-on workshop";
+			case "feynman": return "Feynman teach-back";
+			case "roleplay": return "Roleplay theater";
+			case "podcast": return "Dual-host podcast";
+			case "deep_read": return "Close reading";
+			case "drill": return "Exam drill";
+			default: return mode;
+		}
+	},
+	emptyCourseNote: "No course content has been recorded yet.",
+	objectivesLabel: "Objectives",
+	phrasebookLabel: "Phrasebook",
+	dialogueLabel: "Dialogue",
+	rolesLabel: "Roles"
+};
+const CJK_RE = /[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+const LATEX_SPECIAL_RE = /[\\{}$&#_%~^\u00b7\u2014\u2013\u2026\u2022\u00d7\u00f7\u00b1\u2264\u2265\u2260\u2248\u2192\u2190\u2194]/g;
+const LATEX_SPECIAL_MAP = {
+	"\\": "\\textbackslash{}",
+	"{": "\\{",
+	"}": "\\}",
+	"$": "\\$",
+	"&": "\\&",
+	"#": "\\#",
+	"_": "\\_",
+	"%": "\\%",
+	"~": "\\textasciitilde{}",
+	"^": "\\textasciicircum{}",
+	"·": "$\\cdot$",
+	"—": "---",
+	"–": "--",
+	"…": "\\ldots{}",
+	"•": "\\textbullet{}",
+	"×": "$\\times$",
+	"÷": "$\\div$",
+	"±": "$\\pm$",
+	"≤": "$\\le$",
+	"≥": "$\\ge$",
+	"≠": "$\\ne$",
+	"≈": "$\\approx$",
+	"→": "$\\rightarrow$",
+	"←": "$\\leftarrow$",
+	"↔": "$\\leftrightarrow$"
+};
+const DEFAULT_TIKZ_LIBRARIES = [
+	"arrows.meta",
+	"calc",
+	"angles",
+	"quotes",
+	"positioning"
+];
+const ALLOWED_TIKZ_LIBRARY_SET = new Set(TIKZ_ALLOWED_LIBRARIES);
+const PGFPLOTS_CONTENT_RE = /\\(?:begin\{(?:axis|semilogxaxis|semilogyaxis|loglogaxis|polaraxis)\}|addplot(?![a-zA-Z]))/;
+const FORBIDDEN_TEX_PRIMITIVE_RE = new RegExp([
+	"\\\\(?:directlua|latelua|luaexec|luadirect|luafunction|luadef|luabytecode|luacode",
+	"|write18|write|immediate|openin|openout|read|readline|newwrite|newread",
+	"|input|include|@@input|catcode|csname|scantokens|special",
+	"|pdfobj|pdffilemoddate|pdfmdfivesum|ShellEscape",
+	"|documentclass|usepackage|RequirePackage)(?![a-zA-Z@])",
+	"|\\\\(?:begin|end)\\s*\\{\\s*document\\s*\\}",
+	"|\\^\\^"
+].join(""), "i");
+const LISTINGS_LANGUAGE_MAP = {
+	python: "Python",
+	py: "Python",
+	c: "C",
+	cpp: "C++",
+	"c++": "C++",
+	cc: "C++",
+	java: "Java",
+	sql: "SQL",
+	bash: "bash",
+	sh: "bash",
+	shell: "bash",
+	html: "HTML",
+	xml: "XML",
+	tex: "[LaTeX]TeX",
+	latex: "[LaTeX]TeX",
+	lua: "[5.0]Lua",
+	matlab: "Matlab",
+	r: "R",
+	pascal: "Pascal",
+	perl: "Perl",
+	ruby: "Ruby",
+	php: "PHP",
+	fortran: "Fortran"
+};
+const TABLE_SEP_RE = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/;
+const MINDMAP_MAX_DIAGRAM_NODES = 12;
+const TIMELINE_MAX_DIAGRAM_EVENTS = 8;
+/**
+* Safely escape LaTeX special characters and common typographic Unicode symbols in plain text.
+* Uses a single pass so emitted LaTeX macros such as `$\cdot$` and `\ldots{}` are never double-escaped.
+* @param text - unescaped plain text string.
+* @returns LaTeX-safe text string compatible with both `T1` (`article`) and `TU` (`ctexart`).
+*/
+function escapeLatexText(text) {
+	return text.replace(LATEX_SPECIAL_RE, (ch) => LATEX_SPECIAL_MAP[ch] ?? ch);
+}
+function formatBlockHeading(escapedTitle) {
+	return `\\par\\smallskip\\noindent\\textbf{${escapedTitle}}\\par\\nopagebreak\\smallskip`;
+}
+function stripLatexLineComment(line) {
+	for (let i = 0; i < line.length; i += 1) {
+		if (line[i] === "\\" && i + 1 < line.length) {
+			i += 1;
+			continue;
+		}
+		if (line[i] === "%") return line.slice(0, i);
+	}
+	return line;
+}
+function sanitizeTikzSource(rawCode) {
+	const joined = rawCode.replace(/\r\n/g, "\n").split("\n").map((line) => {
+		const active = stripLatexLineComment(line);
+		if (FORBIDDEN_TEX_PRIMITIVE_RE.test(active)) return "% [sanitized unsafe TeX primitive omitted]";
+		return line;
+	}).join("\n").trim();
+	if (joined.length === 0) return "\\begin{tikzpicture}\n\\end{tikzpicture}";
+	const hasBegin = /\\begin\s*\{\s*tikzpicture\s*\}/.test(joined);
+	const hasEnd = /\\end\s*\{\s*tikzpicture\s*\}/.test(joined);
+	if (!hasBegin) return `\\begin{tikzpicture}\n${joined}\n\\end{tikzpicture}`;
+	if (!hasEnd) return `${joined}\n\\end{tikzpicture}`;
+	return joined;
+}
+function sanitizeLstlistingBody(code) {
+	return code.replace(/\r\n/g, "\n").replace(/\\end(\s*)\{lstlisting\}/gi, "\\end $1{lstlisting}");
+}
+function resolveListingsOption(language) {
+	if (language === void 0) return "";
+	const mapped = LISTINGS_LANGUAGE_MAP[language.trim().toLowerCase()];
+	return mapped === void 0 ? "" : `[language=${mapped}]`;
+}
+function unwrapMathDelimiters(raw) {
+	const trimmed = raw.trim();
+	if (trimmed.startsWith("$$") && trimmed.endsWith("$$") && trimmed.length > 4) return trimmed.slice(2, -2).trim();
+	if (trimmed.startsWith("\\[") && trimmed.endsWith("\\]") && trimmed.length > 4) return trimmed.slice(2, -2).trim();
+	if (trimmed.startsWith("\\(") && trimmed.endsWith("\\)") && trimmed.length > 4) return trimmed.slice(2, -2).trim();
+	if (trimmed.startsWith("$") && trimmed.endsWith("$") && trimmed.length > 2) return trimmed.slice(1, -1).trim();
+	return trimmed;
+}
+function sanitizeLabelId(rawId, used) {
+	const base = rawId.replace(/[^a-zA-Z0-9_:-]+/g, "-").replace(/^-+|-+$/g, "") || "step";
+	let candidate = base;
+	let suffix = 2;
+	while (used.has(candidate)) {
+		candidate = `${base}-${suffix}`;
+		suffix += 1;
+	}
+	used.add(candidate);
+	return candidate;
+}
+function truncateCodePoints(text, maxChars) {
+	const chars = Array.from(text.replace(/\s+/g, " ").trim());
+	if (chars.length <= maxChars) return chars.join("");
+	return `${chars.slice(0, Math.max(1, maxChars - 1)).join("")}...`;
+}
+function findInlineDollarEnd(raw, start) {
+	let end = start + 1;
+	while (end < raw.length) {
+		if (raw[end] === "\\" && end + 1 < raw.length) {
+			end += 2;
+			continue;
+		}
+		if (raw[end] === "$") {
+			const prev = raw[end - 1] ?? " ";
+			const next = raw[end + 1];
+			if (!/\s/.test(prev) && (next === void 0 || !/[0-9a-zA-Z]/.test(next))) {
+				const inner = raw.slice(start + 1, end);
+				if (!(/^\d+(?:[.,]\d+)?$/.test(inner) && !/[\\^_{}]/.test(inner))) return end;
+			}
+			return -1;
+		}
+		if (raw[end] === "\n") return -1;
+		end += 1;
+	}
+	return -1;
+}
+function findClosingDelimiter(raw, start, close) {
+	let i = start;
+	while (i < raw.length) {
+		if (raw[i] === "\\" && i + 1 < raw.length) {
+			if (raw.startsWith(close, i)) return i;
+			i += 2;
+			continue;
+		}
+		if (raw.startsWith(close, i)) return i;
+		i += 1;
+	}
+	return -1;
+}
+function convertInlineMarkdownToLatex(raw, copy = LATEX_COPY_EN) {
+	const parts = [];
+	let i = 0;
+	while (i < raw.length) {
+		const cur = raw[i];
+		if (cur === void 0) break;
+		if (cur === "`") {
+			const end = raw.indexOf("`", i + 1);
+			if (end > i + 1) {
+				parts.push(`\\texttt{${escapeLatexText(raw.slice(i + 1, end))}}`);
+				i = end + 1;
+				continue;
+			}
+		}
+		if (cur === "\\" && raw[i + 1] === "$") {
+			parts.push("\\$");
+			i += 2;
+			continue;
+		}
+		if (cur === "$" && raw[i + 1] === "$") {
+			const end = raw.indexOf("$$", i + 2);
+			if (end > i + 2) {
+				parts.push(raw.slice(i, end + 2));
+				i = end + 2;
+				continue;
+			}
+		}
+		if (cur === "\\" && raw[i + 1] === "[") {
+			const end = findClosingDelimiter(raw, i + 2, "\\]");
+			if (end > i + 2) {
+				parts.push(raw.slice(i, end + 2));
+				i = end + 2;
+				continue;
+			}
+		}
+		if (cur === "\\" && raw[i + 1] === "(") {
+			const end = findClosingDelimiter(raw, i + 2, "\\)");
+			if (end > i + 2) {
+				parts.push(raw.slice(i, end + 2));
+				i = end + 2;
+				continue;
+			}
+		}
+		if (cur === "$" && i + 1 < raw.length && !/\s/.test(raw[i + 1] ?? " ")) {
+			const found = findInlineDollarEnd(raw, i);
+			if (found > i + 1) {
+				parts.push(raw.slice(i, found + 1));
+				i = found + 1;
+				continue;
+			}
+		}
+		if (cur === "!" && raw[i + 1] === "[") {
+			const closeBracket = raw.indexOf("]", i + 2);
+			if (closeBracket > i + 1 && raw[closeBracket + 1] === "(") {
+				const closeParen = raw.indexOf(")", closeBracket + 2);
+				if (closeParen > closeBracket + 2) {
+					const alt = raw.slice(i + 2, closeBracket).trim();
+					parts.push(escapeLatexText(copy.imageOmitted(alt)));
+					i = closeParen + 1;
+					continue;
+				}
+			}
+		}
+		if (cur === "[") {
+			const closeBracket = raw.indexOf("]", i + 1);
+			if (closeBracket > i + 1 && raw[closeBracket + 1] === "(") {
+				const closeParen = raw.indexOf(")", closeBracket + 2);
+				if (closeParen > closeBracket + 2) {
+					const label = raw.slice(i + 1, closeBracket);
+					parts.push(convertInlineMarkdownToLatex(label, copy));
+					i = closeParen + 1;
+					continue;
+				}
+			}
+		}
+		if (cur === "*" && raw[i + 1] === "*") {
+			const end = raw.indexOf("**", i + 2);
+			if (end > i + 2) {
+				parts.push(`\\textbf{${convertInlineMarkdownToLatex(raw.slice(i + 2, end), copy)}}`);
+				i = end + 2;
+				continue;
+			}
+		}
+		if (cur === "*" && i + 1 < raw.length && !/\s/.test(raw[i + 1] ?? " ")) {
+			const end = raw.indexOf("*", i + 1);
+			if (end > i + 1) {
+				parts.push(`\\emph{${convertInlineMarkdownToLatex(raw.slice(i + 1, end), copy)}}`);
+				i = end + 1;
+				continue;
+			}
+		}
+		parts.push(escapeLatexText(cur));
+		i += 1;
+	}
+	return parts.join("");
+}
+function splitGfmTableRow(line) {
+	let trimmed = line.trim();
+	if (trimmed.startsWith("|")) trimmed = trimmed.slice(1);
+	if (trimmed.endsWith("|") && !trimmed.endsWith("\\|")) trimmed = trimmed.slice(0, -1);
+	const cells = [];
+	let current = "";
+	for (let i = 0; i < trimmed.length; i += 1) {
+		const ch = trimmed[i];
+		if (ch === "\\" && trimmed[i + 1] === "|") {
+			current += "|";
+			i += 1;
+			continue;
+		}
+		if (ch === "|") {
+			cells.push(current.trim());
+			current = "";
+			continue;
+		}
+		current += ch ?? "";
+	}
+	cells.push(current.trim());
+	return cells;
+}
+function parseTableAlignments(separatorLine) {
+	return splitGfmTableRow(separatorLine).map((cell) => {
+		const left = cell.startsWith(":");
+		const right = cell.endsWith(":");
+		if (left && right) return "c";
+		if (right) return "r";
+		return "l";
+	});
+}
+function isBulletLine(line) {
+	return /^\s*[-*+]\s+/.test(line);
+}
+function isNumberedLine(line) {
+	return /^\s*\d+[.)]\s+/.test(line);
+}
+function isTableStart(lines, index) {
+	const header = lines[index];
+	const sep = lines[index + 1];
+	if (header === void 0 || sep === void 0) return false;
+	return header.includes("|") && sep.includes("|") && TABLE_SEP_RE.test(sep);
+}
+function convertMarkdownBlocks(markdown, copy) {
+	const lines = markdown.replace(/\r\n/g, "\n").split("\n");
+	const blocks = [];
+	let i = 0;
+	while (i < lines.length) {
+		const line = lines[i];
+		if (line === void 0) break;
+		const trimmed = line.trim();
+		if (trimmed.length === 0) {
+			i += 1;
+			continue;
+		}
+		if (trimmed.startsWith("```")) {
+			const lang = trimmed.slice(3).trim().split(/\s+/)[0];
+			const codeLines = [];
+			i += 1;
+			while (i < lines.length) {
+				const curLine = lines[i];
+				if (curLine === void 0 || curLine.trim().startsWith("```")) break;
+				codeLines.push(curLine);
+				i += 1;
+			}
+			i += 1;
+			const langOpt = resolveListingsOption(lang);
+			const body = sanitizeLstlistingBody(codeLines.join("\n"));
+			if (blocks.at(-1)?.startsWith("\\paragraph*{")) blocks[blocks.length - 1] = `${blocks[blocks.length - 1]}\\mbox{}\\par`;
+			blocks.push(`\\begin{lstlisting}${langOpt}\n${body}\n\\end{lstlisting}`);
+			continue;
+		}
+		if (trimmed.startsWith("$$") && !(trimmed.length > 4 && trimmed.endsWith("$$"))) {
+			const mathLines = [line];
+			i += 1;
+			while (i < lines.length) {
+				const curLine = lines[i];
+				if (curLine === void 0) break;
+				mathLines.push(curLine);
+				i += 1;
+				if (curLine.trim().endsWith("$$")) break;
+			}
+			blocks.push(mathLines.join("\n"));
+			continue;
+		}
+		if (trimmed.startsWith("\\[") && !trimmed.includes("\\]")) {
+			const mathLines = [line];
+			i += 1;
+			while (i < lines.length) {
+				const curLine = lines[i];
+				if (curLine === void 0) break;
+				mathLines.push(curLine);
+				i += 1;
+				if (curLine.includes("\\]")) break;
+			}
+			blocks.push(mathLines.join("\n"));
+			continue;
+		}
+		const headingMatch = /^(#{1,6})\s+(.*)$/.exec(trimmed);
+		const hashes = headingMatch?.[1];
+		const headingText = headingMatch?.[2];
+		if (hashes !== void 0 && headingText !== void 0) {
+			const cmd = hashes.length === 1 ? "subsection*" : hashes.length === 2 ? "subsubsection*" : "paragraph*";
+			blocks.push(`\\${cmd}{${convertInlineMarkdownToLatex(headingText, copy)}}`);
+			i += 1;
+			continue;
+		}
+		if (isTableStart(lines, i)) {
+			const headerCells = splitGfmTableRow(line);
+			const alignments = parseTableAlignments(lines[i + 1] ?? "");
+			const colCount = headerCells.length;
+			const colSpec = Array.from({ length: colCount }, (_, idx) => alignments[idx] ?? "l").join("");
+			const formatRow = (cells, bold) => Array.from({ length: colCount }, (_, idx) => {
+				const rendered = convertInlineMarkdownToLatex(cells[idx] ?? "", copy);
+				return bold ? `\\textbf{${rendered}}` : rendered;
+			}).join(" & ") + " \\\\";
+			const rows = [
+				"\\begin{center}",
+				`\\begin{tabular}{${colSpec}}`,
+				"\\toprule",
+				formatRow(headerCells, true),
+				"\\midrule"
+			];
+			i += 2;
+			while (i < lines.length) {
+				const curLine = lines[i];
+				if (curLine === void 0 || curLine.trim().length === 0 || !curLine.includes("|")) break;
+				rows.push(formatRow(splitGfmTableRow(curLine), false));
+				i += 1;
+			}
+			rows.push("\\bottomrule", "\\end{tabular}", "\\end{center}");
+			blocks.push(rows.join("\n"));
+			continue;
+		}
+		if (isBulletLine(line)) {
+			const items = [];
+			while (i < lines.length) {
+				const curLine = lines[i];
+				if (curLine === void 0 || !isBulletLine(curLine)) break;
+				const itemText = curLine.replace(/^\s*[-*+]\s+/, "");
+				items.push(`\\item ${convertInlineMarkdownToLatex(itemText, copy)}`);
+				i += 1;
+			}
+			blocks.push(`\\begin{itemize}\n${items.join("\n")}\n\\end{itemize}`);
+			continue;
+		}
+		if (isNumberedLine(line)) {
+			const items = [];
+			while (i < lines.length) {
+				const curLine = lines[i];
+				if (curLine === void 0 || !isNumberedLine(curLine)) break;
+				const itemText = curLine.replace(/^\s*\d+[.)]\s+/, "");
+				items.push(`\\item ${convertInlineMarkdownToLatex(itemText, copy)}`);
+				i += 1;
+			}
+			blocks.push(`\\begin{enumerate}\n${items.join("\n")}\n\\end{enumerate}`);
+			continue;
+		}
+		if (line.trimStart().startsWith(">")) {
+			const quoteLines = [];
+			while (i < lines.length) {
+				const curLine = lines[i];
+				if (curLine === void 0 || !curLine.trimStart().startsWith(">")) break;
+				quoteLines.push(curLine.trimStart().replace(/^>\s?/, ""));
+				i += 1;
+			}
+			const inner = convertMarkdownBlocks(quoteLines.join("\n"), copy);
+			blocks.push(`\\begin{quote}\n${inner}\n\\end{quote}`);
+			continue;
+		}
+		const paraLines = [];
+		while (i < lines.length) {
+			const curLine = lines[i];
+			if (curLine === void 0) break;
+			const curTrim = curLine.trim();
+			if (curTrim.length === 0 || curTrim.startsWith("```") || curTrim.startsWith("$$") && !(curTrim.length > 4 && curTrim.endsWith("$$")) || curTrim.startsWith("\\[") && !curTrim.includes("\\]") || /^#{1,6}\s+/.test(curTrim) || isTableStart(lines, i) || isBulletLine(curLine) || isNumberedLine(curLine) || curLine.trimStart().startsWith(">")) break;
+			paraLines.push(convertInlineMarkdownToLatex(curTrim, copy));
+			i += 1;
+		}
+		blocks.push(paraLines.join("\n"));
+	}
+	return blocks.join("\n\n");
+}
+function collectCourseTextForCjkDetection(state, extraCards) {
+	const chunks = [
+		state.outline?.title ?? "",
+		state.planningTopic ?? "",
+		state.lastSummary ?? ""
+	];
+	for (const ch of state.outline?.chapters ?? state.planningChapters ?? []) chunks.push(ch.title, ch.summary ?? "");
+	if (state.stage !== void 0) for (const modId of state.stage.moduleOrder) {
+		const mod = state.stage.modules[modId];
+		if (mod === void 0) continue;
+		chunks.push(mod.title);
+		if (mod.kind === "canvas") {
+			chunks.push(mod.markdown ?? "");
+			for (const blk of mod.blocks) {
+				chunks.push(blk.title ?? "", blk.content, blk.parallelContent ?? "");
+				for (const ann of blk.annotations ?? []) chunks.push(ann.term, ann.note);
+			}
+		} else if (mod.kind === "source") chunks.push(mod.excerpt ?? "", mod.caption ?? "");
+		else if (mod.kind === "widget") {
+			if (mod.widgetType === "tikz_diagram") {
+				const td = parseTikzDiagramSpec(mod.spec);
+				chunks.push(td.tikzCode, td.caption ?? "");
+				for (const ann of td.annotations) chunks.push(ann.label, ann.note ?? "");
+			} else if (mod.widgetType === "mindmap") for (const n of parseMindmapSpec(mod.spec).nodes) chunks.push(n.label, n.summary ?? "");
+			else if (mod.widgetType === "timeline") for (const ev of parseTimelineSpec(mod.spec).events) chunks.push(ev.date, ev.title, ev.summary);
+			else if (mod.widgetType === "roleplay_stage") {
+				const rp = parseRoleplaySpec(mod.spec);
+				chunks.push(rp.sceneTitle, rp.setting);
+				for (const turn of rp.turns) chunks.push(turn.text, turn.translation ?? "");
+			}
+		}
+	}
+	for (const step of state.math.steps) chunks.push(step.label ?? "", step.latex);
+	for (const beat of state.beats) chunks.push(beat.spokenScript);
+	for (const card of extraCards ?? []) chunks.push(card.front, card.back);
+	return chunks.join("\n");
+}
+function collectTikzRequirements(state) {
+	const libs = new Set(DEFAULT_TIKZ_LIBRARIES);
+	let usePgfplots = false;
+	if (state.stage !== void 0) for (const modId of state.stage.moduleOrder) {
+		const mod = state.stage.modules[modId];
+		if (mod?.kind !== "widget" || mod.widgetType !== "tikz_diagram") continue;
+		const spec = parseTikzDiagramSpec(mod.spec);
+		if (spec.usePgfplots || PGFPLOTS_CONTENT_RE.test(spec.tikzCode)) usePgfplots = true;
+		for (const lib of spec.libraries) if (ALLOWED_TIKZ_LIBRARY_SET.has(lib)) libs.add(lib);
+	}
+	return {
+		usePgfplots,
+		libraries: [...libs]
+	};
+}
+function buildMindmapTikzFigure(spec, title, copy) {
+	const nodes = spec.nodes.slice(0, MINDMAP_MAX_DIAGRAM_NODES);
+	if (nodes.length === 0) return "";
+	const includedIds = new Set(nodes.map((n) => n.id));
+	const root = nodes.find((n) => n.id === spec.rootId) ?? nodes[0];
+	if (root === void 0) return "";
+	const childrenMap = /* @__PURE__ */ new Map();
+	for (const node of nodes) {
+		if (node.id === root.id) continue;
+		const pid = node.parentId !== null && node.parentId !== void 0 && includedIds.has(node.parentId) ? node.parentId : root.id;
+		const bucket = childrenMap.get(pid) ?? [];
+		childrenMap.set(pid, [...bucket, node]);
+	}
+	const coords = /* @__PURE__ */ new Map();
+	const nodeName = /* @__PURE__ */ new Map();
+	nodes.forEach((n, idx) => {
+		nodeName.set(n.id, `mm${idx}`);
+	});
+	if (spec.layout === "radial") {
+		coords.set(root.id, [0, 0]);
+		const level1 = childrenMap.get(root.id) ?? [];
+		level1.forEach((child, idx) => {
+			const angle = 2 * Math.PI * idx / Math.max(1, level1.length);
+			coords.set(child.id, [Math.cos(angle) * 3.8, Math.sin(angle) * 2.5]);
+			const grand = childrenMap.get(child.id) ?? [];
+			grand.forEach((g, gIdx) => {
+				const spread = grand.length === 1 ? 0 : (gIdx - (grand.length - 1) / 2) * .45;
+				coords.set(g.id, [Math.cos(angle + spread) * 6.2, Math.sin(angle + spread) * 4.2]);
+			});
+		});
+	} else if (spec.layout === "tree-down") {
+		coords.set(root.id, [0, 0]);
+		const level1 = childrenMap.get(root.id) ?? [];
+		const stepX = level1.length <= 1 ? 0 : 12 / (level1.length - 1);
+		level1.forEach((child, idx) => {
+			const x = level1.length <= 1 ? 0 : -6 + idx * stepX;
+			coords.set(child.id, [x, -2.1]);
+			const grand = childrenMap.get(child.id) ?? [];
+			const gStep = grand.length <= 1 ? 0 : Math.min(2.6, 4.2 / (grand.length - 1));
+			grand.forEach((g, gIdx) => {
+				const gx = x + (grand.length <= 1 ? 0 : -((grand.length - 1) * gStep) / 2 + gIdx * gStep);
+				coords.set(g.id, [gx, -4.1]);
+			});
+		});
+	} else {
+		coords.set(root.id, [0, 0]);
+		const level1 = childrenMap.get(root.id) ?? [];
+		const stepY = level1.length <= 1 ? 0 : Math.min(2, 6.4 / (level1.length - 1));
+		level1.forEach((child, idx) => {
+			const y = level1.length <= 1 ? 0 : (level1.length - 1) * stepY / 2 - idx * stepY;
+			coords.set(child.id, [4.3, y]);
+			const grand = childrenMap.get(child.id) ?? [];
+			const gStep = grand.length <= 1 ? 0 : Math.min(1.15, 2.4 / (grand.length - 1));
+			grand.forEach((g, gIdx) => {
+				const gy = y + (grand.length <= 1 ? 0 : (grand.length - 1) * gStep / 2 - gIdx * gStep);
+				coords.set(g.id, [8.6, gy]);
+			});
+		});
+	}
+	nodes.forEach((n, idx) => {
+		if (!coords.has(n.id)) coords.set(n.id, [4.3, -3.5 - idx % 3 * 1.1]);
+	});
+	const drawLines = [
+		"\\begin{figure}[htbp]",
+		"\\centering",
+		"\\begin{tikzpicture}[",
+		"  scale=0.92, transform shape,",
+		"  mmroot/.style={draw=dshAccent, fill=dshSurface, rounded corners=4pt, thick, align=center, text width=2.8cm, inner sep=5pt, font=\\small\\bfseries},",
+		"  mmnode/.style={draw=dshBorder, fill=white, rounded corners=3pt, align=center, text width=2.6cm, inner sep=4pt, font=\\footnotesize},",
+		"  mmedge/.style={-Stealth, draw=dshMuted, semithick}",
+		"]"
+	];
+	for (const node of nodes) {
+		const pos = coords.get(node.id) ?? [0, 0];
+		const name = nodeName.get(node.id) ?? "mm0";
+		const style = node.id === root.id ? "mmroot" : "mmnode";
+		const label = escapeLatexText(truncateCodePoints(node.label, 24));
+		drawLines.push(`  \\node[${style}] (${name}) at (${pos[0].toFixed(2)},${pos[1].toFixed(2)}) {${label}};`);
+	}
+	for (const [parentId, children] of childrenMap.entries()) {
+		const pName = nodeName.get(parentId);
+		if (pName === void 0) continue;
+		for (const child of children) {
+			const cName = nodeName.get(child.id);
+			if (cName === void 0) continue;
+			drawLines.push(`  \\draw[mmedge] (${pName}) -- (${cName});`);
+		}
+	}
+	for (const edge of spec.edges) {
+		const fromName = nodeName.get(edge.from);
+		const toName = nodeName.get(edge.to);
+		if (fromName === void 0 || toName === void 0) continue;
+		const dashOpt = edge.dashed ? ", dashed" : "";
+		const edgeLabel = edge.label ? ` node[midway, above, font=\\scriptsize] {${escapeLatexText(truncateCodePoints(edge.label, 16))}}` : "";
+		drawLines.push(`  \\draw[mmedge${dashOpt}] (${fromName}) --${edgeLabel} (${toName});`);
+	}
+	drawLines.push("\\end{tikzpicture}", `\\caption{${convertInlineMarkdownToLatex(title, copy)}}`, "\\end{figure}");
+	return drawLines.join("\n");
+}
+function buildTimelineTikzFigure(spec, title, copy) {
+	const events = spec.events.slice(0, TIMELINE_MAX_DIAGRAM_EVENTS);
+	if (events.length === 0) return "";
+	const axisWidth = 13;
+	const lines = [
+		"\\begin{figure}[htbp]",
+		"\\centering",
+		"\\begin{tikzpicture}[",
+		"  tlpoint/.style={circle, fill=dshAccent, inner sep=2.2pt},",
+		"  tldate/.style={font=\\scriptsize\\bfseries, color=dshAccent},",
+		"  tltitle/.style={font=\\scriptsize, align=center, text width=2.4cm}",
+		"]",
+		`  \\draw[-Stealth, thick, color=dshMuted] (0,0) -- (${13.6.toFixed(2)},0);`
+	];
+	events.forEach((ev, idx) => {
+		const x = events.length === 1 ? axisWidth / 2 : idx * axisWidth / (events.length - 1);
+		const above = idx % 2 === 0;
+		const stemY = above ? .8 : -.8;
+		const dateAnchor = above ? "south" : "north";
+		const titleY = above ? 1.35 : -1.35;
+		const safeDate = escapeLatexText(truncateCodePoints(ev.date, 16));
+		const safeTitle = escapeLatexText(truncateCodePoints(ev.title, 20));
+		lines.push(`  \\node[tlpoint] (tl${idx}) at (${x.toFixed(2)},0) {};`, `  \\draw[draw=dshBorder, semithick] (${x.toFixed(2)},0) -- (${x.toFixed(2)},${stemY.toFixed(2)});`, `  \\node[tldate, anchor=${dateAnchor}] at (${x.toFixed(2)},${stemY.toFixed(2)}) {${safeDate}};`, `  \\node[tltitle, anchor=${dateAnchor}] at (${x.toFixed(2)},${titleY.toFixed(2)}) {${safeTitle}};`);
+	});
+	lines.push("\\end{tikzpicture}", `\\caption{${convertInlineMarkdownToLatex(title, copy)}}`, "\\end{figure}");
+	return lines.join("\n");
+}
+function renderCanvasBlock(block, copy) {
+	const parts = [];
+	if (block.kind === "heading") {
+		const text = block.title ?? block.content;
+		parts.push(`\\subsubsection*{${convertInlineMarkdownToLatex(text, copy)}}`);
+	} else if (block.kind === "callout") {
+		const boxTitle = convertInlineMarkdownToLatex(block.title ?? copy.calloutFallbackTitle, copy);
+		parts.push(`\\dshcallout{${boxTitle}}{${convertMarkdownBlocks(block.content, copy)}}`);
+	} else if (block.kind === "quote") {
+		if (block.title) parts.push(`\\subsubsection*{${convertInlineMarkdownToLatex(block.title, copy)}}`);
+		parts.push(`\\begin{quote}\n${convertMarkdownBlocks(block.content, copy)}\n\\end{quote}`);
+	} else if (block.kind === "comparison" && block.parallelContent !== void 0 && block.parallelContent.trim().length > 0) {
+		const leftHead = block.title ? `\\textbf{${convertInlineMarkdownToLatex(block.title, copy)}}\\par\\smallskip\n` : "";
+		const rightHead = `\\textbf{${convertInlineMarkdownToLatex(block.parallelLabel ?? copy.translationFallback, copy)}}\\par\\smallskip\n`;
+		parts.push([
+			"\\par\\medskip\\noindent",
+			"\\begin{minipage}[t]{0.47\\textwidth}",
+			`${leftHead}${convertMarkdownBlocks(block.content, copy)}`,
+			"\\end{minipage}\\hfill",
+			"\\begin{minipage}[t]{0.47\\textwidth}",
+			`${rightHead}${convertMarkdownBlocks(block.parallelContent, copy)}`,
+			"\\end{minipage}\\par\\medskip"
+		].join("\n"));
+	} else {
+		if (block.title) parts.push(`\\subsubsection*{${convertInlineMarkdownToLatex(block.title, copy)}}`);
+		if (block.imageUrl !== void 0 && block.imageUrl.trim().length > 0) parts.push(`\\emph{${escapeLatexText(copy.imageOmitted(block.imageAlt ?? block.title ?? ""))}}`);
+		if (block.content.trim().length > 0) parts.push(convertMarkdownBlocks(block.content, copy));
+		if (block.parallelContent !== void 0 && block.parallelContent.trim().length > 0) {
+			const pLabel = convertInlineMarkdownToLatex(block.parallelLabel ?? copy.translationFallback, copy);
+			parts.push(`\\begin{quote}\n\\textbf{${pLabel}:} ${convertInlineMarkdownToLatex(block.parallelContent, copy)}\n\\end{quote}`);
+		}
+	}
+	if (block.annotations !== void 0 && block.annotations.length > 0) {
+		const items = block.annotations.map((ann) => {
+			const reading = ann.reading ? ` \\emph{(${escapeLatexText(ann.reading)})}` : "";
+			const tag = ann.tag ? ` {\\small\\color{dshMuted}[${escapeLatexText(ann.tag)}]}` : "";
+			return `\\item \\textbf{${escapeLatexText(ann.term)}}${reading}${tag}: ${convertInlineMarkdownToLatex(ann.note, copy)}`;
+		});
+		parts.push(`\\begin{itemize}\n${items.join("\n")}\n\\end{itemize}`);
+	}
+	return parts.join("\n\n");
+}
+function buildPreamble(useCtex, usePgfplots, libraries) {
+	const lines = ["% !TEX program = lualatex"];
+	if (useCtex) lines.push("\\PassOptionsToPackage{no-math}{fontspec}", "\\documentclass[UTF8,11pt,a4paper]{ctexart}");
+	else lines.push("\\documentclass[11pt,a4paper]{article}", "\\usepackage[T1]{fontenc}");
+	lines.push("\\usepackage[margin=2.4cm]{geometry}", "\\usepackage{amsmath}");
+	if (useCtex) lines.push("\\let\\dshSavedRmDefault\\rmdefault", "\\let\\dshSavedSfDefault\\sfdefault", "\\let\\dshSavedTtDefault\\ttdefault", "\\usepackage{txfonts}", "\\let\\rmdefault\\dshSavedRmDefault", "\\let\\sfdefault\\dshSavedSfDefault", "\\let\\ttdefault\\dshSavedTtDefault", "\\IfFontExistsTF{Times New Roman}{%", "  \\setmainfont{Times New Roman}%", "}{%", "  \\IfFontExistsTF{TeX Gyre Termes}{%", "    \\setmainfont{TeX Gyre Termes}%", "  }{%", "    \\IfFontExistsTF{Nimbus Roman}{%", "      \\setmainfont{Nimbus Roman}%", "    }{}%", "  }%", "}");
+	else lines.push("\\usepackage{txfonts}");
+	lines.push("\\usepackage{xcolor}", "\\usepackage{tikz}");
+	if (usePgfplots) lines.push("\\usepackage{pgfplots}", "\\pgfplotsset{compat=1.18}");
+	if (libraries.length > 0) lines.push(`\\usetikzlibrary{${libraries.join(",")}}`);
+	lines.push("\\usepackage{booktabs}", "\\usepackage{listings}", "\\usepackage[hidelinks]{hyperref}", "", "\\definecolor{dshAccent}{HTML}{1D4ED8}", "\\definecolor{dshMuted}{HTML}{475569}", "\\definecolor{dshSurface}{HTML}{F8FAFC}", "\\definecolor{dshBorder}{HTML}{CBD5E1}", "\\lstset{", "  basicstyle=\\ttfamily\\small,", "  extendedchars=false,", "  breaklines=true,", "  columns=flexible,", "  keepspaces=true,", "  showstringspaces=false,", "  frame=single,", "  rulecolor=\\color{dshBorder},", "  backgroundcolor=\\color{dshSurface},", "  keywordstyle=\\color{dshAccent}\\bfseries,", "  commentstyle=\\color{dshMuted}\\itshape", "}", "\\newcommand{\\dshcallout}[2]{%", "  \\par\\medskip\\noindent", "  \\fcolorbox{dshBorder}{dshSurface}{%", "    \\begin{minipage}{\\dimexpr\\linewidth-2\\fboxsep-2\\fboxrule\\relax}", "      \\textbf{\\color{dshAccent}#1}\\par\\smallskip", "      #2", "    \\end{minipage}%", "  }\\par\\medskip", "}");
+	return lines.join("\n");
+}
+/**
+* Generate a complete, publication-grade LuaLaTeX `.tex` course handout from `CourseState`.
+* Loads `amsmath` before `txfonts` and omits `amssymb` to avoid `\iint` and `\openbox` conflicts.
+* @param state - projected course state.
+* @param options - optional language, preamble mode, extra flashcards, and transcript toggle.
+* @returns complete UTF-8 LaTeX document ending with a single trailing newline.
+*/
+function exportCourseLatex(state, options) {
+	const normalizedLang = options?.language?.trim().toLowerCase().split(/[-_]/)[0];
+	const preambleMode = options?.preambleMode ?? "auto";
+	const cjkSample = collectCourseTextForCjkDetection(state, options?.extraCards);
+	const hasCjk = CJK_RE.test(cjkSample);
+	const useCtex = preambleMode === "ctex" || preambleMode === "auto" && (normalizedLang === "zh" || hasCjk);
+	const copy = normalizedLang === "zh" ? LATEX_COPY_ZH : normalizedLang !== void 0 && normalizedLang.length > 0 ? LATEX_COPY_EN : useCtex || hasCjk ? LATEX_COPY_ZH : LATEX_COPY_EN;
+	const { usePgfplots, libraries } = collectTikzRequirements(state);
+	const title = state.outline?.title ?? state.planningTopic ?? copy.defaultTitle;
+	const authorParts = ["DeepSeek Harness"];
+	if (state.pedagogyMode !== void 0) authorParts.push(`${copy.pedagogyModeLabel}: ${copy.pedagogyModeValueLabel(state.pedagogyMode)}`);
+	const bodySections = [
+		buildPreamble(useCtex, usePgfplots, libraries),
+		"",
+		`\\title{${escapeLatexText(title)}}`,
+		`\\author{${escapeLatexText(authorParts.join(" · "))}}`,
+		"\\date{}",
+		"",
+		"\\begin{document}",
+		"\\maketitle"
+	];
+	let hasBodyContent = false;
+	if (state.lastSummary !== null && state.lastSummary.trim().length > 0) {
+		hasBodyContent = true;
+		bodySections.push("", `\\dshcallout{${escapeLatexText(copy.summaryHeading)}}{${convertMarkdownBlocks(state.lastSummary, copy)}}`);
+	}
+	const chapters = state.outline?.chapters ?? state.planningChapters ?? [];
+	if (chapters.length > 0) {
+		hasBodyContent = true;
+		const items = chapters.map((ch) => {
+			const marker = ch.included ? "$\\boxtimes$" : "$\\square$";
+			const summary = ch.summary ? ` --- ${convertInlineMarkdownToLatex(ch.summary, copy)}` : "";
+			return `\\item[${marker}] \\textbf{${escapeLatexText(ch.title)}}${summary}`;
+		});
+		bodySections.push("", `\\section{${escapeLatexText(copy.outlineHeading)}}`, `\\begin{itemize}\n${items.join("\n")}\n\\end{itemize}`);
+	}
+	if (state.stage !== void 0 && state.stage.moduleOrder.length > 0) {
+		const modParts = [];
+		for (const modId of state.stage.moduleOrder) {
+			const mod = state.stage.modules[modId];
+			if (mod === void 0) continue;
+			hasBodyContent = true;
+			const inner = [`\\subsection{${escapeLatexText(mod.title)} \\textnormal{\\small\\color{dshMuted}(${escapeLatexText(copy.moduleKindLabel(mod.kind))})}}`];
+			if (mod.kind === "canvas") {
+				if (mod.markdown !== void 0 && mod.markdown.trim().length > 0) inner.push(convertMarkdownBlocks(mod.markdown, copy));
+				for (const block of mod.blocks) inner.push(renderCanvasBlock(block, copy));
+			} else if (mod.kind === "lab") for (const file of Object.values(mod.files)) {
+				const langOpt = resolveListingsOption(file.language);
+				inner.push(`\\subsubsection*{\\texttt{${escapeLatexText(file.filePath)}}}`);
+				inner.push(`\\begin{lstlisting}${langOpt}\n${sanitizeLstlistingBody(file.content)}\n\\end{lstlisting}`);
+				if (file.runOutput !== null && file.runOutput.stdout.trim().length > 0) inner.push(formatBlockHeading(escapeLatexText(copy.outputLabel)), `\\begin{lstlisting}\n${sanitizeLstlistingBody(file.runOutput.stdout.trim())}\n\\end{lstlisting}`);
+			}
+			else if (mod.kind === "source") {
+				const pageSuffix = mod.page !== void 0 ? ` $\\cdot$ ${escapeLatexText(copy.pageLabel(mod.page, mod.totalPages))}` : "";
+				inner.push(`\\noindent\\textbf{${escapeLatexText(copy.sourceLabel(mod.sourceKind))}:} \\texttt{${escapeLatexText(mod.uri)}}${pageSuffix}`);
+				if (mod.excerpt !== void 0 && mod.excerpt.trim().length > 0) inner.push(`\\begin{quote}\n${convertMarkdownBlocks(mod.excerpt, copy)}\n\\end{quote}`);
+				if (mod.caption !== void 0 && mod.caption.trim().length > 0) inner.push(convertMarkdownBlocks(mod.caption, copy));
+			} else if (mod.kind === "widget") if (mod.widgetType === "tikz_diagram") {
+				const td = parseTikzDiagramSpec(mod.spec);
+				const safeTikz = sanitizeTikzSource(td.tikzCode);
+				const caption = td.caption ?? mod.title;
+				inner.push([
+					"\\begin{figure}[htbp]",
+					"\\centering",
+					safeTikz,
+					`\\caption{${convertInlineMarkdownToLatex(caption, copy)}}`,
+					"\\end{figure}"
+				].join("\n"));
+				if (td.renderNotice !== void 0 && td.renderNotice.trim().length > 0) inner.push(`% TikZ render notice (${td.renderStatus}): ${td.renderNotice.replace(/\r?\n/g, " ")}`);
+				if (td.equations.length > 0) {
+					const eqBlocks = td.equations.map((eq) => `\\[\n${unwrapMathDelimiters(eq)}\n\\]`);
+					inner.push(`\\subsubsection*{${escapeLatexText(copy.equationsLabel)}}\n${eqBlocks.join("\n")}`);
+				}
+				if (td.annotations.length > 0) {
+					const items = td.annotations.map((ann) => {
+						const rawCoord = ann.coordinate?.trim();
+						const coordDisplay = rawCoord !== void 0 && rawCoord.length > 0 ? rawCoord.startsWith("(") && rawCoord.endsWith(")") ? rawCoord : `(${rawCoord})` : void 0;
+						const coord = coordDisplay !== void 0 ? ` \\texttt{${escapeLatexText(coordDisplay)}}` : "";
+						const eq = ann.equation ? ` --- $${unwrapMathDelimiters(ann.equation)}$` : "";
+						const note = ann.note ? `: ${convertInlineMarkdownToLatex(ann.note, copy)}` : "";
+						return `\\item \\textbf{${escapeLatexText(ann.label)}}${coord}${eq}${note}`;
+					});
+					inner.push(`\\subsubsection*{${escapeLatexText(copy.annotationsLabel)}}\n\\begin{itemize}\n${items.join("\n")}\n\\end{itemize}`);
+				}
+			} else if (mod.widgetType === "mindmap") {
+				const mm = parseMindmapSpec(mod.spec);
+				const figure = buildMindmapTikzFigure(mm, mod.title, copy);
+				if (figure.length > 0) inner.push(figure);
+				const items = mm.nodes.map((node) => {
+					const badge = node.badge ? ` {\\small\\color{dshMuted}[${escapeLatexText(node.badge)}]}` : "";
+					const summary = node.summary ? `: ${convertInlineMarkdownToLatex(node.summary, copy)}` : "";
+					return `\\item \\textbf{${escapeLatexText(node.label)}}${badge}${summary}`;
+				});
+				if (items.length > 0) inner.push(`\\begin{itemize}\n${items.join("\n")}\n\\end{itemize}`);
+			} else if (mod.widgetType === "timeline") {
+				const tl = parseTimelineSpec(mod.spec);
+				const figure = buildTimelineTikzFigure(tl, mod.title, copy);
+				if (figure.length > 0) inner.push(figure);
+				const items = tl.events.map((ev) => {
+					const detail = ev.detail ? ` ${convertInlineMarkdownToLatex(ev.detail, copy)}` : "";
+					return `\\item \\textbf{${escapeLatexText(ev.date)} --- ${escapeLatexText(ev.title)}}: ${convertInlineMarkdownToLatex(ev.summary, copy)}${detail}`;
+				});
+				if (items.length > 0) inner.push(`\\begin{itemize}\n${items.join("\n")}\n\\end{itemize}`);
+			} else if (mod.widgetType === "roleplay_stage") {
+				const rp = parseRoleplaySpec(mod.spec);
+				if (rp.setting.length > 0) inner.push(`\\begin{quote}\n${convertMarkdownBlocks(rp.setting, copy)}\n\\end{quote}`);
+				inner.push(formatBlockHeading(escapeLatexText(copy.rolesLabel)), [
+					"\\begin{itemize}",
+					`\\item \\textbf{${escapeLatexText(rp.learnerRole.name)}} (${escapeLatexText(rp.learnerRole.role)})`,
+					`\\item \\textbf{${escapeLatexText(rp.partnerRole.name)}} (${escapeLatexText(rp.partnerRole.role)})`,
+					"\\end{itemize}"
+				].join("\n"));
+				if (rp.turns.length > 0) {
+					const turnItems = rp.turns.map((turn) => {
+						const speaker = turn.speaker === "learner" ? rp.learnerRole.name : turn.speaker === "partner" ? rp.partnerRole.name : turn.speaker;
+						const tr = turn.translation ? ` \\emph{(${convertInlineMarkdownToLatex(turn.translation, copy)})}` : "";
+						return `\\item \\textbf{${escapeLatexText(speaker)}:} ${convertInlineMarkdownToLatex(turn.text, copy)}${tr}`;
+					});
+					inner.push(`${formatBlockHeading(escapeLatexText(copy.dialogueLabel))}\n\\begin{itemize}\n${turnItems.join("\n")}\n\\end{itemize}`);
+				}
+				if (rp.phrasebook.length > 0) {
+					const phraseItems = rp.phrasebook.map((entry) => {
+						const rd = entry.reading ? ` \\emph{(${escapeLatexText(entry.reading)})}` : "";
+						const usage = entry.usage ? ` --- ${convertInlineMarkdownToLatex(entry.usage, copy)}` : "";
+						return `\\item \\textbf{${escapeLatexText(entry.phrase)}}${rd}: ${convertInlineMarkdownToLatex(entry.meaning, copy)}${usage}`;
+					});
+					inner.push(`${formatBlockHeading(escapeLatexText(copy.phrasebookLabel))}\n\\begin{itemize}\n${phraseItems.join("\n")}\n\\end{itemize}`);
+				}
+				if (rp.objectives.length > 0) {
+					const objItems = rp.objectives.map((obj) => `\\item[${obj.done ? "$\\boxtimes$" : "$\\square$"}] ${convertInlineMarkdownToLatex(obj.label, copy)}`);
+					inner.push(`${formatBlockHeading(escapeLatexText(copy.objectivesLabel))}\n\\begin{itemize}\n${objItems.join("\n")}\n\\end{itemize}`);
+				}
+			} else if (mod.widgetType === "practice_cards") {
+				const pc = parsePracticeCardsSpec(mod.spec);
+				if (pc.prompt !== void 0 && pc.prompt.length > 0) inner.push(`\\begin{quote}\n${convertMarkdownBlocks(pc.prompt, copy)}\n\\end{quote}`);
+				inner.push(`\\noindent ${escapeLatexText(copy.deckLabel(pc.deckTitle ?? mod.title, pc.cards.length))}`);
+				if (pc.cards.length > 0) {
+					const cardItems = pc.cards.map((card) => {
+						if (card.kind === "flashcard") return `\\item \\textbf{${convertInlineMarkdownToLatex(card.front, copy)}} --- ${convertInlineMarkdownToLatex(card.back, copy)}`;
+						return `\\item \\textbf{${escapeLatexText(card.kind)}:} ${convertInlineMarkdownToLatex(card.prompt, copy)}`;
+					});
+					inner.push(`\\begin{enumerate}\n${cardItems.join("\n")}\n\\end{enumerate}`);
+				}
+			} else if (mod.widgetType === "whiteboard") {
+				const wb = parseWhiteboardSpec(mod.spec);
+				if (wb.prompt !== void 0 && wb.prompt.length > 0) inner.push(`\\begin{quote}\n${convertMarkdownBlocks(wb.prompt, copy)}\n\\end{quote}`);
+				const labeled = wb.strokes.filter((s) => s.label !== void 0 || s.text !== void 0);
+				if (labeled.length > 0) {
+					const strokeItems = labeled.map((s) => `\\item ${escapeLatexText(s.label ?? s.text ?? "")}`);
+					inner.push(`\\begin{itemize}\n${strokeItems.join("\n")}\n\\end{itemize}`);
+				}
+			} else inner.push(`\\noindent ${escapeLatexText(copy.widgetFallback(mod.widgetType))}`);
+			modParts.push(inner.join("\n\n"));
+		}
+		if (modParts.length > 0) bodySections.push("", `\\section{${escapeLatexText(copy.stageHeading)}}`, "", modParts.join("\n\n"));
+	}
+	if (state.math.steps.length > 0) {
+		hasBodyContent = true;
+		const usedLabels = /* @__PURE__ */ new Set();
+		const labelMap = /* @__PURE__ */ new Map();
+		for (const step of state.math.steps) labelMap.set(step.stepId, sanitizeLabelId(step.stepId, usedLabels));
+		const stepBlocks = state.math.steps.map((step) => {
+			const safeLabel = labelMap.get(step.stepId) ?? "step";
+			const validRefs = step.derivedFrom.map((dep) => labelMap.get(dep)).filter((ref) => ref !== void 0);
+			const headParts = [];
+			if (step.label !== void 0 && step.label.trim().length > 0) headParts.push(`\\textbf{${escapeLatexText(step.label)}}`);
+			if (validRefs.length > 0) {
+				const refText = validRefs.map((ref) => `\\eqref{step:${ref}}`).join(", ");
+				headParts.push(`{\\small\\color{dshMuted}(${copy.derivedFromLabel(refText)})}`);
+			}
+			return `${headParts.length > 0 ? `\\noindent ${headParts.join(" ")}\n` : ""}\\begin{equation}\\label{step:${safeLabel}}\n${unwrapMathDelimiters(step.latex)}\n\\end{equation}`;
+		});
+		bodySections.push("", `\\section{${escapeLatexText(copy.mathHeading)}}`, "", stepBlocks.join("\n\n"));
+	}
+	const legacyFiles = Object.values(state.code.files);
+	if (legacyFiles.length > 0) {
+		hasBodyContent = true;
+		const codeBlocks = legacyFiles.map((file) => {
+			const langOpt = resolveListingsOption(file.language);
+			return `\\subsection*{\\texttt{${escapeLatexText(file.filePath)}}}\n\\begin{lstlisting}${langOpt}\n${sanitizeLstlistingBody(file.content)}\n\\end{lstlisting}`;
+		});
+		bodySections.push("", `\\section{${escapeLatexText(copy.codeHeading)}}`, "", codeBlocks.join("\n\n"));
+	}
+	const flashcards = extractCourseFlashcards(state, options?.extraCards);
+	if (flashcards.length > 0) {
+		hasBodyContent = true;
+		const cardItems = flashcards.map((card) => {
+			const reading = card.reading ? ` \\emph{(${escapeLatexText(card.reading)})}` : "";
+			return `\\item \\textbf{${convertInlineMarkdownToLatex(card.front, copy)}}${reading}\\par\n\\textbf{${escapeLatexText(copy.answerLabel)}:} ${convertInlineMarkdownToLatex(card.back, copy)}`;
+		});
+		bodySections.push("", `\\section{${escapeLatexText(copy.flashcardsHeading)}}`, `\\begin{enumerate}\n${cardItems.join("\n")}\n\\end{enumerate}`);
+	}
+	if (options?.includeTranscript !== false && state.beats.length > 0) {
+		hasBodyContent = true;
+		const beatItems = state.beats.map((beat) => {
+			return `\\item ${beat.speaker ? `\\textbf{[${escapeLatexText(copy.speakerLabel(beat.speaker))}]} ` : ""}${convertInlineMarkdownToLatex(beat.spokenScript, copy)}`;
+		});
+		bodySections.push("", `\\section{${escapeLatexText(copy.transcriptHeading)}}`, `\\begin{enumerate}\n${beatItems.join("\n")}\n\\end{enumerate}`);
+	}
+	if (!hasBodyContent) bodySections.push("", `\\noindent ${escapeLatexText(copy.emptyCourseNote)}`);
+	bodySections.push("", "\\end{document}", "");
+	return bodySections.join("\n");
+}
+//#endregion
 //#region lib/types/export.js
 /**
 * Pure multi-view projection builders and take-away course exporters
-* (`markdown`, `anki_csv`, and zero-network self-contained `offline_html`).
+* (`markdown`, `anki_csv`, zero-network self-contained `offline_html`, and `latex_tex`).
 * Zero Node or DOM dependencies so Host exports and Client multi-view tabs share one truth.
 * @module @deepseek-ai/dsh-course/export
 */
@@ -11081,7 +10665,10 @@ const EXPORT_COPY_ZH = {
 	next: "下一张",
 	answerBadge: " · 答案",
 	promptBadge: " · 题目",
-	remoteImageOmitted: (alt, url) => alt.length > 0 ? `[外部图片未离线加载：${alt}（${url}）]` : `[外部图片未离线加载：${url}]`
+	remoteImageOmitted: (alt, url) => alt.length > 0 ? `[外部图片未离线加载：${alt}（${url}）]` : `[外部图片未离线加载：${url}]`,
+	tikzEquationsLabel: "图示方程",
+	tikzAnnotationsLabel: "坐标与要点标注",
+	tikzSourceLabel: "TikZ"
 };
 const EXPORT_COPY_EN = {
 	lang: "en",
@@ -11125,7 +10712,10 @@ const EXPORT_COPY_EN = {
 	next: "Next",
 	answerBadge: " · Answer",
 	promptBadge: " · Prompt",
-	remoteImageOmitted: (alt, url) => alt.length > 0 ? `[External image omitted offline: ${alt} (${url})]` : `[External image omitted offline: ${url}]`
+	remoteImageOmitted: (alt, url) => alt.length > 0 ? `[External image omitted offline: ${alt} (${url})]` : `[External image omitted offline: ${url}]`,
+	tikzEquationsLabel: "Plotted equations",
+	tikzAnnotationsLabel: "Coordinates and callouts",
+	tikzSourceLabel: "TikZ"
 };
 function resolveExportCopy(state, language) {
 	const normalized = language?.trim().toLowerCase().split(/[-_]/)[0];
@@ -11761,6 +11351,14 @@ function formatMathLatexForCard(latex) {
 	if (trimmed.length === 0 || trimmed.startsWith("$") || trimmed.startsWith("\\(") || trimmed.startsWith("\\[")) return trimmed;
 	return `$${trimmed}$`;
 }
+function stripOuterMathDelimiters(latex) {
+	const trimmed = latex.trim();
+	if (trimmed.startsWith("$$") && trimmed.endsWith("$$") && trimmed.length > 4) return trimmed.slice(2, -2).trim();
+	if (trimmed.startsWith("\\[") && trimmed.endsWith("\\]") && trimmed.length > 4) return trimmed.slice(2, -2).trim();
+	if (trimmed.startsWith("\\(") && trimmed.endsWith("\\)") && trimmed.length > 4) return trimmed.slice(2, -2).trim();
+	if (trimmed.startsWith("$") && trimmed.endsWith("$") && trimmed.length > 2) return trimmed.slice(1, -1).trim();
+	return trimmed;
+}
 function shiftMarkdownHeadings(markdown, minLevel) {
 	const lines = markdown.replace(/\r\n/g, "\n").split("\n");
 	let inFence = false;
@@ -12135,6 +11733,26 @@ function exportCourseMarkdown(state, language) {
 				const pc = parsePracticeCardsSpec(mod.spec);
 				if (pc.prompt !== void 0 && pc.prompt.length > 0) lines.push(`> ${pc.prompt}`, "");
 				lines.push(`- ${copy.deckLabel(pc.deckTitle ?? mod.title, pc.cards.length)}`, "");
+			} else if (mod.widgetType === "tikz_diagram") {
+				const td = parseTikzDiagramSpec(mod.spec);
+				if (td.caption !== void 0 && td.caption.length > 0) lines.push(td.caption, "");
+				if (td.compiledSvgDataUrl !== void 0) lines.push(`![${td.caption ?? mod.title}](${td.compiledSvgDataUrl})`, "");
+				if (td.equations.length > 0) {
+					lines.push(`**${copy.tikzEquationsLabel}**`, "");
+					for (const eq of td.equations) lines.push(`$$${stripOuterMathDelimiters(eq)}$$`);
+					lines.push("");
+				}
+				if (td.annotations.length > 0) {
+					lines.push(`**${copy.tikzAnnotationsLabel}**`, "");
+					for (const ann of td.annotations) {
+						const coord = ann.coordinate !== void 0 ? ` (\`${ann.coordinate}\`)` : "";
+						const eq = ann.equation !== void 0 ? ` — $${stripOuterMathDelimiters(ann.equation)}$` : "";
+						const note = ann.note !== void 0 ? `: ${ann.note}` : "";
+						lines.push(`- **${ann.label}**${coord}${eq}${note}`);
+					}
+					lines.push("");
+				}
+				if (td.tikzCode.trim().length > 0) lines.push("```latex", td.tikzCode.trim(), "```", "");
 			} else lines.push(copy.widgetFallback(mod.widgetType), "");
 		}
 	}
@@ -12240,6 +11858,26 @@ function buildOfflineNotesHtml(state, copy) {
 		} else if (mod.widgetType === "whiteboard") {
 			const wb = parseWhiteboardSpec(mod.spec);
 			if (wb.prompt) inner.push(`<blockquote>${renderInlineRichHtml(wb.prompt, copy)}</blockquote>`);
+		} else if (mod.widgetType === "tikz_diagram") {
+			const td = parseTikzDiagramSpec(mod.spec);
+			const figParts = [];
+			if (isOfflineDataImageSrc(td.compiledSvgDataUrl)) figParts.push(`<img class="note-img" src="${escapeHtml(td.compiledSvgDataUrl)}" alt="${escapeHtml(td.caption ?? mod.title)}">`);
+			if (td.caption !== void 0 && td.caption.length > 0) figParts.push(`<figcaption class="muted">${renderInlineRichHtml(td.caption, copy)}</figcaption>`);
+			if (figParts.length > 0) inner.push(`<figure class="tikz-figure">${figParts.join("")}</figure>`);
+			if (td.equations.length > 0) {
+				const eqHtml = td.equations.map((eq) => renderLatexToSafeMathMl(stripOuterMathDelimiters(eq), true)).join("");
+				inner.push(`<div class="tikz-equations"><div class="step-label">${escapeHtml(copy.tikzEquationsLabel)}</div>${eqHtml}</div>`);
+			}
+			if (td.annotations.length > 0) {
+				const annItems = td.annotations.map((ann) => {
+					const coord = ann.coordinate !== void 0 ? ` <code class="coord-badge">${escapeHtml(ann.coordinate)}</code>` : "";
+					const eq = ann.equation !== void 0 ? ` — ${renderLatexToSafeMathMl(stripOuterMathDelimiters(ann.equation), false)}` : "";
+					const note = ann.note !== void 0 ? `: ${renderInlineRichHtml(ann.note, copy)}` : "";
+					return `<li><strong>${escapeHtml(ann.label)}</strong>${coord}${eq}${note}</li>`;
+				}).join("");
+				inner.push(`<div class="step-label">${escapeHtml(copy.tikzAnnotationsLabel)}</div><ul class="terms">${annItems}</ul>`);
+			}
+			if (td.tikzCode.trim().length > 0) inner.push(`<details class="tikz-source"><summary>${escapeHtml(copy.tikzSourceLabel)}</summary><pre class="code-block"><code>${escapeHtml(td.tikzCode.trim())}</code></pre></details>`);
 		} else inner.push(`<p>${renderInlineRichHtml(copy.widgetFallback(mod.widgetType), copy)}</p>`);
 		sections.push(`<article class="card">${inner.join("")}</article>`);
 	}
@@ -12342,6 +11980,12 @@ main{max-width:920px;margin:20px auto;padding:0 16px 40px}.panel{display:none}.p
 .checklist{list-style:none;padding-left:0}.checklist li{margin:4px 0}
 .muted{color:var(--muted);font-size:13px}
 .media{margin:10px 0}.note-img{max-width:100%;height:auto;border-radius:8px;border:1px solid var(--border);display:block}
+.tikz-figure{margin:12px 0;padding:14px;border:1px solid var(--border);border-radius:10px;background:#fff;text-align:center}
+.tikz-figure .note-img{margin:0 auto}
+.tikz-figure figcaption{margin-top:8px}
+.tikz-equations{margin:10px 0}
+.tikz-source{margin:10px 0}.tikz-source summary{cursor:pointer;font-size:13px;color:var(--muted)}
+.coord-badge{font-size:12px;padding:1px 6px;border-radius:4px;background:var(--soft);color:var(--accent)}
 .remote-img-placeholder{display:inline-block;padding:4px 8px;border-radius:6px;border:1px dashed var(--border);background:var(--bg);color:var(--muted);font-size:13px;word-break:break-all}
 .code-block,.code-out{white-space:pre-wrap;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,monospace;font-size:13px;margin:8px 0;padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border)}
 .math-step{padding:8px 0;border-top:1px solid var(--border)}.math-step:first-of-type{border-top:none}.step-label{font-size:13px;color:var(--muted);margin-bottom:4px}
@@ -12382,12 +12026,13 @@ math.math-inline{font-size:1.03em}
 `;
 }
 /**
-* Build a complete take-away export artifact in the requested format (`markdown`, `anki_csv`, or `offline_html`).
+* Build a complete take-away export artifact in the requested format (`markdown`, `anki_csv`, `offline_html`, or `latex_tex`).
+* `latex_pdf` requires Host LuaLaTeX compilation and throws `CourseError` with `COURSE_LATEX_UNAVAILABLE` synchronously.
 * @param state - projected course state.
 * @param format - target export format.
 * @param language - optional BCP-47 language code for localized notes and offline HTML chrome.
 * @param extraCards - optional persisted session flashcards (e.g. from `learner_memory`).
-* @returns filename, MIME type, and serialized file contents.
+* @returns filename, MIME type, encoding, and serialized file contents.
 */
 function buildCourseExportArtifact(state, format, language, extraCards) {
 	const slug = slugifyFilename(state.outline?.title ?? state.planningTopic ?? "interactive-course");
@@ -12407,6 +12052,16 @@ function buildCourseExportArtifact(state, format, language, extraCards) {
 			mimeType: "text/html;charset=utf-8",
 			content: exportCourseOfflineHtml(state, language, extraCards)
 		};
+		case "latex_tex": return {
+			filename: `${slug}-handout.tex`,
+			mimeType: "text/x-tex;charset=utf-8",
+			content: exportCourseLatex(state, {
+				language,
+				extraCards
+			}),
+			encoding: "utf8"
+		};
+		case "latex_pdf": throw new CourseError("PDF export requires Host LuaLaTeX compilation (call course.exportCourse on the Host).", "COURSE_LATEX_UNAVAILABLE");
 	}
 }
 //#endregion
@@ -12547,7 +12202,12 @@ function scheduleFsrsReview(card, rating, nowMs = Date.now()) {
 		retrievability: round2(retrievability)
 	};
 }
-/** Check whether a card's `dueAt` instant is at or before `nowMs`. */
+/**
+* Check whether a card's `dueAt` instant is at or before `nowMs`.
+* @param card - flashcard whose `dueAt` timestamp is evaluated.
+* @param nowMs - epoch millisecond reference instant.
+* @returns `true` when `card.dueAt` is invalid or at or before `nowMs`.
+*/
 function isFsrsCardDue(card, nowMs = Date.now()) {
 	const dueMs = Date.parse(card.dueAt);
 	return !Number.isFinite(dueMs) || dueMs <= nowMs;
@@ -12681,7 +12341,11 @@ const fsrsCardSchema = z$1.object({
 	dueAt: z$1.string().max(64),
 	lastReviewedAt: z$1.string().max(64).optional()
 });
-/** Default empty learner profile used before the first profile edit. */
+/**
+* Default empty learner profile used before the first profile edit.
+* @param nowIso - ISO-8601 timestamp recorded as `updatedAt`.
+* @returns blank {@link LearnerProfile} initialized to lecture mode.
+*/
 function createDefaultLearnerProfile(nowIso = (/* @__PURE__ */ new Date()).toISOString()) {
 	return {
 		displayName: "",
@@ -12843,7 +12507,10 @@ var CourseBrainStore = class {
 	writeChain = Promise.resolve();
 	logger = null;
 	lastPersistError = null;
-	/** Most recent durable write failure, or `null` when all writes succeeded. */
+	/**
+	* Most recent durable write failure, or `null` when all writes succeeded.
+	* @returns latest persisted {@link CourseError}, or `null`.
+	*/
 	getLastPersistError() {
 		return this.lastPersistError;
 	}
@@ -12975,14 +12642,22 @@ var CourseBrainStore = class {
 		await this.detachDomain();
 		this.listeners.clear();
 	}
-	/** Subscribe to brain mutations (library, mastery, profile, or FSRS changes). */
+	/**
+	* Subscribe to brain mutations (library, mastery, profile, or FSRS changes).
+	* @param listener - callback invoked after each state change.
+	* @returns disposer that unregisters `listener`.
+	*/
 	subscribe(listener) {
 		this.listeners.add(listener);
 		return () => {
 			this.listeners.delete(listener);
 		};
 	}
-	/** Produce a complete JSON-safe snapshot sorted for deterministic UI rendering. */
+	/**
+	* Produce a complete JSON-safe snapshot sorted for deterministic UI rendering.
+	* @param nowMs - epoch millisecond reference used to compute `dueCount`.
+	* @returns sorted {@link CourseBrainSnapshot}.
+	*/
 	getSnapshot(nowMs = Date.now()) {
 		const courses = [...this.courseLibrary.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 		const masteryNodes = [...this.masteryNodes.values()].sort((a, b) => a.label.localeCompare(b.label));
@@ -12999,22 +12674,36 @@ var CourseBrainStore = class {
 			dueCount
 		};
 	}
-	/** Read the persisted Host schedule ID of the plugin-managed daily review reminder. */
+	/**
+	* Read the persisted Host schedule ID of the plugin-managed daily review reminder.
+	* @returns stored daily schedule ID, or `undefined` when unset.
+	*/
 	getReviewScheduleId() {
 		return this.profile.reviewScheduleId;
 	}
-	/** Read all persisted Host schedule IDs created by this plugin. */
+	/**
+	* Read all persisted Host schedule IDs created by this plugin.
+	* @returns deduplicated list of tracked schedule IDs.
+	*/
 	getTrackedScheduleIds() {
 		const ids = /* @__PURE__ */ new Set();
 		if (this.profile.reviewScheduleId !== void 0) ids.add(this.profile.reviewScheduleId);
 		for (const id of this.profile.reviewScheduleIds ?? []) ids.add(id);
 		return [...ids];
 	}
-	/** Whether `scheduleId` is a persisted plugin-managed review schedule. */
+	/**
+	* Whether `scheduleId` is a persisted plugin-managed review schedule.
+	* @param scheduleId - Host schedule identifier to check.
+	* @returns `true` when tracked by this plugin.
+	*/
 	hasTrackedScheduleId(scheduleId) {
 		return this.getTrackedScheduleIds().includes(scheduleId);
 	}
-	/** Persist a newly created or updated plugin-managed review schedule ID in `global`. */
+	/**
+	* Persist a newly created or updated plugin-managed review schedule ID in `global`.
+	* @param scheduleId - Host schedule identifier to record.
+	* @param isDaily - when `true`, also updates the active daily reminder slot.
+	*/
 	async recordReviewScheduleId(scheduleId, isDaily) {
 		const cleaned = sanitizeBrainText(scheduleId, BRAIN_LIMITS.maxScheduleIdChars);
 		if (cleaned.length === 0) return;
@@ -13032,7 +12721,10 @@ var CourseBrainStore = class {
 			await this.domain?.global.set(next);
 		});
 	}
-	/** Remove a deleted or missing plugin-managed schedule ID from persisted `global` state. */
+	/**
+	* Remove a deleted or missing plugin-managed schedule ID from persisted `global` state.
+	* @param scheduleId - Host schedule identifier to drop.
+	*/
 	async removeReviewScheduleId(scheduleId) {
 		const remainingIds = (this.profile.reviewScheduleIds ?? []).filter((id) => id !== scheduleId);
 		const clearedDaily = this.profile.reviewScheduleId === scheduleId;
@@ -13050,7 +12742,11 @@ var CourseBrainStore = class {
 			await this.domain?.global.set(next);
 		});
 	}
-	/** Update the persisted learner profile and personal analogy preferences. */
+	/**
+	* Update the persisted learner profile and personal analogy preferences.
+	* @param patch - partial profile fields to merge and persist.
+	* @returns updated {@link LearnerProfile}.
+	*/
 	async updateProfile(patch) {
 		const analogies = patch.analogies === void 0 ? this.profile.analogies : [...new Set(patch.analogies.map((a) => sanitizeBrainText(a, BRAIN_LIMITS.maxAnalogyChars)).filter((a) => a.length > 0))].slice(-BRAIN_LIMITS.maxAnalogies);
 		const next = {
@@ -13070,13 +12766,21 @@ var CourseBrainStore = class {
 		});
 		return next;
 	}
-	/** Add one personal analogy domain (e.g. `"music theory"`, `"cooking"`) if not already present. */
+	/**
+	* Add one personal analogy domain (e.g. `"music theory"`, `"cooking"`) if not already present.
+	* @param analogy - analogy domain label to sanitize and append.
+	* @returns updated {@link LearnerProfile} (or the current profile when empty after sanitization).
+	*/
 	async addAnalogy(analogy) {
 		const cleaned = sanitizeBrainText(analogy, BRAIN_LIMITS.maxAnalogyChars);
 		if (cleaned.length === 0) return this.profile;
 		return await this.updateProfile({ analogies: [...this.profile.analogies, cleaned] });
 	}
-	/** Upsert one mastery concept node into the cross-session knowledge star map. */
+	/**
+	* Upsert one mastery concept node into the cross-session knowledge star map.
+	* @param input - concept identity, label, score, optional metadata, and prerequisite IDs.
+	* @returns persisted {@link MasteryNode}.
+	*/
 	async upsertMasteryNode(input) {
 		const label = sanitizeBrainText(input.label, BRAIN_LIMITS.maxConceptLabelChars);
 		if (label.length === 0) throw new CourseError("mastery node label must be non-empty after sanitization", "COURSE_INVALID_INPUT");
@@ -13127,7 +12831,11 @@ var CourseBrainStore = class {
 		});
 		return node;
 	}
-	/** Upsert one directed edge connecting two concepts in the knowledge star map. */
+	/**
+	* Upsert one directed edge connecting two concepts in the knowledge star map.
+	* @param edge - directed concept edge to sanitize and store.
+	* @returns persisted {@link MasteryEdge}.
+	*/
 	async upsertMasteryEdge(edge) {
 		const cleaned = {
 			edgeId: sanitizeBrainText(edge.edgeId, BRAIN_LIMITS.maxConceptIdChars * 2 + 4),
@@ -13146,7 +12854,12 @@ var CourseBrainStore = class {
 		});
 		return cleaned;
 	}
-	/** Add or replace one FSRS flashcard in the learner's spaced-repetition deck. */
+	/**
+	* Add or replace one FSRS flashcard in the learner's spaced-repetition deck.
+	* @param input - flashcard content and optional source metadata.
+	* @param nowMs - epoch millisecond timestamp used when initializing a new card.
+	* @returns persisted {@link FsrsCard}.
+	*/
 	async upsertCard(input, nowMs = Date.now()) {
 		const cardId = sanitizeBrainText(input.cardId, 160);
 		const front = sanitizeBrainText(input.front, BRAIN_LIMITS.maxFlashcardFrontChars, { allowNewlines: true });
@@ -13183,7 +12896,13 @@ var CourseBrainStore = class {
 		});
 		return card;
 	}
-	/** Apply an FSRS v4.5 review rating (`1..4`) to an existing flashcard and persist its next due date. */
+	/**
+	* Apply an FSRS v4.5 review rating (`1..4`) to an existing flashcard and persist its next due date.
+	* @param cardId - target flashcard identifier.
+	* @param rating - learner recall rating (`1..4`).
+	* @param nowMs - epoch millisecond review timestamp.
+	* @returns scheduled {@link FsrsReviewOutcome}.
+	*/
 	async reviewCard(cardId, rating, nowMs = Date.now()) {
 		const existing = this.fsrsCards.get(cardId);
 		if (existing === void 0) throw new CourseError(`FSRS card "${cardId}" not found`, "COURSE_INVALID_INPUT");
@@ -13195,7 +12914,11 @@ var CourseBrainStore = class {
 		});
 		return outcome;
 	}
-	/** Record a stuck point / misconception note attached to the latest course entry in a session. */
+	/**
+	* Record a stuck point / misconception note attached to the latest course entry in a session.
+	* @param sessionId - course session identifier.
+	* @param note - raw misconception note to sanitize and append.
+	*/
 	async recordErrorNote(sessionId, note) {
 		const cleaned = sanitizeBrainText(note, BRAIN_LIMITS.maxErrorNoteChars);
 		if (cleaned.length === 0) return;
@@ -13214,7 +12937,11 @@ var CourseBrainStore = class {
 			await this.domain?.table("course_library").put(toStorageKey(libKey), updated);
 		});
 	}
-	/** Persist a compact historical after-class snapshot for a completed or superseded course. */
+	/**
+	* Persist a compact historical after-class snapshot for a completed or superseded course.
+	* @param sessionId - owning session identifier.
+	* @param state - course state to compact and persist under `state.outline.courseId`.
+	*/
 	saveCourseSnapshot(sessionId, state) {
 		const courseId = state.outline?.courseId;
 		if (courseId === void 0 || courseId.trim().length === 0) return;
@@ -13230,11 +12957,21 @@ var CourseBrainStore = class {
 			await this.domain?.table("course_snapshots").put(toStorageKey(libKey), record);
 		});
 	}
-	/** Read a persisted compact historical {@link CourseState} snapshot for `(sessionId, courseId)`. */
+	/**
+	* Read a persisted compact historical {@link CourseState} snapshot for `(sessionId, courseId)`.
+	* @param sessionId - owning session identifier.
+	* @param courseId - course identifier within the session.
+	* @returns stored snapshot state, or `undefined` if absent.
+	*/
 	getCourseSnapshot(sessionId, courseId) {
 		return this.courseSnapshots.get(courseLibraryKey(sessionId, courseId))?.state;
 	}
-	/** Read one indexed {@link CourseLibraryEntry} by `(sessionId, courseId)`. */
+	/**
+	* Read one indexed {@link CourseLibraryEntry} by `(sessionId, courseId)`.
+	* @param sessionId - owning session identifier.
+	* @param courseId - course identifier within the session.
+	* @returns library entry, or `undefined` if absent.
+	*/
 	getLibraryEntry(sessionId, courseId) {
 		return this.courseLibrary.get(courseLibraryKey(sessionId, courseId));
 	}
@@ -13539,7 +13276,11 @@ var CourseBrainStore = class {
 			"</learner_data>"
 		].join("\n");
 	}
-	/** Return study flashcards stored in `course-brain` associated with one Session. */
+	/**
+	* Return study flashcards stored in `course-brain` associated with one Session.
+	* @param sessionId - session identifier to match against card metadata.
+	* @returns flashcards belonging to `sessionId`.
+	*/
 	getCardsForSession(sessionId) {
 		const cards = [];
 		for (const card of this.fsrsCards.values()) {
@@ -13554,7 +13295,12 @@ var CourseBrainStore = class {
 		}
 		return cards;
 	}
-	/** Return study flashcards stored in `course-brain` associated with one specific `(sessionId, courseId)`. */
+	/**
+	* Return study flashcards stored in `course-brain` associated with one specific `(sessionId, courseId)`.
+	* @param sessionId - owning session identifier.
+	* @param courseId - course identifier within the session.
+	* @returns flashcards matching the course ID prefix or library title.
+	*/
 	getCardsForCourse(sessionId, courseId) {
 		const entry = this.getLibraryEntry(sessionId, courseId);
 		const prefix = `${courseId}:`;
@@ -13574,11 +13320,19 @@ var CourseBrainStore = class {
 		}
 		return cards;
 	}
-	/** Return all currently due FSRS cards sorted earliest-due first. */
+	/**
+	* Return all currently due FSRS cards sorted earliest-due first.
+	* @param nowMs - epoch millisecond reference instant.
+	* @returns due {@link FsrsCard} entries in ascending `dueAt` order.
+	*/
 	getDueCards(nowMs = Date.now()) {
 		return [...this.fsrsCards.values()].filter((card) => isFsrsCardDue(card, nowMs)).sort((a, b) => a.dueAt.localeCompare(b.dueAt));
 	}
-	/** Return recent error/stuck notes across the learner's course library (or one session). */
+	/**
+	* Return recent error/stuck notes across the learner's course library (or one session).
+	* @param sessionId - optional session filter; omit to collect notes across all courses.
+	* @returns up to the 8 most recent notes.
+	*/
 	getErrorNotes(sessionId) {
 		const notes = [];
 		for (const entry of this.courseLibrary.values()) {
@@ -13676,6 +13430,708 @@ var CourseBrainStore = class {
 	emit() {
 		this.snapshotVersion += 1;
 		for (const listener of this.listeners) listener();
+	}
+};
+//#endregion
+//#region lib/types/latex-compiler.js
+/**
+* Sandboxed Host LuaLaTeX + TikZ + PGFPlots compiler and toolchain probe.
+* Converts validated TikZ bodies to tight-cropped vector SVG and compiles
+* self-contained LaTeX handouts to PDF without invoking a shell.
+* @module @deepseek-ai/dsh-course/latex-compiler
+*/
+const CJK_TEXT_RE = /[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/;
+const TIKZ_ENV_RE = /\\begin\s*\{\s*tikzpicture\s*\}/;
+const PGFPLOTS_USAGE_RE = /\\begin\s*\{\s*(?:axis|semilogxaxis|semilogyaxis|loglogaxis|polaraxis)\s*\}|\\addplot(?![a-zA-Z])/;
+const DOC_CTEX_USAGE_RE = /\\documentclass(?:\[[^\]]*\])?\s*\{\s*ctex(?:art|rep|book)\s*\}|\\usepackage(?:\[[^\]]*\])?\s*\{\s*ctex\s*\}/;
+const DOC_LUAOTFLOAD_USEPACKAGE_RE = /\\usepackage(?:\[[^\]]*\])?\s*\{([^}]*)\}/g;
+const LUAOTFLOAD_PACKAGES = new Set([
+	"ctex",
+	"fontspec",
+	"luatexja",
+	"luatexja-fontspec"
+]);
+const DOC_PGFPLOTS_USAGE_RE = /\\usepackage(?:\[[^\]]*\])?\s*\{\s*pgfplots\s*\}/;
+const DOC_RERUN_SOURCE_RE = /\\tableofcontents(?![a-zA-Z])|\\eqref(?![a-zA-Z])/;
+const DOC_RERUN_LOG_RE = /Rerun to get (?:cross-references|outlines|citations) right|Label\(s\) may have changed/i;
+const LATEX_WARNING_RE = /^(?:LaTeX|Package\s+\S+|Class\s+\S+)\s+Warning:.*$/gm;
+const ALLOWED_LIBRARY_SET = new Set(TIKZ_ALLOWED_LIBRARIES);
+const SAFE_LUALATEX_ENV = {
+	openin_any: "r",
+	openout_any: "p",
+	shell_escape: "f",
+	max_print_line: "1000"
+};
+const DEFAULT_BORDER_PT = 6;
+const MAX_BORDER_PT = 48;
+const MIN_LOG_BUFFER_BYTES = 4 * 1024 * 1024;
+const MIN_DOC_INPUT_BYTES = 512 * 1024;
+const MAX_ERROR_SUMMARY_CHARS = 500;
+const MAX_WARNINGS = 20;
+const FORBIDDEN_DOC_COMMANDS = new Set([
+	"directlua",
+	"latelua",
+	"write",
+	"immediate",
+	"openin",
+	"openout",
+	"closein",
+	"closeout",
+	"read",
+	"readline",
+	"newwrite",
+	"newread",
+	"input",
+	"@@input",
+	"include",
+	"includeonly",
+	"endinput",
+	"catcode",
+	"csname",
+	"scantokens",
+	"special",
+	"shellescape",
+	"pdfobj",
+	"pdffilemoddate",
+	"pdfmdfivesum",
+	"dump"
+]);
+const FORBIDDEN_TIKZ_COMMANDS = new Set([
+	...FORBIDDEN_DOC_COMMANDS,
+	"documentclass",
+	"usepackage",
+	"requirepackage"
+]);
+const FORBIDDEN_DOC_ENVS = new Set([
+	"filecontents",
+	"filecontents*",
+	"luacode",
+	"luacode*",
+	"luacodestar"
+]);
+const FORBIDDEN_TIKZ_ENVS = new Set([
+	"document",
+	"filecontents",
+	"filecontents*",
+	"luacode",
+	"luacode*",
+	"luacodestar"
+]);
+/**
+* Strip unescaped `%` line comments while preserving newlines and `\%` literals.
+* @param source - raw TeX source text.
+* @returns source with comment bodies removed.
+*/
+function stripTexLineComments(source) {
+	const out = [];
+	let i = 0;
+	while (i < source.length) {
+		const ch = source[i];
+		if (ch === "\\") {
+			let end = i;
+			while (end < source.length && source[end] === "\\") end += 1;
+			out.push(source.slice(i, end));
+			if ((end - i) % 2 === 1 && source[end] === "%") {
+				out.push("%");
+				i = end + 1;
+			} else i = end;
+			continue;
+		}
+		if (ch === "%") {
+			while (i < source.length && source[i] !== "\n") i += 1;
+			continue;
+		}
+		if (ch !== void 0) out.push(ch);
+		i += 1;
+	}
+	return out.join("");
+}
+function findForbiddenTexToken(uncommented, forbiddenCommands, forbiddenEnvs, blockPdfPrefix) {
+	if (uncommented.includes("^^")) return "^^";
+	let i = 0;
+	while (i < uncommented.length) {
+		if (uncommented[i] !== "\\") {
+			i += 1;
+			continue;
+		}
+		let end = i;
+		while (end < uncommented.length && uncommented[end] === "\\") end += 1;
+		if ((end - i) % 2 === 0) {
+			i = end;
+			continue;
+		}
+		let nameEnd = end;
+		while (nameEnd < uncommented.length && /[a-zA-Z@]/.test(uncommented[nameEnd] ?? "")) nameEnd += 1;
+		const rawName = uncommented.slice(end, nameEnd);
+		const lowerName = rawName.toLowerCase();
+		if (lowerName === "write") {
+			if (uncommented.slice(nameEnd).match(/^\s*18(?![0-9])/) !== null) return "\\write18";
+			if (forbiddenCommands.has("write")) return "\\write";
+		}
+		if (forbiddenCommands.has(lowerName) || lowerName.startsWith("lua")) return `\\${rawName}`;
+		if (blockPdfPrefix && lowerName.startsWith("pdf")) return `\\${rawName}`;
+		if (lowerName === "begin" || lowerName === "end") {
+			const envRaw = uncommented.slice(nameEnd).match(/^\s*\{\s*([a-zA-Z*]+)\s*\}/)?.[1];
+			const envName = envRaw?.toLowerCase();
+			if (envRaw !== void 0 && envName !== void 0 && forbiddenEnvs.has(envName)) return `\\${rawName}{${envRaw}}`;
+		}
+		i = nameEnd > end ? nameEnd : end + 1;
+	}
+	return null;
+}
+function requiresLuaOtfLoad(uncommented, usesCtex) {
+	if (usesCtex || DOC_CTEX_USAGE_RE.test(uncommented)) return true;
+	for (const match of uncommented.matchAll(DOC_LUAOTFLOAD_USEPACKAGE_RE)) {
+		const pkgList = match[1];
+		if (pkgList === void 0) continue;
+		for (const rawPkg of pkgList.split(",")) if (LUAOTFLOAD_PACKAGES.has(rawPkg.trim())) return true;
+	}
+	return false;
+}
+function clampBorderPt(borderPt) {
+	if (borderPt === void 0 || !Number.isFinite(borderPt)) return DEFAULT_BORDER_PT;
+	return Math.max(0, Math.min(MAX_BORDER_PT, Number(borderPt.toFixed(2))));
+}
+function parseSvgDimension(raw) {
+	if (raw === void 0) return void 0;
+	const digits = raw.match(/^\s*([0-9]+(?:\.[0-9]+)?)/)?.[1];
+	if (digits === void 0) return void 0;
+	const value = Number.parseFloat(digits);
+	return Number.isFinite(value) && value > 0 ? value : void 0;
+}
+function isSignalAborted(signal) {
+	return signal?.aborted === true;
+}
+function isAbortLikeError(error, signal) {
+	if (isSignalAborted(signal)) return true;
+	if (error === null || typeof error !== "object") return false;
+	const candidate = error;
+	return candidate.code === "ABORT_ERR" || candidate.name === "AbortError";
+}
+/**
+* Default non-shell subprocess runner backed by `node:child_process.execFile`.
+* @param command - executable name or path.
+* @param args - argv array passed directly without shell interpolation.
+* @param options - working directory, environment, timeout, buffer cap, and abort signal.
+* @returns captured exit status, stdout, stderr, and timeout/abort flags.
+*/
+function defaultCommandRunner(command, args, options) {
+	return new Promise((resolve) => {
+		execFile(command, [...args], {
+			shell: false,
+			windowsHide: true,
+			encoding: "utf8",
+			timeout: options.timeoutMs,
+			maxBuffer: options.maxBufferBytes,
+			...options.cwd === void 0 ? {} : { cwd: options.cwd },
+			...options.env === void 0 ? {} : { env: options.env },
+			...options.signal === void 0 ? {} : { signal: options.signal }
+		}, (error, stdout, stderr) => {
+			if (error === null) {
+				resolve({
+					exitCode: 0,
+					stdout,
+					stderr,
+					timedOut: false,
+					aborted: false
+				});
+				return;
+			}
+			const err = error;
+			const aborted = isAbortLikeError(error, options.signal);
+			const timedOut = !aborted && err.killed === true;
+			const numericExit = typeof err.code === "number" ? err.code : null;
+			const stringCode = typeof err.code === "string" ? err.code : void 0;
+			resolve({
+				exitCode: numericExit,
+				stdout,
+				stderr,
+				timedOut,
+				aborted,
+				...stringCode === void 0 ? {} : { errorCode: stringCode },
+				errorMessage: error.message
+			});
+		});
+	});
+}
+async function readOptionalUtf8(path) {
+	try {
+		return await readFile(path, "utf8");
+	} catch (err) {
+		return "";
+	}
+}
+function formatRunFailure(label, result, timeoutMs) {
+	if (result.aborted) return `${label} was aborted.`;
+	if (result.timedOut) return `${label} timed out after ${timeoutMs} ms.`;
+	if (result.errorCode === "ENOENT") return `${label} executable was not found.`;
+	const combined = `${result.stdout}\n${result.stderr}`.trim();
+	if (combined.length > 0) return extractLatexErrorSummary(combined);
+	return result.errorMessage ?? `${label} failed with exit code ${result.exitCode ?? "unknown"}.`;
+}
+function extractWarnings(logOutput) {
+	const seen = /* @__PURE__ */ new Set();
+	const warnings = [];
+	for (const match of logOutput.matchAll(LATEX_WARNING_RE)) {
+		const line = match[0].trim();
+		if (line.length === 0 || seen.has(line)) continue;
+		seen.add(line);
+		warnings.push(line);
+		if (warnings.length >= MAX_WARNINGS) break;
+	}
+	return warnings;
+}
+/**
+* Detect whether text contains CJK ideographs, kana, Hangul, or CJK punctuation.
+* @param text - input string to inspect.
+* @returns `true` when CJK typesetting support (such as `ctex`) is needed.
+*/
+function containsCjkText(text) {
+	return CJK_TEXT_RE.test(text);
+}
+/**
+* Validate a TikZ/PGFPlots snippet for size limits and disallowed TeX/LuaTeX escape primitives.
+* Comments starting with unescaped `%` are ignored during primitive scanning.
+* @param source - raw TikZ body or `tikzpicture` environment.
+* @param maxBytes - maximum allowed UTF-8 byte length.
+* @returns trimmed TikZ source when valid.
+* @throws {CourseError} with `COURSE_INVALID_INPUT` for empty/oversized input or `COURSE_LATEX_COMPILE_ERROR` for forbidden primitives.
+*/
+function validateTikzSource(source, maxBytes) {
+	if (source.includes("\0")) throw new CourseError("TikZ source must not contain null bytes.", "COURSE_INVALID_INPUT");
+	const trimmed = source.trim();
+	if (trimmed.length === 0) throw new CourseError("TikZ source must not be empty.", "COURSE_INVALID_INPUT");
+	const bytes = utf8ByteLength(trimmed);
+	if (bytes > maxBytes) throw new CourseError(`TikZ source (${bytes} bytes) exceeds maximum allowed size (${maxBytes} bytes).`, "COURSE_INVALID_INPUT");
+	const forbidden = findForbiddenTexToken(stripTexLineComments(trimmed), FORBIDDEN_TIKZ_COMMANDS, FORBIDDEN_TIKZ_ENVS, true);
+	if (forbidden !== null) throw new CourseError(`TikZ source contains forbidden TeX/LuaTeX primitive "${forbidden}".`, "COURSE_LATEX_COMPILE_ERROR");
+	return trimmed;
+}
+function validateLatexDocumentSource(texSource, maxBytes) {
+	if (texSource.includes("\0")) throw new CourseError("LaTeX source must not contain null bytes.", "COURSE_INVALID_INPUT");
+	const trimmed = texSource.trim();
+	if (trimmed.length === 0) throw new CourseError("LaTeX document source must not be empty.", "COURSE_INVALID_INPUT");
+	const bytes = utf8ByteLength(trimmed);
+	if (bytes > maxBytes) throw new CourseError(`LaTeX document source (${bytes} bytes) exceeds maximum allowed size (${maxBytes} bytes).`, "COURSE_INVALID_INPUT");
+	const forbidden = findForbiddenTexToken(stripTexLineComments(trimmed), FORBIDDEN_DOC_COMMANDS, FORBIDDEN_DOC_ENVS, false);
+	if (forbidden !== null) throw new CourseError(`LaTeX document contains forbidden TeX/LuaTeX primitive "${forbidden}".`, "COURSE_LATEX_COMPILE_ERROR");
+	return trimmed;
+}
+/**
+* Validate and deduplicate requested TikZ libraries against {@link TIKZ_ALLOWED_LIBRARIES}.
+* @param libraries - optional list of requested TikZ library names.
+* @returns deduplicated allowlisted libraries preserving caller order.
+* @throws {CourseError} with `COURSE_INVALID_INPUT` when any library is empty or unsupported.
+*/
+function normalizeTikzLibraries(libraries) {
+	if (libraries === void 0 || libraries.length === 0) return [];
+	const seen = /* @__PURE__ */ new Set();
+	const result = [];
+	for (const raw of libraries) {
+		const trimmed = raw.trim();
+		if (!ALLOWED_LIBRARY_SET.has(trimmed)) throw new CourseError(`Unsupported TikZ library "${raw}". Only allowlisted libraries may be loaded.`, "COURSE_INVALID_INPUT");
+		const lib = trimmed;
+		if (!seen.has(lib)) {
+			seen.add(lib);
+			result.push(lib);
+		}
+	}
+	return result;
+}
+/**
+* Wrap a TikZ/PGFPlots body inside a tight-cropped LuaLaTeX `article` document.
+* Uses `amsmath` before `txfonts` (without `amssymb`) and avoids `standalone.cls`
+* so compilation succeeds under LuaHBTeX without `luatex85.sty`.
+* @param options - TikZ body, libraries, PGFPlots toggle, border width, and `ctex` toggle.
+* @returns complete standalone `.tex` source targeting LuaLaTeX.
+*/
+function buildStandaloneTikzTex(options) {
+	const libraries = normalizeTikzLibraries(options.libraries);
+	const borderPt = clampBorderPt(options.borderPt);
+	const body = options.tikzCode.trim();
+	const uncommented = stripTexLineComments(body);
+	const hasWrapper = TIKZ_ENV_RE.test(uncommented);
+	const usedPgfplots = options.usePgfplots === true || PGFPLOTS_USAGE_RE.test(uncommented);
+	const includeCtex = options.includeCtex === true;
+	const preamble = ["% !TEX program = lualatex"];
+	if (includeCtex) preamble.push("\\PassOptionsToPackage{no-math}{fontspec}");
+	preamble.push("\\documentclass{article}");
+	if (includeCtex) preamble.push("\\usepackage[UTF8,scheme=plain]{ctex}");
+	preamble.push("\\usepackage{amsmath}");
+	if (includeCtex) preamble.push("\\let\\dshSavedRmDefault\\rmdefault", "\\let\\dshSavedSfDefault\\sfdefault", "\\let\\dshSavedTtDefault\\ttdefault", "\\usepackage{txfonts}", "\\let\\rmdefault\\dshSavedRmDefault", "\\let\\sfdefault\\dshSavedSfDefault", "\\let\\ttdefault\\dshSavedTtDefault", "\\IfFontExistsTF{Times New Roman}{%", "  \\setmainfont{Times New Roman}%", "}{%", "  \\IfFontExistsTF{TeX Gyre Termes}{%", "    \\setmainfont{TeX Gyre Termes}%", "  }{%", "    \\IfFontExistsTF{Nimbus Roman}{%", "      \\setmainfont{Nimbus Roman}%", "    }{}%", "  }%", "}");
+	else preamble.push("\\usepackage{txfonts}");
+	preamble.push("\\usepackage{xcolor}");
+	preamble.push("\\usepackage{tikz}");
+	if (usedPgfplots) {
+		preamble.push("\\usepackage{pgfplots}");
+		preamble.push("\\pgfplotsset{compat=1.18}");
+	}
+	if (libraries.length > 0) preamble.push(`\\usetikzlibrary{${libraries.join(",")}}`);
+	preamble.push("\\pagestyle{empty}", "\\newsavebox{\\dshfigbox}", "\\begin{document}", "\\begin{lrbox}{\\dshfigbox}%");
+	const wrappedBody = hasWrapper ? body : `\\begin{tikzpicture}\n${body}\n\\end{tikzpicture}`;
+	preamble.push(`${wrappedBody}%`, "\\end{lrbox}%", `\\edef\\dshborder{${borderPt}pt}`, "\\pagewidth=\\dimexpr\\wd\\dshfigbox+2\\dimexpr\\dshborder\\relax\\relax", "\\pageheight=\\dimexpr\\ht\\dshfigbox+\\dp\\dshfigbox+2\\dimexpr\\dshborder\\relax\\relax", "\\pdfvariable horigin=0pt", "\\pdfvariable vorigin=0pt", "\\shipout\\vbox{\\kern\\dimexpr\\dshborder\\relax\\hbox{\\kern\\dimexpr\\dshborder\\relax\\box\\dshfigbox\\kern\\dimexpr\\dshborder\\relax}\\kern\\dimexpr\\dshborder\\relax}", "\\end{document}");
+	return `${preamble.join("\n")}\n`;
+}
+function unwrapSvgPageSet(svg) {
+	if (!/<(?:pageSet|page)\b/i.test(svg)) return svg;
+	const pickFirstNonEmptyPage = (fragment) => {
+		for (const match of fragment.matchAll(/<page\b(?![^>]*\/>)[^>]*>([\s\S]*?)<\/page\s*>/gi)) {
+			const inner = match[1] ?? "";
+			if (inner.trim().length > 0) return inner;
+		}
+		return "";
+	};
+	let unwrapped = svg.replace(/<pageSet\b(?![^>]*\/>)[^>]*>([\s\S]*?)<\/pageSet\s*>/gi, (_match, inner) => pickFirstNonEmptyPage(inner));
+	if (/<page\b/i.test(unwrapped)) {
+		let keptFirst = false;
+		unwrapped = unwrapped.replace(/<page\b(?![^>]*\/>)[^>]*>([\s\S]*?)<\/page\s*>/gi, (_match, inner) => {
+			if (!keptFirst && inner.trim().length > 0) {
+				keptFirst = true;
+				return inner;
+			}
+			return "";
+		});
+	}
+	return unwrapped.replace(/<\/?pageSet\b[^>]*\/?>/gi, "").replace(/<\/?page\b[^>]*\/?>/gi, "");
+}
+/**
+* Sanitize compiled SVG output by stripping comments, active elements, event handlers,
+* `javascript:` URLs, external `href`/`xlink:href` references, and SVG 1.2
+* `<pageSet>`/`<page>` wrappers (keeping the first non-empty page) while preserving
+* internal fragment refs (`#glyph-...`, `#clip-...`).
+* @param rawSvg - raw SVG string emitted by `pdftocairo` or `dvisvgm`.
+* @param maxBytes - maximum allowed UTF-8 byte length.
+* @returns sanitized SVG markup, parsed dimensions when present, and base64 data URL.
+* @throws {CourseError} with `COURSE_LATEX_COMPILE_ERROR` when oversized or missing `<svg>...</svg>`.
+*/
+function sanitizeCompiledSvg(rawSvg, maxBytes) {
+	if (utf8ByteLength(rawSvg) > maxBytes) throw new CourseError(`Compiled SVG exceeds maximum allowed size (${maxBytes} bytes).`, "COURSE_LATEX_COMPILE_ERROR");
+	const withoutComments = rawSvg.replace(/<!--[\s\S]*?-->/g, "");
+	const startMatch = withoutComments.match(/<svg\b/i);
+	const endIndex = withoutComments.toLowerCase().lastIndexOf("</svg>");
+	if (startMatch?.index === void 0 || endIndex === -1 || endIndex < startMatch.index) throw new CourseError("Compiled SVG output does not contain a valid <svg> root element.", "COURSE_LATEX_COMPILE_ERROR");
+	let svg = withoutComments.slice(startMatch.index, endIndex + 6);
+	svg = svg.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "").replace(/<script\b[^>]*\/>/gi, "").replace(/<foreignObject\b[^>]*>[\s\S]*?<\/foreignObject\s*>/gi, "").replace(/<foreignObject\b[^>]*\/>/gi, "");
+	svg = unwrapSvgPageSet(svg);
+	svg = svg.replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "").replace(/\s+(?:xlink:)?href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi, (match, dq, sq, bare) => {
+		if ((dq ?? sq ?? bare ?? "").trim().startsWith("#")) return match;
+		return "";
+	}).replace(/javascript\s*:/gi, "").replace(/url\s*\(\s*(?:"\s*(?:https?:|\/\/|data:)[^"]*"|'\s*(?:https?:|\/\/|data:)[^']*'|(?:https?:|\/\/|data:)[^)]*)\s*\)/gi, "none");
+	const sanitizedBytes = utf8ByteLength(svg);
+	if (sanitizedBytes > maxBytes) throw new CourseError(`Sanitized SVG (${sanitizedBytes} bytes) exceeds maximum allowed size (${maxBytes} bytes).`, "COURSE_LATEX_COMPILE_ERROR");
+	const openTag = svg.match(/^<svg\b[^>]*>/i)?.[0] ?? "";
+	let width;
+	let height;
+	const viewBoxMatch = openTag.match(/\bviewBox\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+	const viewBoxRaw = viewBoxMatch?.[1] ?? viewBoxMatch?.[2];
+	if (viewBoxRaw !== void 0) {
+		const parts = viewBoxRaw.trim().split(/[\s,]+/).map(Number);
+		const vbWidth = parts[2];
+		const vbHeight = parts[3];
+		if (parts.length === 4 && parts.every((n) => Number.isFinite(n)) && vbWidth !== void 0 && vbHeight !== void 0 && vbWidth > 0 && vbHeight > 0) {
+			width = vbWidth;
+			height = vbHeight;
+		}
+	}
+	if (width === void 0) {
+		const widthAttr = openTag.match(/\bwidth\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+		width = parseSvgDimension(widthAttr?.[1] ?? widthAttr?.[2]);
+	}
+	if (height === void 0) {
+		const heightAttr = openTag.match(/\bheight\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+		height = parseSvgDimension(heightAttr?.[1] ?? heightAttr?.[2]);
+	}
+	const dataUrl = `data:image/svg+xml;base64,${Buffer.from(svg, "utf8").toString("base64")}`;
+	return {
+		svg,
+		...width === void 0 ? {} : { width },
+		...height === void 0 ? {} : { height },
+		dataUrl
+	};
+}
+/**
+* Extract a concise, actionable LaTeX error summary with nearby source line context.
+* @param logOutput - stdout, stderr, or `.log` contents produced by `lualatex`.
+* @returns compact single-paragraph diagnostic truncated to a safe prompt budget.
+*/
+function extractLatexErrorSummary(logOutput) {
+	const lines = logOutput.replace(/\r\n?/g, "\n").split("\n");
+	const bangIndex = lines.findIndex((line) => line.startsWith("! "));
+	if (bangIndex !== -1) {
+		const bangLine = lines[bangIndex];
+		const snippet = bangLine === void 0 ? [] : [bangLine.trim()];
+		for (let i = bangIndex + 1; i < Math.min(lines.length, bangIndex + 5); i += 1) {
+			const candidate = (lines[i] ?? "").trim();
+			if (candidate.length === 0) continue;
+			if (candidate.startsWith("Type  H <return>") || candidate.startsWith("See the ")) break;
+			snippet.push(candidate);
+			if (/^l\.\d+/.test(candidate)) break;
+		}
+		return snippet.join(" | ").slice(0, MAX_ERROR_SUMMARY_CHARS);
+	}
+	const fallback = lines.find((line) => /(?:Fatal error|Emergency stop|LaTeX Error:|Error:)/i.test(line));
+	if (fallback !== void 0) return fallback.trim().slice(0, MAX_ERROR_SUMMARY_CHARS);
+	const tail = lines.map((line) => line.trim()).filter((line) => line.length > 0).slice(-3);
+	if (tail.length > 0) return tail.join(" | ").slice(0, MAX_ERROR_SUMMARY_CHARS);
+	return "Unknown LaTeX compilation failure.";
+}
+/**
+* Instance-scoped LuaLaTeX + TikZ/PGFPlots compiler with coalesced toolchain probing
+* and isolated temporary directory cleanup.
+*/
+var CourseLatexCompiler = class {
+	enabled;
+	timeoutMs;
+	maxTikzBytes;
+	maxLatexOutputBytes;
+	runner;
+	tempDirBase;
+	cachedStatus = null;
+	inFlightProbe = null;
+	/**
+	* @param options - compiler enablement, timeout, size limits, and optional test runner.
+	*/
+	constructor(options) {
+		this.enabled = options.enabled;
+		this.timeoutMs = options.timeoutMs;
+		this.maxTikzBytes = options.maxTikzBytes;
+		this.maxLatexOutputBytes = options.maxLatexOutputBytes;
+		this.runner = options.runner ?? defaultCommandRunner;
+		this.tempDirBase = options.tempDirBase;
+	}
+	/**
+	* Probe local `lualatex`, TeX packages, and SVG converters, caching the result per instance.
+	* @param signal - optional cancellation signal checked before starting or awaiting the probe.
+	* @returns detected toolchain availability and missing components.
+	*/
+	async probe(signal) {
+		if (!this.enabled) return {
+			enabled: false,
+			available: false,
+			lualatex: false,
+			ctex: false,
+			txfonts: false,
+			tikz: false,
+			pgfplots: false,
+			svgConverter: null,
+			missingComponents: []
+		};
+		if (isSignalAborted(signal)) throw new CourseError("LaTeX toolchain probe aborted.", "COURSE_LATEX_UNAVAILABLE");
+		if (this.cachedStatus !== null) return this.cachedStatus;
+		if (this.inFlightProbe === null) {
+			const pending = this.runProbe().then((status) => {
+				this.cachedStatus = status;
+				return status;
+			}).finally(() => {
+				this.inFlightProbe = null;
+			});
+			this.inFlightProbe = pending;
+		}
+		const status = await this.inFlightProbe;
+		if (isSignalAborted(signal)) throw new CourseError("LaTeX toolchain probe aborted.", "COURSE_LATEX_UNAVAILABLE");
+		return status;
+	}
+	async runProbe() {
+		const probeTimeoutMs = Math.min(this.timeoutMs, 1e4);
+		const runCheck = async (command, args) => this.runner(command, args, {
+			timeoutMs: probeTimeoutMs,
+			maxBufferBytes: 256 * 1024
+		});
+		const hasPackage = async (fileName) => {
+			const res = await runCheck("kpsewhich", [fileName]);
+			return res.exitCode === 0 && res.stdout.trim().length > 0;
+		};
+		const [lualatexRes, ctexSty, ctexArtCls, txfonts, tikz, pgfplots, pdftocairoRes, dvisvgmRes] = await Promise.all([
+			runCheck("lualatex", ["--version"]),
+			hasPackage("ctex.sty"),
+			hasPackage("ctexart.cls"),
+			hasPackage("txfonts.sty"),
+			hasPackage("tikz.sty"),
+			hasPackage("pgfplots.sty"),
+			runCheck("pdftocairo", ["-v"]),
+			runCheck("dvisvgm", ["--version"])
+		]);
+		const lualatex = lualatexRes.exitCode === 0;
+		const ctex = ctexSty && ctexArtCls;
+		const svgConverter = pdftocairoRes.exitCode === 0 ? "pdftocairo" : dvisvgmRes.exitCode === 0 ? "dvisvgm" : null;
+		const missingComponents = [];
+		if (!lualatex) missingComponents.push("lualatex");
+		if (!txfonts) missingComponents.push("txfonts");
+		if (!tikz) missingComponents.push("tikz");
+		if (svgConverter === null) missingComponents.push("pdftocairo/dvisvgm");
+		if (!pgfplots) missingComponents.push("pgfplots");
+		if (!ctex) missingComponents.push("ctex");
+		return {
+			enabled: true,
+			available: lualatex && txfonts && tikz && svgConverter !== null,
+			lualatex,
+			ctex,
+			txfonts,
+			tikz,
+			pgfplots,
+			svgConverter,
+			missingComponents
+		};
+	}
+	async runLualatex(tempDir, texFileName, needsLuaOtfLoad, signal) {
+		const args = [
+			...needsLuaOtfLoad ? [] : ["--safer"],
+			"--no-shell-escape",
+			"--interaction=nonstopmode",
+			"--halt-on-error",
+			texFileName
+		];
+		const result = await this.runner("lualatex", args, {
+			cwd: tempDir,
+			env: {
+				...process.env,
+				...SAFE_LUALATEX_ENV
+			},
+			timeoutMs: this.timeoutMs,
+			maxBufferBytes: Math.max(MIN_LOG_BUFFER_BYTES, this.maxLatexOutputBytes),
+			...signal === void 0 ? {} : { signal }
+		});
+		const logFile = await readOptionalUtf8(join(tempDir, texFileName.replace(/\.tex$/i, ".log")));
+		return {
+			result,
+			combinedLog: `${result.stdout}\n${result.stderr}\n${logFile}`
+		};
+	}
+	/**
+	* Validate and compile a TikZ/PGFPlots diagram to a sanitized, tight-cropped vector SVG.
+	* @param input - TikZ body, optional allowlisted libraries, PGFPlots flag, border width, and `ctex` option.
+	* @param signal - optional abort signal forwarded to subprocess execution.
+	* @returns sanitized SVG, data URL, dimensions, generated `.tex` source, and compilation metadata.
+	*/
+	async compileTikzToSvg(input, signal) {
+		if (!this.enabled) throw new CourseError("LaTeX compiler is disabled by configuration.", "COURSE_LATEX_UNAVAILABLE");
+		const status = await this.probe(signal);
+		if (!status.available || status.svgConverter === null) throw new CourseError(`LuaLaTeX / TikZ toolchain is unavailable on this host${status.missingComponents.length > 0 ? ` (missing: ${status.missingComponents.join(", ")})` : ""}.`, "COURSE_LATEX_UNAVAILABLE");
+		const validatedSource = validateTikzSource(input.tikzCode, this.maxTikzBytes);
+		const libraries = normalizeTikzLibraries(input.libraries);
+		const uncommented = stripTexLineComments(validatedSource);
+		const usedPgfplots = input.usePgfplots === true || PGFPLOTS_USAGE_RE.test(uncommented);
+		if (usedPgfplots && !status.pgfplots) throw new CourseError("TikZ diagram requires the LaTeX pgfplots package, which is not installed on this host.", "COURSE_LATEX_UNAVAILABLE");
+		if (containsCjkText(validatedSource) && !status.ctex) throw new CourseError("TikZ diagram contains Chinese/CJK characters, which requires the LaTeX ctex package (texlive-lang-chinese) on this host.", "COURSE_LATEX_UNAVAILABLE");
+		if (input.includeCtex === true && !status.ctex) throw new CourseError("TikZ compilation requested ctex, which requires the LaTeX ctex package (texlive-lang-chinese) on this host.", "COURSE_LATEX_UNAVAILABLE");
+		const usedCtex = input.includeCtex ?? status.ctex;
+		const texSource = buildStandaloneTikzTex({
+			tikzCode: validatedSource,
+			libraries,
+			usePgfplots: usedPgfplots,
+			borderPt: input.borderPt,
+			includeCtex: usedCtex
+		});
+		if (signal?.aborted === true) throw new CourseError("TikZ compilation was aborted.", "COURSE_LATEX_COMPILE_ERROR");
+		const tempDir = await mkdtemp(join(this.tempDirBase ?? tmpdir(), "dsh-course-tikz-"));
+		try {
+			const texPath = join(tempDir, "figure.tex");
+			const pdfPath = join(tempDir, "figure.pdf");
+			const svgPath = join(tempDir, "figure.svg");
+			await writeFile(texPath, texSource, "utf8");
+			const latexRun = await this.runLualatex(tempDir, "figure.tex", requiresLuaOtfLoad(uncommented, usedCtex), signal);
+			if (latexRun.result.exitCode !== 0 || latexRun.result.timedOut || latexRun.result.aborted) throw new CourseError(`TikZ compilation failed: ${latexRun.result.timedOut || latexRun.result.aborted ? formatRunFailure("LuaLaTeX", latexRun.result, this.timeoutMs) : extractLatexErrorSummary(latexRun.combinedLog)}`, "COURSE_LATEX_COMPILE_ERROR");
+			const converterArgs = status.svgConverter === "pdftocairo" ? [
+				"-svg",
+				"-f",
+				"1",
+				"-l",
+				"1",
+				"figure.pdf",
+				"figure.svg"
+			] : [
+				"--pdf",
+				"--no-fonts",
+				"-o",
+				"figure.svg",
+				"figure.pdf"
+			];
+			const convertRun = await this.runner(status.svgConverter, converterArgs, {
+				cwd: tempDir,
+				timeoutMs: this.timeoutMs,
+				maxBufferBytes: MIN_LOG_BUFFER_BYTES,
+				...signal === void 0 ? {} : { signal }
+			});
+			if (convertRun.exitCode !== 0 || convertRun.timedOut || convertRun.aborted) throw new CourseError(`SVG conversion failed: ${formatRunFailure(status.svgConverter, convertRun, this.timeoutMs)}`, "COURSE_LATEX_COMPILE_ERROR");
+			let rawSvg;
+			try {
+				await readFile(pdfPath);
+				rawSvg = await readFile(svgPath, "utf8");
+			} catch (err) {
+				throw new CourseError(`Compiled SVG artifact could not be read: ${err instanceof Error ? err.message : String(err)}`, "COURSE_LATEX_COMPILE_ERROR", { cause: err });
+			}
+			const sanitized = sanitizeCompiledSvg(rawSvg, this.maxLatexOutputBytes);
+			return {
+				svg: sanitized.svg,
+				dataUrl: sanitized.dataUrl,
+				...sanitized.width === void 0 ? {} : { width: sanitized.width },
+				...sanitized.height === void 0 ? {} : { height: sanitized.height },
+				texSource,
+				usedCtex,
+				usedPgfplots,
+				byteLength: utf8ByteLength(sanitized.svg)
+			};
+		} finally {
+			await rm(tempDir, {
+				recursive: true,
+				force: true
+			});
+		}
+	}
+	/**
+	* Validate and compile a self-contained LaTeX document to a base64-encoded PDF handout.
+	* Runs a second pass automatically when cross-references or tables of contents require it.
+	* @param texSource - complete LaTeX document source.
+	* @param options - optional abort signal and `ctex` requirement flag.
+	* @returns base64 PDF payload, byte count, `ctex` usage flag, and extracted warnings.
+	*/
+	async compileLatexDocumentToPdf(texSource, options) {
+		if (!this.enabled) throw new CourseError("LaTeX compiler is disabled by configuration.", "COURSE_LATEX_UNAVAILABLE");
+		const signal = options?.signal;
+		const status = await this.probe(signal);
+		const missingPdfDeps = [];
+		if (!status.lualatex) missingPdfDeps.push("lualatex");
+		if (!status.txfonts) missingPdfDeps.push("txfonts");
+		if (!status.tikz) missingPdfDeps.push("tikz");
+		if (missingPdfDeps.length > 0) throw new CourseError(`LuaLaTeX PDF toolchain is unavailable on this host (missing: ${missingPdfDeps.join(", ")}).`, "COURSE_LATEX_UNAVAILABLE");
+		const validatedSource = validateLatexDocumentSource(texSource, Math.max(this.maxTikzBytes * 16, MIN_DOC_INPUT_BYTES));
+		const uncommented = stripTexLineComments(validatedSource);
+		const sourceUsesCtex = DOC_CTEX_USAGE_RE.test(uncommented);
+		const needsLuaOtfLoad = requiresLuaOtfLoad(uncommented, sourceUsesCtex);
+		if ((options?.requireCtex === true || sourceUsesCtex) && !status.ctex) throw new CourseError("This LaTeX document requires the ctex package (texlive-lang-chinese), which is not installed on this host.", "COURSE_LATEX_UNAVAILABLE");
+		if (DOC_PGFPLOTS_USAGE_RE.test(uncommented) && !status.pgfplots) throw new CourseError("This LaTeX document requires the pgfplots package, which is not installed on this host.", "COURSE_LATEX_UNAVAILABLE");
+		if (signal?.aborted === true) throw new CourseError("LaTeX PDF compilation was aborted.", "COURSE_LATEX_COMPILE_ERROR");
+		const tempDir = await mkdtemp(join(this.tempDirBase ?? tmpdir(), "dsh-course-pdf-"));
+		try {
+			const texPath = join(tempDir, "handout.tex");
+			const pdfPath = join(tempDir, "handout.pdf");
+			await writeFile(texPath, validatedSource, "utf8");
+			let latexRun = await this.runLualatex(tempDir, "handout.tex", needsLuaOtfLoad, signal);
+			if (latexRun.result.exitCode !== 0 || latexRun.result.timedOut || latexRun.result.aborted) throw new CourseError(`LaTeX PDF compilation failed: ${latexRun.result.timedOut || latexRun.result.aborted ? formatRunFailure("LuaLaTeX", latexRun.result, this.timeoutMs) : extractLatexErrorSummary(latexRun.combinedLog)}`, "COURSE_LATEX_COMPILE_ERROR");
+			if (DOC_RERUN_SOURCE_RE.test(uncommented) || DOC_RERUN_LOG_RE.test(latexRun.combinedLog)) {
+				latexRun = await this.runLualatex(tempDir, "handout.tex", needsLuaOtfLoad, signal);
+				if (latexRun.result.exitCode !== 0 || latexRun.result.timedOut || latexRun.result.aborted) throw new CourseError(`LaTeX PDF compilation failed: ${latexRun.result.timedOut || latexRun.result.aborted ? formatRunFailure("LuaLaTeX (second pass)", latexRun.result, this.timeoutMs) : extractLatexErrorSummary(latexRun.combinedLog)}`, "COURSE_LATEX_COMPILE_ERROR");
+			}
+			let pdfBuffer;
+			try {
+				pdfBuffer = await readFile(pdfPath);
+			} catch (err) {
+				throw new CourseError(`Compiled PDF artifact could not be read: ${err instanceof Error ? err.message : String(err)}`, "COURSE_LATEX_COMPILE_ERROR", { cause: err });
+			}
+			if (pdfBuffer.byteLength === 0 || !pdfBuffer.subarray(0, 5).equals(Buffer.from("%PDF-"))) throw new CourseError("Compiled output is not a valid PDF file.", "COURSE_LATEX_COMPILE_ERROR");
+			if (pdfBuffer.byteLength > this.maxLatexOutputBytes) throw new CourseError(`Compiled PDF (${pdfBuffer.byteLength} bytes) exceeds maximum allowed size (${this.maxLatexOutputBytes} bytes).`, "COURSE_LATEX_COMPILE_ERROR");
+			return {
+				pdfBase64: pdfBuffer.toString("base64"),
+				byteLength: pdfBuffer.byteLength,
+				usedCtex: sourceUsesCtex,
+				warnings: extractWarnings(latexRun.combinedLog)
+			};
+		} finally {
+			await rm(tempDir, {
+				recursive: true,
+				force: true
+			});
+		}
 	}
 };
 //#endregion
@@ -13840,7 +14296,11 @@ var CourseService = class extends Service {
 		widgetSnapshotMaxBytes: z.number().step(1).min(4096).default(DEFAULT_COURSE_CONFIG.widgetSnapshotMaxBytes).description("Maximum decoded image byte size accepted for widget visual snapshots."),
 		coStudyDefaultTtlMinutes: z.number().step(1).min(1).default(DEFAULT_COURSE_CONFIG.coStudyDefaultTtlMinutes).description("Default time-to-live in minutes for newly created co-study LiveShare links."),
 		enableLegacyStemTools: z.boolean().default(DEFAULT_COURSE_CONFIG.enableLegacyStemTools).description("Whether to disclose legacy STEM stage tools alongside universal stage tools during teaching."),
-		customSkillsDir: z.string().default(DEFAULT_COURSE_CONFIG.customSkillsDir).description("Optional filesystem directory containing user-authored Markdown pedagogy skills (empty string disables).")
+		customSkillsDir: z.string().default(DEFAULT_COURSE_CONFIG.customSkillsDir).description("Optional filesystem directory containing user-authored Markdown pedagogy skills (empty string disables)."),
+		latexCompileTimeoutMs: z.number().step(1).min(1e3).default(DEFAULT_COURSE_CONFIG.latexCompileTimeoutMs).description("Execution timeout in milliseconds for Host LuaLaTeX compilation."),
+		maxTikzBytes: z.number().step(1).min(1024).default(DEFAULT_COURSE_CONFIG.maxTikzBytes).description("Maximum UTF-8 byte length of a single TikZ diagram snippet."),
+		maxLatexOutputBytes: z.number().step(1).min(65536).default(DEFAULT_COURSE_CONFIG.maxLatexOutputBytes).description("Maximum byte size of compiled LuaLaTeX SVG or PDF output."),
+		enableLatexCompiler: z.boolean().default(DEFAULT_COURSE_CONFIG.enableLatexCompiler).description("Whether Host LuaLaTeX/TikZ compilation and PDF export are enabled.")
 	});
 	projectionHandle;
 	ownerCtx;
@@ -13855,6 +14315,8 @@ var CourseService = class extends Service {
 	ttsBackend;
 	/** Cross-session Personal Learning Brain store backed by optional `ctx.storageDomain`. */
 	brain;
+	/** Instance-scoped sandboxed LuaLaTeX/TikZ compiler and toolchain probe. */
+	latexCompiler;
 	/**
 	* @param ctx - owning Cordis context.
 	* @param config - validated plugin limits; defaults to {@link DEFAULT_COURSE_CONFIG}.
@@ -13876,7 +14338,11 @@ var CourseService = class extends Service {
 			widgetSnapshotMaxBytes: config.widgetSnapshotMaxBytes,
 			coStudyDefaultTtlMinutes: config.coStudyDefaultTtlMinutes,
 			enableLegacyStemTools: config.enableLegacyStemTools,
-			customSkillsDir: config.customSkillsDir.trim()
+			customSkillsDir: config.customSkillsDir.trim(),
+			latexCompileTimeoutMs: config.latexCompileTimeoutMs,
+			maxTikzBytes: config.maxTikzBytes,
+			maxLatexOutputBytes: config.maxLatexOutputBytes,
+			enableLatexCompiler: config.enableLatexCompiler
 		};
 		this.sttRateLimiter = new SlidingWindowRateLimiter({
 			maxRequests: this.config.sttRateLimitMaxRequests,
@@ -13884,8 +14350,17 @@ var CourseService = class extends Service {
 		});
 		this.ttsBackend = createHostTextToSpeechBackend(ctx, this.config.maxSpokenScriptChars);
 		this.brain = new CourseBrainStore();
+		this.latexCompiler = new CourseLatexCompiler({
+			enabled: this.config.enableLatexCompiler,
+			timeoutMs: this.config.latexCompileTimeoutMs,
+			maxTikzBytes: this.config.maxTikzBytes,
+			maxLatexOutputBytes: this.config.maxLatexOutputBytes
+		});
 	}
-	/** Read resolved validated plugin configuration. */
+	/**
+	* Read resolved validated plugin configuration.
+	* @returns immutable {@link CourseConfig}.
+	*/
 	getConfig() {
 		return this.config;
 	}
@@ -14053,6 +14528,7 @@ var CourseService = class extends Service {
 	* Enter `PLANNING` from `IDLE` or `COMPLETED` for a new course topic.
 	* @param session - target Session.
 	* @param input - topic and optional planning goal/target level.
+	* @param callId - optional tool call id for idempotent retries.
 	* @returns committed transition result.
 	*/
 	startPlanning(session, input, callId) {
@@ -14148,6 +14624,7 @@ var CourseService = class extends Service {
 	* Commit a verified outline and transition `PLANNING -> TEACHING`.
 	* @param session - target Session.
 	* @param input - verified course outline metadata.
+	* @param callId - optional tool call id for idempotent retries.
 	* @returns committed transition result.
 	*/
 	commitOutline(session, input, callId) {
@@ -14404,6 +14881,7 @@ var CourseService = class extends Service {
 	* Queue one pure spoken Chinese narration beat during `TEACHING`.
 	* @param session - target Session.
 	* @param input - beat text, sync target, and pacing fields.
+	* @param callId - optional tool call id for idempotent retries.
 	* @returns committed transition result.
 	*/
 	speakBeat(session, input, callId) {
@@ -14705,18 +15183,135 @@ var CourseService = class extends Service {
 		});
 	}
 	/**
-	* Generate a take-away export artifact (`markdown`, `anki_csv`, or `offline_html`) from the
-	* Session's active course state or a persisted historical `courseId` snapshot.
+	* Probe local LuaLaTeX, TikZ, PGFPlots, `ctex`, `txfonts`, and SVG converter availability.
+	* @param signal - optional cancellation signal.
+	* @returns detected Host LaTeX toolchain snapshot.
+	*/
+	getLatexStatus(signal) {
+		return this.latexCompiler.probe(signal);
+	}
+	/**
+	* Validate a `tikz_diagram` widget spec and compile its TikZ/PGFPlots source to a
+	* sanitized vector SVG data URL when missing or changed. Reuses `existingSpec`'s
+	* compiled SVG when `(tikzCode, libraries, usePgfplots, borderPt)` are unchanged,
+	* rethrows `COURSE_LATEX_COMPILE_ERROR` so the tutor LLM can self-correct syntax errors,
+	* and degrades gracefully to `source-only` on `COURSE_LATEX_UNAVAILABLE`.
+	* @param rawSpec - incoming validated or merged `tikz_diagram` specification.
+	* @param existingSpec - prior committed widget spec when updating an existing module.
+	* @param signal - optional cancellation signal forwarded to LuaLaTeX.
+	* @returns prepared widget spec and optional degradation advisory.
+	*/
+	async prepareTikzDiagramSpec(rawSpec, existingSpec, signal) {
+		const validated = validateWidgetSpec("tikz_diagram", rawSpec);
+		if (typeof rawSpec["compiledSvgDataUrl"] === "string" && rawSpec["compiledSvgDataUrl"].length > 0) return { spec: validated };
+		const tikzCode = typeof validated["tikzCode"] === "string" ? validated["tikzCode"].trim() : "";
+		const libraries = Array.isArray(validated["libraries"]) ? validated["libraries"].filter((item) => typeof item === "string") : void 0;
+		const usePgfplots = validated["usePgfplots"] === true;
+		const borderPt = typeof validated["borderPt"] === "number" && Number.isFinite(validated["borderPt"]) ? validated["borderPt"] : void 0;
+		const existingSvg = existingSpec?.["compiledSvgDataUrl"];
+		const hasReusableExistingSvg = typeof existingSvg === "string" && existingSvg.startsWith("data:image/svg+xml;base64,");
+		if (existingSpec !== void 0 && hasReusableExistingSvg) {
+			const prevCode = typeof existingSpec["tikzCode"] === "string" ? existingSpec["tikzCode"].trim() : "";
+			const prevLibraries = Array.isArray(existingSpec["libraries"]) ? existingSpec["libraries"].filter((item) => typeof item === "string") : [];
+			const prevUsePgfplots = existingSpec["usePgfplots"] === true;
+			const prevBorderPt = typeof existingSpec["borderPt"] === "number" && Number.isFinite(existingSpec["borderPt"]) ? existingSpec["borderPt"] : 6;
+			const nextBorderPt = borderPt ?? 6;
+			if (prevCode === tikzCode && JSON.stringify(prevLibraries) === JSON.stringify(libraries ?? []) && prevUsePgfplots === usePgfplots && prevBorderPt === nextBorderPt) {
+				const reused = {
+					...validated,
+					compiledSvgDataUrl: existingSvg,
+					renderStatus: "compiled"
+				};
+				delete reused["renderNotice"];
+				const prevWidth = existingSpec["svgWidth"];
+				if (typeof prevWidth === "number" && Number.isFinite(prevWidth) && prevWidth > 0) reused["svgWidth"] = prevWidth;
+				else delete reused["svgWidth"];
+				const prevHeight = existingSpec["svgHeight"];
+				if (typeof prevHeight === "number" && Number.isFinite(prevHeight) && prevHeight > 0) reused["svgHeight"] = prevHeight;
+				else delete reused["svgHeight"];
+				const prevUsedCtex = existingSpec["usedCtex"];
+				if (typeof prevUsedCtex === "boolean") reused["usedCtex"] = prevUsedCtex;
+				return { spec: reused };
+			}
+		}
+		try {
+			const compiled = await this.latexCompiler.compileTikzToSvg({
+				tikzCode,
+				...libraries === void 0 ? {} : { libraries },
+				usePgfplots,
+				...borderPt === void 0 ? {} : { borderPt }
+			}, signal);
+			const enriched = {
+				...validated,
+				compiledSvgDataUrl: compiled.dataUrl,
+				renderStatus: "compiled",
+				usedCtex: compiled.usedCtex
+			};
+			delete enriched["renderNotice"];
+			if (compiled.width !== void 0) enriched["svgWidth"] = compiled.width;
+			else delete enriched["svgWidth"];
+			if (compiled.height !== void 0) enriched["svgHeight"] = compiled.height;
+			else delete enriched["svgHeight"];
+			return { spec: enriched };
+		} catch (error) {
+			if (error instanceof CourseError && error.code === "COURSE_LATEX_COMPILE_ERROR") throw error;
+			if (error instanceof CourseError && error.code === "COURSE_LATEX_UNAVAILABLE") {
+				const degraded = {
+					...validated,
+					renderStatus: "source-only",
+					renderNotice: error.message.slice(0, 1e3)
+				};
+				delete degraded["compiledSvgDataUrl"];
+				delete degraded["svgWidth"];
+				delete degraded["svgHeight"];
+				delete degraded["usedCtex"];
+				return {
+					spec: degraded,
+					advisory: `${error.message} Stored in source-only mode; install lualatex, txfonts, tikz, and pdftocairo/dvisvgm (plus ctex for CJK and pgfplots for plots) to render vector SVGs.`
+				};
+			}
+			throw error;
+		}
+	}
+	/**
+	* Generate a take-away export artifact (`markdown`, `anki_csv`, `offline_html`, `latex_tex`, or `latex_pdf`)
+	* from the Session's active course state or a persisted historical `courseId` snapshot.
 	* @param session - target Session.
 	* @param format - desired export format.
 	* @param language - optional BCP-47 language tag for localized headings and chrome.
 	* @param courseId - optional historical courseId in a multi-course Session.
-	* @returns downloadable filename, MIME type, and file content.
+	* @param signal - optional cancellation signal forwarded to Host LuaLaTeX PDF compilation.
+	* @returns downloadable filename, MIME type, content, and encoding.
 	*/
-	exportCourse(session, format, language, courseId) {
+	async exportCourse(session, format, language, courseId, signal) {
 		const liveState = this.getState(session);
 		const useHistorical = courseId !== void 0 && courseId.trim().length > 0 && liveState.outline?.courseId !== courseId;
-		return buildCourseExportArtifact(useHistorical ? this.brain.getCourseSnapshot(session.id, courseId) ?? liveState : liveState, format, language, useHistorical ? this.brain.getCardsForCourse(session.id, courseId) : this.brain.getCardsForSession(session.id));
+		const targetState = useHistorical ? this.brain.getCourseSnapshot(session.id, courseId) ?? liveState : liveState;
+		const extraCards = useHistorical ? this.brain.getCardsForCourse(session.id, courseId) : this.brain.getCardsForSession(session.id);
+		if (format !== "latex_pdf") return buildCourseExportArtifact(targetState, format, language, extraCards);
+		const status = await this.latexCompiler.probe(signal);
+		const previewTex = exportCourseLatex(targetState, {
+			language,
+			extraCards,
+			preambleMode: "auto"
+		});
+		const hasCjk = language?.trim().toLowerCase().startsWith("zh") === true || containsCjkText(previewTex);
+		if (hasCjk && !status.ctex) throw new CourseError("Compiling Chinese PDF handouts requires the LaTeX ctex package (texlive-lang-chinese) on this host. Export LaTeX source (.tex) instead or install texlive-lang-chinese.", "COURSE_LATEX_UNAVAILABLE");
+		const texSource = status.ctex ? previewTex : exportCourseLatex(targetState, {
+			language,
+			extraCards,
+			preambleMode: "article"
+		});
+		const compiled = await this.latexCompiler.compileLatexDocumentToPdf(texSource, {
+			...signal === void 0 ? {} : { signal },
+			requireCtex: status.ctex && hasCjk
+		});
+		return {
+			filename: buildCourseExportArtifact(targetState, "latex_tex", language, extraCards).filename.replace(/-handout\.tex$/, "-handout.pdf"),
+			mimeType: "application/pdf",
+			content: compiled.pdfBase64,
+			encoding: "base64"
+		};
 	}
 	/**
 	* Resolve a historical or active after-class course snapshot for `(sessionId, courseId)`
@@ -15143,6 +15738,7 @@ var CourseService = class extends Service {
 	* Complete the active course and transition `TEACHING -> COMPLETED`, preserving the full stage for review.
 	* @param session - target Session.
 	* @param summary - optional final course summary.
+	* @param callId - optional tool call id for idempotent retries.
 	* @returns committed transition result.
 	*/
 	completeCourse(session, summary, callId) {

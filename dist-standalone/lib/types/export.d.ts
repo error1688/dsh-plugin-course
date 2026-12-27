@@ -1,11 +1,12 @@
 /**
  * Pure multi-view projection builders and take-away course exporters
- * (`markdown`, `anki_csv`, and zero-network self-contained `offline_html`).
+ * (`markdown`, `anki_csv`, zero-network self-contained `offline_html`, and `latex_tex`).
  * Zero Node or DOM dependencies so Host exports and Client multi-view tabs share one truth.
  * @module @deepseek-ai/dsh-course/export
  */
 import type { JsonValue } from '@deepseek-ai/dsh-util-values';
 import type { CourseExportFormat, CourseExportValue, CourseState } from './types.ts';
+export { convertMarkdownToLatex, escapeLatexText, exportCourseLatex, type CourseLatexExportOptions, } from './latex-export.ts';
 /** One study flashcard extracted from a course session for review or Anki export. */
 export interface CourseStudyCard {
     readonly id: string;
@@ -74,11 +75,12 @@ export declare function exportCourseAnkiCsv(state: CourseState, extraCards?: rea
  */
 export declare function exportCourseOfflineHtml(state: CourseState, language?: string, extraCards?: readonly CourseStudyCard[]): string;
 /**
- * Build a complete take-away export artifact in the requested format (`markdown`, `anki_csv`, or `offline_html`).
+ * Build a complete take-away export artifact in the requested format (`markdown`, `anki_csv`, `offline_html`, or `latex_tex`).
+ * `latex_pdf` requires Host LuaLaTeX compilation and throws `CourseError` with `COURSE_LATEX_UNAVAILABLE` synchronously.
  * @param state - projected course state.
  * @param format - target export format.
  * @param language - optional BCP-47 language code for localized notes and offline HTML chrome.
  * @param extraCards - optional persisted session flashcards (e.g. from `learner_memory`).
- * @returns filename, MIME type, and serialized file contents.
+ * @returns filename, MIME type, encoding, and serialized file contents.
  */
 export declare function buildCourseExportArtifact(state: CourseState, format: CourseExportFormat, language?: string, extraCards?: readonly CourseStudyCard[]): CourseExportValue;

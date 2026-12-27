@@ -48,7 +48,10 @@ import {
 } from './tts-host.ts'
 import { CourseBrainStore } from './brain-store.ts'
 import { buildCourseExportArtifact, extractCourseFlashcards } from './export.ts'
+import { containsCjkText, CourseLatexCompiler } from './latex-compiler.ts'
+import { exportCourseLatex } from './latex-export.ts'
 import type { TtsBackend, TtsPreparedAudio, TtsSynthesizeRequest } from './tts-types.ts'
+import { validateWidgetSpec } from './widget-schemas.ts'
 import { persistWidgetSnapshotAttachment } from './widget-vision.ts'
 import type { WidgetActionType, WidgetSnapshotImage } from './widget-protocol.ts'
 import type {
@@ -71,6 +74,7 @@ import type {
   CourseExportFormat,
   CourseExportValue,
   CourseHistoricalSnapshot,
+  CourseLatexStatus,
   CourseListReviewSchedulesValue,
   CourseNudgeStalledValue,
   CourseOutlineChapter,
@@ -345,6 +349,14 @@ export class CourseService extends Service {
       .description('Whether to disclose legacy STEM stage tools alongside universal stage tools during teaching.'),
     customSkillsDir: z.string().default(DEFAULT_COURSE_CONFIG.customSkillsDir)
       .description('Optional filesystem directory containing user-authored Markdown pedagogy skills (empty string disables).'),
+    latexCompileTimeoutMs: z.number().step(1).min(1000).default(DEFAULT_COURSE_CONFIG.latexCompileTimeoutMs)
+      .description('Execution timeout in milliseconds for Host LuaLaTeX compilation.'),
+    maxTikzBytes: z.number().step(1).min(1024).default(DEFAULT_COURSE_CONFIG.maxTikzBytes)
+      .description('Maximum UTF-8 byte length of a single TikZ diagram snippet.'),
+    maxLatexOutputBytes: z.number().step(1).min(65536).default(DEFAULT_COURSE_CONFIG.maxLatexOutputBytes)
+      .description('Maximum byte size of compiled LuaLaTeX SVG or PDF output.'),
+    enableLatexCompiler: z.boolean().default(DEFAULT_COURSE_CONFIG.enableLatexCompiler)
+      .description('Whether Host LuaLaTeX/TikZ compilation and PDF export are enabled.'),
   })
 
   private projectionHandle: ProjectionHandle<CourseProjectionUnitState> | undefined
@@ -363,6 +375,8 @@ export class CourseService extends Service {
   readonly ttsBackend: TtsBackend
   /** Cross-session Personal Learning Brain store backed by optional `ctx.storageDomain`. */
   readonly brain: CourseBrainStore
+  /** Instance-scoped sandboxed LuaLaTeX/TikZ compiler and toolchain probe. */
+  readonly latexCompiler: CourseLatexCompiler
 
   /**
    * @param ctx - owning Cordis context.
@@ -386,6 +400,10 @@ export class CourseService extends Service {
       coStudyDefaultTtlMinutes: config.coStudyDefaultTtlMinutes,
       enableLegacyStemTools: config.enableLegacyStemTools,
       customSkillsDir: config.customSkillsDir.trim(),
+      latexCompileTimeoutMs: config.latexCompileTimeoutMs,
+      maxTikzBytes: config.maxTikzBytes,
+      maxLatexOutputBytes: config.maxLatexOutputBytes,
+      enableLatexCompiler: config.enableLatexCompiler,
     }
     this.sttRateLimiter = new SlidingWindowRateLimiter({
       maxRequests: this.config.sttRateLimitMaxRequests,
@@ -393,6 +411,12 @@ export class CourseService extends Service {
     })
     this.ttsBackend = createHostTextToSpeechBackend(ctx, this.config.maxSpokenScriptChars)
     this.brain = new CourseBrainStore()
+    this.latexCompiler = new CourseLatexCompiler({
+      enabled: this.config.enableLatexCompiler,
+      timeoutMs: this.config.latexCompileTimeoutMs,
+      maxTikzBytes: this.config.maxTikzBytes,
+      maxLatexOutputBytes: this.config.maxLatexOutputBytes,
+    })
   }
 
   /**
@@ -1408,20 +1432,151 @@ export class CourseService extends Service {
   }
 
   /**
-   * Generate a take-away export artifact (`markdown`, `anki_csv`, or `offline_html`) from the
-   * Session's active course state or a persisted historical `courseId` snapshot.
+   * Probe local LuaLaTeX, TikZ, PGFPlots, `ctex`, `txfonts`, and SVG converter availability.
+   * @param signal - optional cancellation signal.
+   * @returns detected Host LaTeX toolchain snapshot.
+   */
+  getLatexStatus(signal?: AbortSignal): Promise<CourseLatexStatus> {
+    return this.latexCompiler.probe(signal)
+  }
+
+  /**
+   * Validate a `tikz_diagram` widget spec and compile its TikZ/PGFPlots source to a
+   * sanitized vector SVG data URL when missing or changed. Reuses `existingSpec`'s
+   * compiled SVG when `(tikzCode, libraries, usePgfplots, borderPt)` are unchanged,
+   * rethrows `COURSE_LATEX_COMPILE_ERROR` so the tutor LLM can self-correct syntax errors,
+   * and degrades gracefully to `source-only` on `COURSE_LATEX_UNAVAILABLE`.
+   * @param rawSpec - incoming validated or merged `tikz_diagram` specification.
+   * @param existingSpec - prior committed widget spec when updating an existing module.
+   * @param signal - optional cancellation signal forwarded to LuaLaTeX.
+   * @returns prepared widget spec and optional degradation advisory.
+   */
+  async prepareTikzDiagramSpec(
+    rawSpec: Readonly<Record<string, JsonValue>>,
+    existingSpec?: Readonly<Record<string, JsonValue>>,
+    signal?: AbortSignal,
+  ): Promise<{ readonly spec: Record<string, JsonValue>; readonly advisory?: string }> {
+    const validated = validateWidgetSpec('tikz_diagram', rawSpec)
+    if (typeof rawSpec['compiledSvgDataUrl'] === 'string' && rawSpec['compiledSvgDataUrl'].length > 0) {
+      return { spec: validated }
+    }
+
+    const tikzCode = typeof validated['tikzCode'] === 'string' ? validated['tikzCode'].trim() : ''
+    const libraries = Array.isArray(validated['libraries'])
+      ? validated['libraries'].filter((item): item is string => typeof item === 'string')
+      : undefined
+    const usePgfplots = validated['usePgfplots'] === true
+    const borderPt = typeof validated['borderPt'] === 'number' && Number.isFinite(validated['borderPt'])
+      ? validated['borderPt']
+      : undefined
+
+    const existingSvg = existingSpec?.['compiledSvgDataUrl']
+    const hasReusableExistingSvg = typeof existingSvg === 'string'
+      && existingSvg.startsWith('data:image/svg+xml;base64,')
+    if (existingSpec !== undefined && hasReusableExistingSvg) {
+      const prevCode = typeof existingSpec['tikzCode'] === 'string' ? existingSpec['tikzCode'].trim() : ''
+      const prevLibraries = Array.isArray(existingSpec['libraries'])
+        ? existingSpec['libraries'].filter((item): item is string => typeof item === 'string')
+        : []
+      const prevUsePgfplots = existingSpec['usePgfplots'] === true
+      const prevBorderPt = typeof existingSpec['borderPt'] === 'number' && Number.isFinite(existingSpec['borderPt'])
+        ? existingSpec['borderPt']
+        : 6
+      const nextBorderPt = borderPt ?? 6
+      const sourceMatches =
+        prevCode === tikzCode
+        && JSON.stringify(prevLibraries) === JSON.stringify(libraries ?? [])
+        && prevUsePgfplots === usePgfplots
+        && prevBorderPt === nextBorderPt
+      if (sourceMatches) {
+        const reused: Record<string, JsonValue> = {
+          ...validated,
+          compiledSvgDataUrl: existingSvg,
+          renderStatus: 'compiled',
+        }
+        delete reused['renderNotice']
+        const prevWidth = existingSpec['svgWidth']
+        if (typeof prevWidth === 'number' && Number.isFinite(prevWidth) && prevWidth > 0) {
+          reused['svgWidth'] = prevWidth
+        } else {
+          delete reused['svgWidth']
+        }
+        const prevHeight = existingSpec['svgHeight']
+        if (typeof prevHeight === 'number' && Number.isFinite(prevHeight) && prevHeight > 0) {
+          reused['svgHeight'] = prevHeight
+        } else {
+          delete reused['svgHeight']
+        }
+        const prevUsedCtex = existingSpec['usedCtex']
+        if (typeof prevUsedCtex === 'boolean') {
+          reused['usedCtex'] = prevUsedCtex
+        }
+        return { spec: reused }
+      }
+    }
+
+    try {
+      const compiled = await this.latexCompiler.compileTikzToSvg(
+        {
+          tikzCode,
+          ...(libraries === undefined ? {} : { libraries }),
+          usePgfplots,
+          ...(borderPt === undefined ? {} : { borderPt }),
+        },
+        signal,
+      )
+      const enriched: Record<string, JsonValue> = {
+        ...validated,
+        compiledSvgDataUrl: compiled.dataUrl,
+        renderStatus: 'compiled',
+        usedCtex: compiled.usedCtex,
+      }
+      delete enriched['renderNotice']
+      if (compiled.width !== undefined) enriched['svgWidth'] = compiled.width
+      else delete enriched['svgWidth']
+      if (compiled.height !== undefined) enriched['svgHeight'] = compiled.height
+      else delete enriched['svgHeight']
+      return { spec: enriched }
+    } catch (error) {
+      if (error instanceof CourseError && error.code === 'COURSE_LATEX_COMPILE_ERROR') {
+        throw error
+      }
+      if (error instanceof CourseError && error.code === 'COURSE_LATEX_UNAVAILABLE') {
+        const degraded: Record<string, JsonValue> = {
+          ...validated,
+          renderStatus: 'source-only',
+          renderNotice: error.message.slice(0, 1000),
+        }
+        delete degraded['compiledSvgDataUrl']
+        delete degraded['svgWidth']
+        delete degraded['svgHeight']
+        delete degraded['usedCtex']
+        return {
+          spec: degraded,
+          advisory: `${error.message} Stored in source-only mode; install lualatex, txfonts, tikz, and pdftocairo/dvisvgm (plus ctex for CJK and pgfplots for plots) to render vector SVGs.`,
+        }
+      }
+      throw error
+    }
+  }
+
+  /**
+   * Generate a take-away export artifact (`markdown`, `anki_csv`, `offline_html`, `latex_tex`, or `latex_pdf`)
+   * from the Session's active course state or a persisted historical `courseId` snapshot.
    * @param session - target Session.
    * @param format - desired export format.
    * @param language - optional BCP-47 language tag for localized headings and chrome.
    * @param courseId - optional historical courseId in a multi-course Session.
-   * @returns downloadable filename, MIME type, and file content.
+   * @param signal - optional cancellation signal forwarded to Host LuaLaTeX PDF compilation.
+   * @returns downloadable filename, MIME type, content, and encoding.
    */
-  exportCourse(
+  async exportCourse(
     session: Session,
     format: CourseExportFormat,
     language?: string,
     courseId?: string,
-  ): CourseExportValue {
+    signal?: AbortSignal,
+  ): Promise<CourseExportValue> {
     const liveState = this.getState(session)
     const useHistorical = courseId !== undefined
       && courseId.trim().length > 0
@@ -1432,7 +1587,35 @@ export class CourseService extends Service {
     const extraCards = useHistorical
       ? this.brain.getCardsForCourse(session.id, courseId)
       : this.brain.getCardsForSession(session.id)
-    return buildCourseExportArtifact(targetState, format, language, extraCards)
+    if (format !== 'latex_pdf') {
+      return buildCourseExportArtifact(targetState, format, language, extraCards)
+    }
+
+    const status = await this.latexCompiler.probe(signal)
+    const previewTex = exportCourseLatex(targetState, { language, extraCards, preambleMode: 'auto' })
+    const hasCjk = language?.trim().toLowerCase().startsWith('zh') === true || containsCjkText(previewTex)
+    if (hasCjk && !status.ctex) {
+      throw new CourseError(
+        'Compiling Chinese PDF handouts requires the LaTeX ctex package (texlive-lang-chinese) on this host. Export LaTeX source (.tex) instead or install texlive-lang-chinese.',
+        'COURSE_LATEX_UNAVAILABLE',
+      )
+    }
+    const texSource = status.ctex
+      ? previewTex
+      : exportCourseLatex(targetState, { language, extraCards, preambleMode: 'article' })
+    const compiled = await this.latexCompiler.compileLatexDocumentToPdf(texSource, {
+      ...(signal === undefined ? {} : { signal }),
+      requireCtex: status.ctex && hasCjk,
+    })
+    const filename = buildCourseExportArtifact(targetState, 'latex_tex', language, extraCards)
+      .filename
+      .replace(/-handout\.tex$/, '-handout.pdf')
+    return {
+      filename,
+      mimeType: 'application/pdf',
+      content: compiled.pdfBase64,
+      encoding: 'base64',
+    }
   }
 
   /**

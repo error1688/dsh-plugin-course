@@ -40,6 +40,7 @@ import type {
   CourseGetCoStudyStatusRequest,
   CourseGetSnapshotRequest,
   CourseHistoricalSnapshot,
+  CourseLatexStatus,
   CourseListReviewSchedulesValue,
   CourseNudgeStalledRequest,
   CourseNudgeStalledValue,
@@ -136,6 +137,12 @@ function mapCourseFailure(error: unknown): never {
         })
       case 'COURSE_FORK_FAILED':
         throw new RemoteError('course/fork-failed', error.message, {
+          reason: error.message,
+        })
+      case 'COURSE_LATEX_COMPILE_ERROR':
+      case 'COURSE_LATEX_UNAVAILABLE':
+        throw new RemoteError('course/latex-failed', error.message, {
+          code: error.code,
           reason: error.message,
         })
       default:
@@ -472,20 +479,45 @@ export class CourseRemoteController extends TypertRemoteService {
 
   /**
    * Export the Session's projected course content (or a historical `courseId` snapshot)
-   * as Markdown notes, Anki CSV, or a self-contained offline HTML pack.
+   * as Markdown notes, Anki CSV, self-contained offline HTML, LuaLaTeX source (`.tex`),
+   * or Host-compiled PDF (`latex_pdf`, owner-only).
    * @param request - target Session, export format, optional language, and optional historical courseId.
-   * @returns filename, MIME type, and file content.
+   * @param signal - Client cancellation signal.
+   * @returns filename, MIME type, content, and encoding.
    */
   @Remote({ resources: { session: request => request.sessionId } })
-  exportCourse(request: CourseExportRequest): Promise<CourseExportValue> {
-    return Promise.resolve().then(() => {
-      const session = this.requireSession(request.sessionId)
-      try {
-        return this.requireCourse().exportCourse(session, request.format, request.language, request.courseId)
-      } catch (error) {
-        mapCourseFailure(error)
-      }
-    })
+  async exportCourse(request: CourseExportRequest, signal: AbortSignal): Promise<CourseExportValue> {
+    signal.throwIfAborted()
+    if (request.format === 'latex_pdf') {
+      this.requireOwner('exportCourse:latex_pdf')
+    }
+    const session = this.requireSession(request.sessionId)
+    try {
+      return await this.requireCourse().exportCourse(
+        session,
+        request.format,
+        request.language,
+        request.courseId,
+        signal,
+      )
+    } catch (error) {
+      mapCourseFailure(error)
+    }
+  }
+
+  /**
+   * Query viewer-safe Host LuaLaTeX, TikZ, PGFPlots, `ctex`, `txfonts`, and SVG converter availability.
+   * @param signal - Client cancellation signal.
+   * @returns Host LaTeX toolchain status snapshot.
+   */
+  @Remote('getLatexStatus')
+  async getLatexStatus(signal: AbortSignal): Promise<CourseLatexStatus> {
+    signal.throwIfAborted()
+    try {
+      return await this.requireCourse().getLatexStatus(signal)
+    } catch (error) {
+      mapCourseFailure(error)
+    }
   }
 
   /**

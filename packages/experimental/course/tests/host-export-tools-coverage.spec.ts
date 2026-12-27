@@ -946,7 +946,7 @@ describe('index.ts full branch coverage', () => {
     await ctx.course.skipCheckpoint(session, { checkpointId: 'cp-steer-quiet' })
 
     // exportCourse, transcribeVoice, Brain CRUD + reviewFlashcard error mapping
-    expect(ctx.course.exportCourse(session, 'markdown').filename).toContain('algebra')
+    expect((await ctx.course.exportCourse(session, 'markdown')).filename).toContain('algebra')
     await expect(ctx.course.transcribeVoice({ audioBase64: 'AA==' }, testSignal)).rejects.toThrow(CourseError)
     expect(ctx.course.getBrainSnapshot().courses.length).toBeGreaterThanOrEqual(1)
     expect((await ctx.course.updateLearnerProfile({ displayName: 'Ada' })).displayName).toBe('Ada')

@@ -11,10 +11,10 @@ index 94f97e20..8183719d 100644
      "@deepseek-ai/dsh-experimental-cot-translation-bundle": "workspace:*",
      "@deepseek-ai/dsh-experimental-badge-skill-bundle": "workspace:*",
 diff --git a/docs/config-catalog.md b/docs/config-catalog.md
-index f08af8cf..36034094 100644
+index f08af8cf..769c7c2f 100644
 --- a/docs/config-catalog.md
 +++ b/docs/config-catalog.md
-@@ -1164,6 +1164,49 @@ export interface Config {
+@@ -1164,6 +1164,57 @@ export interface Config {
  ```
  <!-- END GENERATED config-catalog:@deepseek-ai/dsh-cordis-host-runner -->
  
@@ -57,6 +57,14 @@ index f08af8cf..36034094 100644
 +  readonly enableLegacyStemTools: boolean
 +  /** Optional filesystem directory containing user-authored Markdown pedagogy skills (empty string disables). */
 +  readonly customSkillsDir: string
++  /** Execution timeout in milliseconds for Host LuaLaTeX compilation. */
++  readonly latexCompileTimeoutMs: number
++  /** Maximum UTF-8 byte size for one TikZ snippet. */
++  readonly maxTikzBytes: number
++  /** Maximum byte size for compiled LuaLaTeX SVG or PDF output. */
++  readonly maxLatexOutputBytes: number
++  /** Whether Host LuaLaTeX/TikZ compilation and PDF export are enabled. */
++  readonly enableLatexCompiler: boolean
 +}
 +```
 +<!-- END GENERATED config-catalog:@deepseek-ai/dsh-course -->
@@ -64,7 +72,7 @@ index f08af8cf..36034094 100644
  <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-credentials-local -->
  <a id="deepseek-aidsh-credentials-local"></a>
  
-@@ -6976,6 +7019,7 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
+@@ -6976,6 +7027,7 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
  | `@deepseek-ai/dsh-client-test-runtime` | — | [`packages/test-support/client-runtime/src/index.ts`](../packages/test-support/client-runtime/src/index.ts) |
  | `@deepseek-ai/dsh-client-web` | — | [`packages/client/web/src/index.ts`](../packages/client/web/src/index.ts) |
  | `@deepseek-ai/dsh-cmdline` | — | [`packages/boot/cmdline/src/index.ts`](../packages/boot/cmdline/src/index.ts) |
@@ -73,10 +81,10 @@ index f08af8cf..36034094 100644
  | `@deepseek-ai/dsh-error` | — | [`packages/util/error/src/index.ts`](../packages/util/error/src/index.ts) |
  | `@deepseek-ai/dsh-experimental-badge-skill-bundle` | — | [`packages/experimental/badge-skill-bundle/src/index.ts`](../packages/experimental/badge-skill-bundle/src/index.ts) |
 diff --git a/docs/config-catalog.zh.md b/docs/config-catalog.zh.md
-index b56cd2e4..1d1b2d56 100644
+index b56cd2e4..520f2f22 100644
 --- a/docs/config-catalog.zh.md
 +++ b/docs/config-catalog.zh.md
-@@ -1166,6 +1166,49 @@ export interface Config {
+@@ -1166,6 +1166,57 @@ export interface Config {
  ```
  <!-- END GENERATED config-catalog:@deepseek-ai/dsh-cordis-host-runner -->
  
@@ -119,6 +127,14 @@ index b56cd2e4..1d1b2d56 100644
 +  readonly enableLegacyStemTools: boolean
 +  /** Optional filesystem directory containing user-authored Markdown pedagogy skills (empty string disables). */
 +  readonly customSkillsDir: string
++  /** Execution timeout in milliseconds for Host LuaLaTeX compilation. */
++  readonly latexCompileTimeoutMs: number
++  /** Maximum UTF-8 byte size for one TikZ snippet. */
++  readonly maxTikzBytes: number
++  /** Maximum byte size for compiled LuaLaTeX SVG or PDF output. */
++  readonly maxLatexOutputBytes: number
++  /** Whether Host LuaLaTeX/TikZ compilation and PDF export are enabled. */
++  readonly enableLatexCompiler: boolean
 +}
 +```
 +<!-- END GENERATED config-catalog:@deepseek-ai/dsh-course -->
@@ -126,7 +142,7 @@ index b56cd2e4..1d1b2d56 100644
  <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-credentials-local -->
  <a id="deepseek-aidsh-credentials-local"></a>
  
-@@ -6978,6 +7021,7 @@ export interface Config {
+@@ -6978,6 +7029,7 @@ export interface Config {
  | `@deepseek-ai/dsh-client-test-runtime` | — | [`packages/test-support/client-runtime/src/index.ts`](../packages/test-support/client-runtime/src/index.ts) |
  | `@deepseek-ai/dsh-client-web` | — | [`packages/client/web/src/index.ts`](../packages/client/web/src/index.ts) |
  | `@deepseek-ai/dsh-cmdline` | — | [`packages/boot/cmdline/src/index.ts`](../packages/boot/cmdline/src/index.ts) |

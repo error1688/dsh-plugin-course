@@ -45,10 +45,14 @@ kind: "package-reference"
 | `coStudyDefaultTtlMinutes` | `120` | 新建共学 LiveShare 链接的默认有效时长（分钟）。 |
 | `enableLegacyStemTools` | `true` | 授课阶段是否在通用舞台工具之外同时披露经典数理工具（`math_append_step`、`code_apply_patch`、`stage_mount_sim`）。 |
 | `customSkillsDir` | *（未设置）* | 可选本地目录，自动加载用户自定义的 Markdown 学科教学法 Skill（`*.md`）。 |
+| `latexCompileTimeoutMs` | `15000` | 宿主 LuaLaTeX 编译超时时间（毫秒）。 |
+| `maxTikzBytes` | `32768` | 单段 TikZ 图表源码的最大 UTF-8 字节数。 |
+| `maxLatexOutputBytes` | `5242880` | 编译生成的 LuaLaTeX SVG 或 PDF 输出最大字节数。 |
+| `enableLatexCompiler` | `true` | 是否启用宿主 LuaLaTeX/TikZ 编译与 PDF 讲义导出。 |
 
 ### LiveShare 观看者安全端点
 
-通过 LiveShare 分享课程会话时，共学链接默认使用 `sessionMode: 'view'`、`allowsFork: false`（需显式开启）以及 120 分钟默认有效期。仅只读与播报类端点（`course/exportCourse`、`course/getCoStudyStatus`、`course/synthesizeBeat`、`course/followTtsStatus` 与 `course/followSttStatus`）对观看者安全；其余所有变更、实操代码执行、个人学习大脑、复习日程与计费语音端点（`runLabCode`、`scheduleReview`、`getBrainSnapshot`、`followBrain`、`clearBrain`、`deleteBrainEntry`、`transcribeVoice`、`startCourse`、`raiseHand`、`nudgeStalledCourse` 等）均强制限制为宿主主人调用（`course/owner-only`）。请勿向 LiveShare 观看者开放仅限主人的端点。
+通过 LiveShare 分享课程会话时，共学链接默认使用 `sessionMode: 'view'`、`allowsFork: false`（需显式开启）以及 120 分钟默认有效期。仅只读与播报类端点（`course/getLatexStatus`、`course/getCoStudyStatus`、`course/synthesizeBeat`、`course/followTtsStatus`、`course/followSttStatus`，以及 `markdown`、`anki_csv`、`offline_html`、`latex_tex` 格式的 `course/exportCourse`）对观看者安全；`format: 'latex_pdf'` 的 `course/exportCourse` 会在宿主启动 `lualatex`，与其余所有变更、实操代码执行、个人学习大脑、复习日程及计费语音端点（`runLabCode`、`scheduleReview`、`getBrainSnapshot`、`followBrain`、`clearBrain`、`deleteBrainEntry`、`transcribeVoice`、`startCourse`、`raiseHand`、`nudgeStalledCourse` 等）一样强制限制为宿主主人调用（`course/owner-only`）。请勿向 LiveShare 观看者开放仅限主人的端点。
 
 ### 学习者数据存储路径与清理方式
 
@@ -62,7 +66,7 @@ kind: "package-reference"
 <details>
 <summary>维护者细节 — 点击展开</summary>
 
-[`src/index.ts`](src/index.ts) 注册 `CourseService`（`ctx.course`）、`course` 会话投影（[`src/projection.ts`](src/projection.ts)）、跨会话个人学习大脑（`course-brain`，[`src/brain-store.ts`](src/brain-store.ts)）与 FSRS v4.5 调度器（[`src/fsrs.ts`](src/fsrs.ts)）、课件导出器（[`src/export.ts`](src/export.ts)）、宿主 `/course [--quick] [topic]` 命令（[`src/command.ts`](src/command.ts)）、沙盒多语言实操运行器（[`src/lab-runner.ts`](src/lab-runner.ts)）、双声线 TTS 与可选 `ctx.speechToText` 转写桥接（[`src/tts-host.ts`](src/tts-host.ts)）、首批声明式微组件协议、Zod 校验与视觉快照附件通道（[`src/widget-protocol.ts`](src/widget-protocol.ts)、[`src/widget-schemas.ts`](src/widget-schemas.ts)、[`src/widget-vision.ts`](src/widget-vision.ts)）、九个内置 Skill 与可选 `customSkillsDir`（[`src/prompts.ts`](src/prompts.ts)）以及基于 `AgentToolRegistry` 按需渐进披露的工具集（[`src/tools.ts`](src/tools.ts)）。每次状态转移均经纯函数状态机（`IDLE | PLANNING | TEACHING | PAUSED_QA | CHECKPOINT | COMPLETED`，[`src/state-machine.ts`](src/state-machine.ts)）校验并持久化为紧凑的 `plugin:course/state` 记录。举手提问调用 `forkCourseQaSession`（[`src/qa-fork.ts`](src/qa-fork.ts)），通过 `ReadonlySessionData.fork` 与 `ctx.agents.createFromData` 创建 `side` 子会话，清空继承收件箱与会话控制状态（`todos`、`plan`、`goal`），继承模型/思考强度与 `agentPreset`，关联源 Workspace，并在 `tools/pre-execute` 拦截全部课程工具。浏览器入口（[`src/client/index.ts`](src/client/index.ts)）挂载 Typert `course` Remote 与自动重连的 `ctx.remote.$stream` 状态/脑库流，注册八语种 `course` 词典，装饰 `/course` 同步解锁音频，并接入 WSOLA 播放器、不透明源沙盒 JS 运行器、麦克风采集、插件设置卡、全局学习中心与 [`CourseStageTab`](src/client/stage/CourseStage.tsx)。
+[`src/index.ts`](src/index.ts) 注册 `CourseService`（`ctx.course`）、`course` 会话投影（[`src/projection.ts`](src/projection.ts)）、跨会话个人学习大脑（`course-brain`，[`src/brain-store.ts`](src/brain-store.ts)）与 FSRS v4.5 调度器（[`src/fsrs.ts`](src/fsrs.ts)）、含 LuaLaTeX `.tex` 与 PDF 讲义在内的课件导出器（[`src/export.ts`](src/export.ts)、[`src/latex-export.ts`](src/latex-export.ts)）、沙盒宿主 LuaLaTeX/TikZ 编译器（[`src/latex-compiler.ts`](src/latex-compiler.ts)）、宿主 `/course [--quick] [topic]` 命令（[`src/command.ts`](src/command.ts)）、沙盒多语言实操运行器（[`src/lab-runner.ts`](src/lab-runner.ts)）、双声线 TTS 与可选 `ctx.speechToText` 转写桥接（[`src/tts-host.ts`](src/tts-host.ts)）、首批声明式微组件协议、Zod 校验与视觉快照附件通道（[`src/widget-protocol.ts`](src/widget-protocol.ts)、[`src/widget-schemas.ts`](src/widget-schemas.ts)、[`src/widget-vision.ts`](src/widget-vision.ts)）、九个内置 Skill 与可选 `customSkillsDir`（[`src/prompts.ts`](src/prompts.ts)）以及基于 `AgentToolRegistry` 按需渐进披露的工具集（[`src/tools.ts`](src/tools.ts)）。每次状态转移均经纯函数状态机（`IDLE | PLANNING | TEACHING | PAUSED_QA | CHECKPOINT | COMPLETED`，[`src/state-machine.ts`](src/state-machine.ts)）校验并持久化为紧凑的 `plugin:course/state` 记录。举手提问调用 `forkCourseQaSession`（[`src/qa-fork.ts`](src/qa-fork.ts)），通过 `ReadonlySessionData.fork` 与 `ctx.agents.createFromData` 创建 `side` 子会话，清空继承收件箱与会话控制状态（`todos`、`plan`、`goal`），继承模型/思考强度与 `agentPreset`，关联源 Workspace，并在 `tools/pre-execute` 拦截全部课程工具。浏览器入口（[`src/client/index.ts`](src/client/index.ts)）挂载 Typert `course` Remote 与自动重连的 `ctx.remote.$stream` 状态/脑库流，注册八语种 `course` 词典，装饰 `/course` 同步解锁音频，并接入 WSOLA 播放器、不透明源沙盒 JS 运行器、麦克风采集、插件设置卡、全局学习中心与 [`CourseStageTab`](src/client/stage/CourseStage.tsx)。
 
 </details>
 
@@ -97,8 +101,8 @@ kind: "package-reference"
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **第二批垂直微组件保留为可选扩展** — 首批覆盖 `whiteboard`、`mindmap`、`timeline`、`practice_cards` 与 `roleplay_stage`；其他垂直套件（如 `music_studio`、`board_game`）可通过 `studio` 承载或后续增量扩展。
-- **可选宿主服务优雅降级** — `ctx.speechToText`、`ctx.storageDomain`、`ctx.schedule` 与 `ctx.liveshareShares` 均按需动态解析；缺失时语音采集自动回退浏览器 `SpeechRecognition`，`course-brain` 自动运行在内存中，日程调度返回 `schedule-unavailable`，共学共享入口自动隐藏。
+- **第二批垂直微组件保留为可选扩展** — 首批覆盖 `whiteboard`、`mindmap`、`timeline`、`practice_cards`、`roleplay_stage` 与 `tikz_diagram`；其他垂直套件（如 `music_studio`、`board_game`）可通过 `studio` 承载或后续增量扩展。
+- **可选宿主服务与 TeX Live 优雅降级** — `ctx.speechToText`、`ctx.storageDomain`、`ctx.schedule` 与 `ctx.liveshareShares` 均按需动态解析；缺失时语音采集自动回退浏览器 `SpeechRecognition`，`course-brain` 自动运行在内存中，日程调度返回 `schedule-unavailable`，共学共享入口自动隐藏。编译 `tikz_diagram` 矢量 SVG 与 `latex_pdf` 讲义需要宿主安装 `lualatex`、`txfonts`、`tikz` 与 `pdftocairo`/`dvisvgm`（绘制函数图像另需 `pgfplots`，编译中文另需 `ctex`）；工具链缺失或 `enableLatexCompiler: false` 时，`tikz_diagram` 自动降级为 `source-only`，`latex_tex` 导出仍可用，`latex_pdf` 返回 `course/latex-failed`。
 
 -----
 

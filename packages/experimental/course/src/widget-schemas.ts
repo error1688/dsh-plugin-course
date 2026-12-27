@@ -1,6 +1,6 @@
 /**
  * Host-side strict Zod v4 schemas and patch validators for Wave 1 declarative
- * Micro-Widgets (`whiteboard`, `mindmap`, `timeline`, `practice_cards`, `roleplay_stage`).
+ * Micro-Widgets (`whiteboard`, `mindmap`, `timeline`, `practice_cards`, `roleplay_stage`, `tikz_diagram`).
  * Kept Host-only so the browser Client bundle never pulls in Zod runtime overhead.
  * @module @deepseek-ai/dsh-course/widget-schemas
  */
@@ -10,6 +10,7 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { CourseError } from './errors.ts'
 import { validateSafeMediaUrl } from './validators.ts'
 import {
+  TIKZ_ALLOWED_LIBRARIES,
   isCourseWave1WidgetType,
   mergeWidgetSpecPatch,
   type CourseWidgetType,
@@ -256,12 +257,39 @@ export const roleplaySpecSchema = z.object({
   suggestedReplies: z.array(nonEmptyText).max(8).optional(),
 }).strict()
 
+const tikzAnnotationSchema = z.object({
+  id: nonEmptyText,
+  label: nonEmptyText.max(160),
+  coordinate: z.string().max(80).optional(),
+  equation: z.string().max(300).optional(),
+  note: z.string().max(500).optional(),
+}).strict()
+
+/** Strict Zod v4 schema for `tikz_diagram` widget specs. */
+export const tikzDiagramSpecSchema = z.object({
+  tikzCode: nonEmptyText.max(32768),
+  libraries: z.array(z.enum(TIKZ_ALLOWED_LIBRARIES)).max(20).optional(),
+  usePgfplots: z.boolean().optional(),
+  borderPt: z.number().min(0).max(48).optional(),
+  caption: z.string().max(600).optional(),
+  equations: z.array(nonEmptyText.max(600)).max(12).optional(),
+  annotations: z.array(tikzAnnotationSchema).max(24).optional(),
+  highlightAnnotationId: nonEmptyText.optional(),
+  compiledSvgDataUrl: z.string().regex(/^data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+$/).optional(),
+  svgWidth: z.number().positive().optional(),
+  svgHeight: z.number().positive().optional(),
+  renderStatus: z.enum(['compiled', 'source-only', 'error']).optional(),
+  renderNotice: z.string().max(1000).optional(),
+  usedCtex: z.boolean().optional(),
+}).strict()
+
 const WAVE1_SCHEMAS: Readonly<Record<CourseWidgetType, z.ZodType>> = {
   whiteboard: whiteboardSpecSchema,
   mindmap: mindmapSpecSchema,
   timeline: timelineSpecSchema,
   practice_cards: practiceCardsSpecSchema,
   roleplay_stage: roleplaySpecSchema,
+  tikz_diagram: tikzDiagramSpecSchema,
 }
 
 function formatZodIssue(issue: { readonly path: readonly PropertyKey[]; readonly message: string }): string {

@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-course",
-  "version": "0.7.0-alpha.3",
+  "version": "0.8.0-alpha.1",
   "description": "Experimental interactive learning studio bundle with isolated speech synthesis",
   "license": "MIT",
   "icon": "./icon.svg",
@@ -51,6 +51,7 @@
     "lib/client.MindmapWidget.js",
     "lib/client.PracticeCardsWidget.js",
     "lib/client.RoleplayStageWidget.js",
+    "lib/client.TikzDiagramWidget.js",
     "lib/client.TimelineWidget.js",
     "lib/client.WhiteboardWidget.js",
     "lib/client.widget-shared.js",

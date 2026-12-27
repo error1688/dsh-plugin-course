@@ -140,18 +140,22 @@ function invokeTool(ctx: Context, name: string, args: unknown, agent: ReturnType
   })
 }
 
+const parseCourseConfig = (input: Record<string, unknown>): CourseConfig => {
+  return CourseService.Config(input as Partial<CourseConfig> as CourseConfig)
+}
+
 describe('tikz_diagram Host wiring, LaTeX export, and projection compaction', () => {
   it('validates the 4 new LaTeX configuration bounds on CourseService.Config', () => {
-    const resolved = CourseService.Config({})
+    const resolved = parseCourseConfig({})
     expect(resolved.latexCompileTimeoutMs).toBe(15_000)
     expect(resolved.maxTikzBytes).toBe(32_768)
     expect(resolved.maxLatexOutputBytes).toBe(5_242_880)
     expect(resolved.enableLatexCompiler).toBe(true)
 
-    expect(() => CourseService.Config({ latexCompileTimeoutMs: 500 })).toThrow()
-    expect(() => CourseService.Config({ maxTikzBytes: 512 })).toThrow()
-    expect(() => CourseService.Config({ maxLatexOutputBytes: 4096 })).toThrow()
-    expect(() => CourseService.Config({ enableLatexCompiler: 'yes' })).toThrow()
+    expect(() => parseCourseConfig({ latexCompileTimeoutMs: 500 })).toThrow()
+    expect(() => parseCourseConfig({ maxTikzBytes: 512 })).toThrow()
+    expect(() => parseCourseConfig({ maxLatexOutputBytes: 4096 })).toThrow()
+    expect(() => parseCourseConfig({ enableLatexCompiler: 'yes' })).toThrow()
   })
 
   it('compiles tikz_diagram via stage_present, omits SVG bytes from advisory check, reuses unchanged SVGs, and rethrows compile errors', async () => {

@@ -118,6 +118,14 @@ declare module '@deepseek-ai/cordis' {
     /** Course state machine and teaching tool coordinator. */
     course: CourseService
   }
+  interface Events {
+    /**
+     * Mirrors the Workspace `workspace/session-stop` event so the course can release Q&A handles
+     * without a hard dependency on the Workspace package.
+     * @param request - the Sessions to stop.
+     */
+    'workspace/session-stop'(request: { readonly sessionIds: readonly SessionId[] }): Promise<void> | void
+  }
 }
 
 /** Optional Host `sessionTitle` service surface resolved dynamically without a hard package dependency. */

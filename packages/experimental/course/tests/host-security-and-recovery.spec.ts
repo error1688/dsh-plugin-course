@@ -788,10 +788,10 @@ describe('workspace/session-stop and session/disposed lifecycle release', () => 
   it('awaits Q&A handle disposal and clears in-flight stage_present tracking on workspace/session-stop', async () => {
     const disposedIds: string[] = []
     const slowGate = Promise.withResolvers<undefined>()
-    let qa1Id: SessionId | undefined
+    const qa1: { id?: SessionId } = {}
     let failNextDispose = false
     const { ctx, sessionId, session } = await setupHost({}, async (childSessionId) => {
-      if (childSessionId === qa1Id) {
+      if (childSessionId === qa1.id) {
         await slowGate.promise
       }
       disposedIds.push(childSessionId)
@@ -808,7 +808,7 @@ describe('workspace/session-stop and session/disposed lifecycle release', () => 
       question: 'Why phase?',
       audioOffsetMs: 0,
     })
-    qa1Id = raised1.state.activeQa!.qaSessionId
+    qa1.id = raised1.state.activeQa!.qaSessionId
 
     // Record an in-flight stage_present module on main session 1
     session.append('tool/call', {
@@ -848,10 +848,10 @@ describe('workspace/session-stop and session/disposed lifecycle release', () => 
     slowGate.resolve(undefined)
     await stopping
     expect(stopResolved).toBe(true)
-    expect(disposedIds).toEqual([qa1Id])
+    expect(disposedIds).toEqual([qa1.id])
 
     // In-flight module tracking for session 1 was cleared by workspace/session-stop
-    ctx.course.dispatch(session, { type: 'RESUME_FROM_QA', qaSessionId: qa1Id })
+    ctx.course.dispatch(session, { type: 'RESUME_FROM_QA', qaSessionId: qa1.id })
     const reRaised = await ctx.course.raiseHand(session, {
       qaSessionId: SessionId('qa-after-stop'),
       anchor: { pane: 'math' },
@@ -863,7 +863,7 @@ describe('workspace/session-stop and session/disposed lifecycle release', () => 
     // Stopping by child qaSessionId only disposes the matching entry (and swallows dispose rejections with a warning)
     ctx.course.dispatch(otherSession, { type: 'RESUME_FROM_QA', qaSessionId: otherQaId })
     await ctx.events.parallel('workspace/session-stop', { sessionIds: [otherQaId] })
-    expect(disposedIds).toEqual([qa1Id, otherQaId])
+    expect(disposedIds).toEqual([qa1.id, otherQaId])
 
     // Dispose failure inside workspace/session-stop does not reject the dispatch
     const warnSpy = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
@@ -877,7 +877,7 @@ describe('workspace/session-stop and session/disposed lifecycle release', () => 
     await expect(
       ctx.events.parallel('workspace/session-stop', { sessionIds: [otherId] }),
     ).resolves.toBeUndefined()
-    expect(disposedIds).toEqual([qa1Id, otherQaId, failQaId])
+    expect(disposedIds).toEqual([qa1.id, otherQaId, failQaId])
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining(failQaId))
     warnSpy.mockRestore()
   })

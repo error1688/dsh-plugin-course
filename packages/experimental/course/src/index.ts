@@ -491,11 +491,9 @@ export class CourseService extends Service {
         void this.scheduleHandleDispose(entry.qaSessionId, entry.handle)
       }
     })
-    const offSessionStop = this.ctx.events.on('workspace/session-stop', async (request: unknown) => {
-      if (typeof request !== 'object' || request === null || !('sessionIds' in request)) return
-      const { sessionIds } = request
-      if (!Array.isArray(sessionIds) || sessionIds.length === 0) return
-      const stopped = new Set<string>(sessionIds.filter((id): id is string => typeof id === 'string'))
+    const offSessionStop = this.ctx.on('workspace/session-stop', async ({ sessionIds }) => {
+      if (sessionIds.length === 0) return
+      const stopped = new Set<string>(sessionIds)
       for (const mainSessionId of [...this.inFlightPresentModules.keys()]) {
         if (stopped.has(mainSessionId)) {
           this.inFlightPresentModules.delete(mainSessionId)
@@ -1286,7 +1284,7 @@ export class CourseService extends Service {
         if (forkedHandle !== undefined) {
           const prior = this.activeQaHandles.get(session.id)
           if (prior !== undefined) {
-            this.scheduleHandleDispose(prior.qaSessionId, prior.handle)
+            void this.scheduleHandleDispose(prior.qaSessionId, prior.handle)
           }
           this.activeQaHandles.set(session.id, { qaSessionId: resolvedQaSessionId, handle: forkedHandle })
         }

@@ -133,7 +133,11 @@ export class CourseAudioPreferencesStore implements ObservableSnapshot<CourseAud
     return this.current
   }
 
-  /** Subscribe to preference changes. Returns an unsubscribe disposer. */
+  /**
+   * Subscribe to preference changes.
+   * @param listener - callback invoked when preferences change.
+   * @returns unsubscribe disposer.
+   */
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener)
     return () => {
@@ -141,7 +145,11 @@ export class CourseAudioPreferencesStore implements ObservableSnapshot<CourseAud
     }
   }
 
-  /** Apply a partial preference update and notify all subscribers. */
+  /**
+   * Apply a partial preference update and notify all subscribers.
+   * @param patch - subset of preference fields to update.
+   * @returns updated immutable preferences snapshot.
+   */
   update(patch: Partial<CourseAudioPreferences>): CourseAudioPreferences {
     const nextCacheBytes = 'maxCacheBytes' in patch
       ? parseOptionalMaxCacheBytes(patch.maxCacheBytes)

@@ -106,6 +106,10 @@ export function reconcileSimMount(
   }
 }
 
+const PARAM_SET_TYPE = 'PARAM_SET' as const
+const SIM_CONTROL_TYPE = 'SIM_CONTROL' as const
+const THEME_UPDATE_TYPE = 'THEME_UPDATE' as const
+
 /**
  * Build a `PARAM_SET` message sent over an already-established `MessagePort`.
  * @param mount - active simulation mount descriptor.
@@ -114,10 +118,6 @@ export function reconcileSimMount(
  * @param source - origin of the parameter update.
  * @returns wire `PARAM_SET` envelope.
  */
-const PARAM_SET_TYPE = 'PARAM_SET' as const
-const SIM_CONTROL_TYPE = 'SIM_CONTROL' as const
-const THEME_UPDATE_TYPE = 'THEME_UPDATE' as const
-
 export function createSimParamSetMessage(
   mount: Pick<SimMountDescriptor, 'simId' | 'nonce'>,
   seq: number,

@@ -8,13 +8,13 @@ import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session';
 import type { CourseService } from './index.ts';
 import type { CourseState } from './types.ts';
 /** SystemPrompt section name for dynamic phase-scoped course instructions. */
-export declare const COURSE_PROMPT_SECTION_NAME: "course:phase-guidance";
+export declare const COURSE_PROMPT_SECTION_NAME: 'course:phase-guidance';
 /** SystemPrompt section name injected inside forked Q&A Teaching Assistant child sessions. */
-export declare const COURSE_QA_TUTOR_SECTION_NAME: "course:qa-tutor";
+export declare const COURSE_QA_TUTOR_SECTION_NAME: 'course:qa-tutor';
 /** Bundled core skill name registered on `ctx.skills` for on-demand course guidance. */
-export declare const COURSE_SKILL_NAME: "interactive-course";
+export declare const COURSE_SKILL_NAME: 'interactive-course';
 /** Bundled domain pedagogy skill names registered on `ctx.skills` alongside the core course skill. */
-export declare const COURSE_PEDAGOGY_SKILL_NAMES: readonly ["pedagogy-languages", "pedagogy-humanities", "pedagogy-visual-design", "pedagogy-coding-lab", "pedagogy-stem", "pedagogy-exam-coach", "pedagogy-communication", "pedagogy-life-craft"];
+export declare const COURSE_PEDAGOGY_SKILL_NAMES: readonly ['pedagogy-languages', 'pedagogy-humanities', 'pedagogy-visual-design', 'pedagogy-coding-lab', 'pedagogy-stem', 'pedagogy-exam-coach', 'pedagogy-communication', 'pedagogy-life-craft'];
 /** Complete list of bundled course skills shipped with `@deepseek-ai/dsh-course`. */
 export declare const COURSE_BUNDLED_SKILL_NAMES: readonly ["interactive-course", "pedagogy-languages", "pedagogy-humanities", "pedagogy-visual-design", "pedagogy-coding-lab", "pedagogy-stem", "pedagogy-exam-coach", "pedagogy-communication", "pedagogy-life-craft"];
 /** Parsed frontmatter + body of a bundled or custom course skill Markdown file. */

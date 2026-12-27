@@ -146,7 +146,10 @@ export interface LiveBeatBufferSnapshot {
   readonly effectiveProjection: CourseState | null
 }
 
-/** Create the initial idle state of {@link LiveBeatBufferState}. */
+/**
+ * Create the initial idle state of {@link LiveBeatBufferState}.
+ * @returns initial empty live beat buffer state.
+ */
 export function createLiveBeatBufferState(): LiveBeatBufferState {
   return {
     courseKey: null,
@@ -160,17 +163,32 @@ export function createLiveBeatBufferState(): LiveBeatBufferState {
   }
 }
 
-/** Build a stable cache key for a code file at a specific revision. */
+/**
+ * Build a stable cache key for a code file at a specific revision.
+ * @param filePath - workspace-relative code file path.
+ * @param revision - monotonic code snapshot revision.
+ * @returns composite cache key string.
+ */
 export function codeSnapshotKey(filePath: string, revision: number): string {
   return `${filePath}@r${revision}`
 }
 
-/** Build a stable cache key for a mounted simulation revision. */
+/**
+ * Build a stable cache key for a mounted simulation revision.
+ * @param simId - simulation identifier.
+ * @param mountRevision - monotonic simulation mount revision.
+ * @returns composite cache key string.
+ */
 export function simSnapshotKey(simId: string, mountRevision: number): string {
   return `${simId}@m${mountRevision}`
 }
 
-/** Build a stable cache key for a dynamic stage module revision. */
+/**
+ * Build a stable cache key for a dynamic stage module revision.
+ * @param moduleId - stage module identifier.
+ * @param revision - monotonic module snapshot revision.
+ * @returns composite cache key string.
+ */
 export function stageModuleSnapshotKey(moduleId: string, revision: number): string {
   return `${moduleId}@r${revision}`
 }
@@ -201,7 +219,11 @@ function isFramePrefix(
   return true
 }
 
-/** Convert ordered {@link CourseBeatFrame} records into {@link TtsQueueBeat} entries. */
+/**
+ * Convert ordered {@link CourseBeatFrame} records into {@link TtsQueueBeat} entries.
+ * @param frames - ordered committed beat frames.
+ * @returns queue beat descriptors matching `frames`.
+ */
 export function beatFramesToTtsBeats(frames: readonly CourseBeatFrame[]): readonly TtsQueueBeat[] {
   return frames.map(frame => ({
     beatId: frame.beatId,
@@ -219,6 +241,7 @@ export function beatFramesToTtsBeats(frames: readonly CourseBeatFrame[]): readon
  * - Entering `PAUSED_QA` pauses in place; leaving `PAUSED_QA` resumes from `displayIndex`.
  * @param prev - previous buffer state.
  * @param projection - latest Host `'course'` projection (or null/undefined).
+ * @param options - optional attachment behavior configuration.
  * @returns next immutable buffer state and queue action.
  */
 export function reconcileLiveBeatBuffer(
@@ -396,7 +419,12 @@ export function reconcileLiveBeatBuffer(
   }
 }
 
-/** Pure transition when `TtsQueue` begins playing beat `index`. */
+/**
+ * Pure transition when `TtsQueue` begins playing beat `index`.
+ * @param state - current live beat buffer state.
+ * @param index - zero-based beat index now playing.
+ * @returns updated live beat buffer state.
+ */
 export function advanceLiveBeatBufferTo(
   state: LiveBeatBufferState,
   index: number,
@@ -411,7 +439,11 @@ export function advanceLiveBeatBufferTo(
   }
 }
 
-/** Pure transition when `TtsQueue` completes the last buffered beat. */
+/**
+ * Pure transition when `TtsQueue` completes the last buffered beat.
+ * @param state - current live beat buffer state.
+ * @returns updated live beat buffer state marked tail-idle.
+ */
 export function markLiveBeatBufferTailIdle(state: LiveBeatBufferState): LiveBeatBufferState {
   if (state.atTailIdle) return state
   return {
@@ -420,7 +452,12 @@ export function markLiveBeatBufferTailIdle(state: LiveBeatBufferState): LiveBeat
   }
 }
 
-/** Pure transition pausing the buffer (for Q&A raise-hand or manual pause). */
+/**
+ * Pure transition pausing the buffer (for Q&A raise-hand or manual pause).
+ * @param state - current live beat buffer state.
+ * @param reason - active pause reason to record.
+ * @returns updated paused live beat buffer state.
+ */
 export function pauseLiveBeatBuffer(
   state: LiveBeatBufferState,
   reason: ActiveLiveBeatPauseReason,
@@ -432,7 +469,11 @@ export function pauseLiveBeatBuffer(
   }
 }
 
-/** Pure transition resuming the buffer from pause. */
+/**
+ * Pure transition resuming the buffer from pause.
+ * @param state - current live beat buffer state.
+ * @returns updated resumed live beat buffer state.
+ */
 export function resumeLiveBeatBuffer(state: LiveBeatBufferState): LiveBeatBufferState {
   if (state.pauseReason === null) return state
   return {
@@ -441,7 +482,11 @@ export function resumeLiveBeatBuffer(state: LiveBeatBufferState): LiveBeatBuffer
   }
 }
 
-/** Pure transition jumping immediately to the latest committed beat frame. */
+/**
+ * Pure transition jumping immediately to the latest committed beat frame.
+ * @param state - current live beat buffer state.
+ * @returns updated live beat buffer state positioned at the latest frame.
+ */
 export function jumpLiveBeatBufferToLatest(state: LiveBeatBufferState): LiveBeatBufferState {
   if (state.frames.length === 0) return state
   const latestIndex = state.frames.length - 1
@@ -655,7 +700,11 @@ export class LiveBeatBufferController {
     )
   }
 
-  /** Subscribe to snapshot updates. Returns an unsubscribe disposer. */
+  /**
+   * Subscribe to snapshot updates.
+   * @param listener - callback invoked when the buffer snapshot changes.
+   * @returns unsubscribe disposer.
+   */
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener)
     return () => {
@@ -805,7 +854,10 @@ export class LiveBeatBufferController {
     }
   }
 
-  /** Read the current immutable buffer snapshot (cached for React `useSyncExternalStore`). */
+  /**
+   * Read the current immutable buffer snapshot (cached for React `useSyncExternalStore`).
+   * @returns current live beat buffer snapshot.
+   */
   getSnapshot(): LiveBeatBufferSnapshot {
     if (this.snapshotCache === null) {
       const totalFrames = this.state.frames.length
@@ -919,7 +971,10 @@ export class LiveBeatBufferController {
     this.emit()
   }
 
-  /** Called from `TtsQueue` `onBeatStart(index)` to advance displayed visuals in lockstep with audio. */
+  /**
+   * Called from `TtsQueue` `onBeatStart(index)` to advance displayed visuals in lockstep with audio.
+   * @param index - zero-based beat index whose playback started.
+   */
   handleQueueBeatStart(index: number): void {
     if (this.disposed) return
     const next = advanceLiveBeatBufferTo(this.state, index)

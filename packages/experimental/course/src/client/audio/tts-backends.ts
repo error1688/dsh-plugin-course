@@ -306,6 +306,11 @@ function resolveDefaultSpeechLang(): string {
   return 'en-US'
 }
 
+/**
+ * Create a {@link TtsBackend} backed by the browser Web Speech API (`speechSynthesis`).
+ * @param options - optional default language and `speechSynthesis` override.
+ * @returns browser speech-synthesis TTS backend.
+ */
 export function createBrowserSpeechSynthesisBackend(
   options: BrowserSpeechBackendOptions = {},
 ): TtsBackend {

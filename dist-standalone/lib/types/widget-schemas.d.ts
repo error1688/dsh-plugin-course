@@ -13,16 +13,16 @@ export declare const whiteboardSpecSchema: z.ZodObject<{
     width: z.ZodOptional<z.ZodNumber>;
     height: z.ZodOptional<z.ZodNumber>;
     grid: z.ZodOptional<z.ZodEnum<{
-        none: "none";
-        dots: "dots";
-        square: "square";
-        "rule-of-thirds": "rule-of-thirds";
-        perspective: "perspective";
         calligraphy: "calligraphy";
+        dots: "dots";
+        none: "none";
+        perspective: "perspective";
+        "rule-of-thirds": "rule-of-thirds";
+        square: "square";
     }>>;
     background: z.ZodOptional<z.ZodEnum<{
-        light: "light";
         dark: "dark";
+        light: "light";
         paper: "paper";
     }>>;
     referenceImageUrl: z.ZodOptional<z.ZodString>;
@@ -31,11 +31,11 @@ export declare const whiteboardSpecSchema: z.ZodObject<{
     strokes: z.ZodOptional<z.ZodArray<z.ZodObject<{
         id: z.ZodString;
         kind: z.ZodEnum<{
-            path: "path";
-            line: "line";
             arrow: "arrow";
-            rect: "rect";
             ellipse: "ellipse";
+            line: "line";
+            path: "path";
+            rect: "rect";
             text: "text";
         }>;
         points: z.ZodOptional<z.ZodArray<z.ZodTuple<[z.ZodNumber, z.ZodNumber], null>>>;
@@ -59,9 +59,9 @@ export declare const whiteboardSpecSchema: z.ZodObject<{
 export declare const mindmapSpecSchema: z.ZodObject<{
     rootId: z.ZodString;
     layout: z.ZodOptional<z.ZodEnum<{
-        "tree-right": "tree-right";
-        "tree-down": "tree-down";
         radial: "radial";
+        "tree-down": "tree-down";
+        "tree-right": "tree-right";
     }>>;
     nodes: z.ZodArray<z.ZodObject<{
         id: z.ZodString;
@@ -200,13 +200,13 @@ export declare const roleplaySpecSchema: z.ZodObject<{
     sceneTitle: z.ZodString;
     setting: z.ZodString;
     backdropStyle: z.ZodOptional<z.ZodEnum<{
-        cafe: "cafe";
-        office: "office";
         airport: "airport";
+        cafe: "cafe";
         clinic: "clinic";
+        custom: "custom";
+        office: "office";
         stage: "stage";
         study: "study";
-        custom: "custom";
     }>>;
     backdropImageUrl: z.ZodOptional<z.ZodString>;
     learnerRole: z.ZodObject<{
@@ -226,9 +226,9 @@ export declare const roleplaySpecSchema: z.ZodObject<{
     turns: z.ZodArray<z.ZodObject<{
         id: z.ZodString;
         speaker: z.ZodEnum<{
-            partner: "partner";
             learner: "learner";
             narrator: "narrator";
+            partner: "partner";
         }>;
         text: z.ZodString;
         translation: z.ZodOptional<z.ZodString>;

@@ -11,7 +11,11 @@ export const COURSE_PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 1.75] as const
 /** Discrete playback speed multiplier exposed in stage controls and plugin settings. */
 export type CoursePlaybackRate = (typeof COURSE_PLAYBACK_RATES)[number]
 
-/** Check whether a numeric value is one of {@link COURSE_PLAYBACK_RATES}. */
+/**
+ * Check whether a numeric value is one of {@link COURSE_PLAYBACK_RATES}.
+ * @param value - candidate value to check.
+ * @returns true when `value` is a supported playback rate preset.
+ */
 export function isCoursePlaybackRate(value: unknown): value is CoursePlaybackRate {
   return typeof value === 'number'
     && (COURSE_PLAYBACK_RATES as readonly number[]).includes(value)
@@ -177,7 +181,11 @@ export class StreamingWsolaTimeScaler {
     this.tailOverlapSamples = Math.max(32, Math.round(sampleRate * 0.012))
   }
 
-  /** Push one incoming mono PCM chunk and return any ready time-scaled samples. */
+  /**
+   * Push one incoming mono PCM chunk and return any ready time-scaled samples.
+   * @param samples - incoming mono PCM samples.
+   * @returns time-scaled PCM samples ready for playback (empty while buffering).
+   */
   push(samples: Float32Array): Float32Array {
     if (samples.length === 0) return new Float32Array(0)
     if (Math.abs(this.rate - 1) < 1e-3) {
@@ -202,7 +210,10 @@ export class StreamingWsolaTimeScaler {
     return this.applyBlockCrossfade(scaled, true)
   }
 
-  /** Flush any buffered trailing samples at end of stream. */
+  /**
+   * Flush any buffered trailing samples at end of stream.
+   * @returns remaining time-scaled PCM samples (empty if none buffered).
+   */
   flush(): Float32Array {
     if (Math.abs(this.rate - 1) < 1e-3) {
       const out = this.pending

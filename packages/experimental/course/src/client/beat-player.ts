@@ -355,29 +355,54 @@ export function toggleBeatPlayback(state: BeatPlayerState): BeatPlayerState {
   return { ...restarted, isPlaying: true }
 }
 
-/** Switch the focused pane in tab layout mode. */
+/**
+ * Switch the focused pane in tab layout mode.
+ * @param state - current beat player state.
+ * @param pane - target course pane to focus.
+ * @returns updated beat player state (unchanged when already focused).
+ */
 export function setStageActivePane(state: BeatPlayerState, pane: CoursePane): BeatPlayerState {
   return state.activePane === pane ? state : { ...state, activePane: pane }
 }
 
-/** Switch between tri-pane split view and single-pane focused tabs. */
+/**
+ * Switch between tri-pane split view and single-pane focused tabs.
+ * @param state - current beat player state.
+ * @param layoutMode - target stage layout mode.
+ * @returns updated beat player state (unchanged when already active).
+ */
 export function setStageLayoutMode(state: BeatPlayerState, layoutMode: StageLayoutMode): BeatPlayerState {
   return state.layoutMode === layoutMode ? state : { ...state, layoutMode }
 }
 
-/** Select a different open file tab on the Code Stage. */
+/**
+ * Select a different open file tab on the Code Stage.
+ * @param state - current beat player state.
+ * @param filePath - path of the open file tab to activate.
+ * @returns updated beat player state (unchanged if missing or already active).
+ */
 export function selectCodeFile(state: BeatPlayerState, filePath: string): BeatPlayerState {
   if (state.codeFiles[filePath] === undefined || state.activeCodeFile === filePath) return state
   return { ...state, activeCodeFile: filePath }
 }
 
-/** Highlight a specific step on the Math Board. */
+/**
+ * Highlight a specific step on the Math Board.
+ * @param state - current beat player state.
+ * @param stepId - math step identifier to highlight.
+ * @returns updated beat player state (unchanged when `stepId` is absent).
+ */
 export function highlightMathStep(state: BeatPlayerState, stepId: string): BeatPlayerState {
   if (!state.mathSteps.some(step => step.stepId === stepId)) return state
   return { ...state, highlightedMathStepId: stepId }
 }
 
-/** Merge updated simulation parameters (from host slider or iframe `PARAM_CHANGE`) without replacing `state.sim`. */
+/**
+ * Merge updated simulation parameters (from host slider or iframe `PARAM_CHANGE`) without replacing `state.sim`.
+ * @param state - current beat player state.
+ * @param patch - simulation parameter updates to merge.
+ * @returns updated beat player state (unchanged when no simulation is mounted).
+ */
 export function updateStageSimParams(
   state: BeatPlayerState,
   patch: Readonly<Record<string, SimParamValue>>,
@@ -453,7 +478,12 @@ export function raiseStageQuestion(
   }
 }
 
-/** Update the streaming answer text/status of the active Mock Q&A session without altering main-course beats. */
+/**
+ * Update the streaming answer text/status of the active Mock Q&A session without altering main-course beats.
+ * @param state - current beat player state.
+ * @param patch - updated Q&A status, text, and optional question.
+ * @returns updated beat player state (unchanged when no Mock Q&A session is active).
+ */
 export function updateMockQaSession(
   state: BeatPlayerState,
   patch: {
@@ -500,7 +530,11 @@ export function resumeFromMockQa(state: BeatPlayerState): BeatPlayerState {
   }
 }
 
-/** Dismiss the current mock raised-hand question banner and QA overlay without changing play state. */
+/**
+ * Dismiss the current mock raised-hand question banner and QA overlay without changing play state.
+ * @param state - current beat player state.
+ * @returns updated beat player state with question and Q&A overlay cleared.
+ */
 export function clearStageQuestion(state: BeatPlayerState): BeatPlayerState {
   if (state.raisedQuestion === null && state.activeQa === null) return state
   return { ...state, raisedQuestion: null, activeQa: null }

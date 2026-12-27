@@ -20,7 +20,11 @@ import type { TtsBackendKind } from '../../tts-types.ts'
 import type { CourseStageTabParams } from '../course-tab-definition.ts'
 import type { CourseLocaleKey } from '../locales.ts'
 
-/** Convert a client {@link QaAnchor} into a wire-clean {@link CourseRemoteQaAnchor}. */
+/**
+ * Convert a client {@link QaAnchor} into a wire-clean {@link CourseRemoteQaAnchor}.
+ * @param anchor - client Q&A anchor metadata.
+ * @returns wire-serializable remote Q&A anchor.
+ */
 export function toRemoteQaAnchor(anchor: QaAnchor): CourseRemoteQaAnchor {
   return {
     pane: anchor.pane,
@@ -32,7 +36,11 @@ export function toRemoteQaAnchor(anchor: QaAnchor): CourseRemoteQaAnchor {
   }
 }
 
-/** Map a {@link CoursePhase} to a DSH {@link StateDotState} indicator. */
+/**
+ * Map a {@link CoursePhase} to a DSH {@link StateDotState} indicator.
+ * @param phase - current course phase, or `null` when absent.
+ * @returns corresponding state dot indicator value.
+ */
 export function phaseDotState(phase: CoursePhase | null): StateDotState {
   switch (phase) {
     case 'PLANNING': return 'ongoing'
@@ -45,7 +53,11 @@ export function phaseDotState(phase: CoursePhase | null): StateDotState {
   }
 }
 
-/** Map an active TTS backend kind to its localized label key. */
+/**
+ * Map an active TTS backend kind to its localized label key.
+ * @param kind - active TTS backend kind, or `null` when inactive.
+ * @returns locale key for the backend label, or `null`.
+ */
 export function audioBackendLocaleKey(kind: TtsBackendKind | null): CourseLocaleKey | null {
   switch (kind) {
     case 'host-text-to-speech': return 'stage.audioBackendHost'
@@ -85,7 +97,11 @@ export function resolveDisplayedTtsBackend(params: {
   return params.browserSpeechAvailable ? 'browser-speech-synthesis' : 'silent-timer'
 }
 
-/** Return `true` when keyboard events target an input, textarea, select, or editor. */
+/**
+ * Return `true` when keyboard events target an input, textarea, select, or editor.
+ * @param target - keyboard event target.
+ * @returns true when global shortcuts should yield to text editing.
+ */
 export function isEditableShortcutTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   const tag = target.tagName
@@ -95,7 +111,11 @@ export function isEditableShortcutTarget(target: EventTarget | null): boolean {
   return false
 }
 
-/** Map a {@link CoursePhase} to its localized label key. */
+/**
+ * Map a {@link CoursePhase} to its localized label key.
+ * @param phase - course lifecycle phase.
+ * @returns locale key for the phase label.
+ */
 export function coursePhaseLocaleKey(phase: CoursePhase): CourseLocaleKey {
   switch (phase) {
     case 'IDLE': return 'stage.phaseIdle'
@@ -107,7 +127,11 @@ export function coursePhaseLocaleKey(phase: CoursePhase): CourseLocaleKey {
   }
 }
 
-/** Format a non-negative elapsed duration in seconds as `m:ss`. */
+/**
+ * Format a non-negative elapsed duration in seconds as `m:ss`.
+ * @param totalSeconds - elapsed duration in seconds.
+ * @returns formatted `m:ss` duration string.
+ */
 export function formatElapsedSeconds(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds))
   const minutes = Math.floor(safe / 60)
@@ -135,7 +159,11 @@ export function computeNextDueDelayMs(cards: readonly FsrsCard[], nowMs: number 
   return Math.min(Math.max(100, earliestFutureMs - nowMs + 50), 60_000)
 }
 
-/** Runtime guard validating sidebar tab navigation parameters for the course stage. */
+/**
+ * Runtime guard validating sidebar tab navigation parameters for the course stage.
+ * @param value - candidate parameter object.
+ * @returns true when `value` carries valid {@link CourseStageTabParams} fields.
+ */
 export function isCourseStageTabParams(value: unknown): value is CourseStageTabParams {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
   const record = value as Record<string, unknown>
@@ -200,12 +228,19 @@ export const STAGE_VIEW_TABS: readonly {
   { id: 'flashcards', labelKey: 'view.flashcards' },
 ]
 
-/** Resolve the localized label key for a {@link PedagogyMode}. */
+/**
+ * Resolve the localized label key for a {@link PedagogyMode}.
+ * @param mode - pedagogy mode identifier.
+ * @returns locale key for the mode label.
+ */
 export function pedagogyModeLabelKey(mode: PedagogyMode): CourseLocaleKey {
   return PEDAGOGY_MODES.find(item => item.id === mode)?.labelKey ?? 'mode.lecture'
 }
 
-/** Trigger an immediate browser file download for an exported course artifact. */
+/**
+ * Trigger an immediate browser file download for an exported course artifact.
+ * @param artifact - exported file content, MIME type, and filename.
+ */
 export function triggerBrowserDownload(artifact: CourseExportValue): void {
   if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
     return

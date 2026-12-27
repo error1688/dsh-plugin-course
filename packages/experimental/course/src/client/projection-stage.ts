@@ -78,7 +78,11 @@ export interface ProjectedCourseStageView extends StagePaneSnapshotFields {
   readonly lastSummary: string | null
 }
 
-/** Create default ephemeral client UI state for the live projection stage. */
+/**
+ * Create default ephemeral client UI state for the live projection stage.
+ * @param sourcePreference - initial stage source preference (defaults to `'auto'`).
+ * @returns initial ephemeral live stage UI state.
+ */
 export function createLiveStageUiState(
   sourcePreference: StageSourcePreference = 'auto',
 ): LiveStageUiState {

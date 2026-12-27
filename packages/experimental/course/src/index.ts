@@ -395,7 +395,10 @@ export class CourseService extends Service {
     this.brain = new CourseBrainStore()
   }
 
-  /** Read resolved validated plugin configuration. */
+  /**
+   * Read resolved validated plugin configuration.
+   * @returns immutable {@link CourseConfig}.
+   */
   getConfig(): CourseConfig {
     return this.config
   }
@@ -623,6 +626,7 @@ export class CourseService extends Service {
    * Enter `PLANNING` from `IDLE` or `COMPLETED` for a new course topic.
    * @param session - target Session.
    * @param input - topic and optional planning goal/target level.
+   * @param callId - optional tool call id for idempotent retries.
    * @returns committed transition result.
    */
   startPlanning(session: Session, input: StartPlanningInput, callId?: string): CourseTransitionResult {
@@ -726,6 +730,7 @@ export class CourseService extends Service {
    * Commit a verified outline and transition `PLANNING -> TEACHING`.
    * @param session - target Session.
    * @param input - verified course outline metadata.
+   * @param callId - optional tool call id for idempotent retries.
    * @returns committed transition result.
    */
   commitOutline(session: Session, input: CommitOutlineInput, callId?: string): CourseTransitionResult {
@@ -1067,6 +1072,7 @@ export class CourseService extends Service {
    * Queue one pure spoken Chinese narration beat during `TEACHING`.
    * @param session - target Session.
    * @param input - beat text, sync target, and pacing fields.
+   * @param callId - optional tool call id for idempotent retries.
    * @returns committed transition result.
    */
   speakBeat(session: Session, input: SpeakBeatInput, callId?: string): CourseTransitionResult {
@@ -1939,6 +1945,7 @@ export class CourseService extends Service {
    * Complete the active course and transition `TEACHING -> COMPLETED`, preserving the full stage for review.
    * @param session - target Session.
    * @param summary - optional final course summary.
+   * @param callId - optional tool call id for idempotent retries.
    * @returns committed transition result.
    */
   completeCourse(session: Session, summary?: string, callId?: string): CourseTransitionResult {

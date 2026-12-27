@@ -63,6 +63,7 @@ export const STT_RATE_LIMIT_WINDOW_MS = 60_000
 
 /** Typed rate-limit failure raised when `course.transcribeVoice` exceeds its sliding-window budget. */
 export class SttRateLimitError extends CourseError {
+  /** Minimum wait time in milliseconds before the next request fits in the window. */
   readonly retryAfterMs: number
 
   /**

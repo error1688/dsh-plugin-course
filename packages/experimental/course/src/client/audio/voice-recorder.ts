@@ -140,7 +140,10 @@ function resolveSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null
 }
 
-/** Whether the browser exposes `navigator.mediaDevices.getUserMedia`, `MediaRecorder`, and `AudioContext`. */
+/**
+ * Whether the browser exposes `navigator.mediaDevices.getUserMedia`, `MediaRecorder`, and `AudioContext`.
+ * @returns true when microphone WAV recording is supported.
+ */
 export function isMicRecordingSupported(): boolean {
   if (typeof globalThis.navigator === 'undefined' || typeof globalThis.window === 'undefined') {
     return false
@@ -151,7 +154,10 @@ export function isMicRecordingSupported(): boolean {
     && typeof globalThis.window.AudioContext === 'function'
 }
 
-/** Whether the browser exposes the Web Speech API `SpeechRecognition` fallback. */
+/**
+ * Whether the browser exposes the Web Speech API `SpeechRecognition` fallback.
+ * @returns true when browser speech recognition is available.
+ */
 export function isBrowserSpeechRecognitionSupported(): boolean {
   return resolveSpeechRecognitionCtor() !== null
 }

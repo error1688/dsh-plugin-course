@@ -114,7 +114,11 @@ export class CourseAudioOutput {
     this.createContext = options.createContext ?? defaultCreateAudioContext
   }
 
-  /** Subscribe to Autoplay and context-state snapshots. Returns an unsubscribe disposer. */
+  /**
+   * Subscribe to Autoplay and context-state snapshots.
+   * @param listener - callback invoked when the snapshot changes.
+   * @returns unsubscribe disposer.
+   */
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener)
     return () => {
@@ -128,7 +132,10 @@ export class CourseAudioOutput {
     return this.context.state
   }
 
-  /** Read the current immutable snapshot (safe for React `useSyncExternalStore`). */
+  /**
+   * Read the current immutable snapshot (safe for React `useSyncExternalStore`).
+   * @returns current audio output state snapshot.
+   */
   getSnapshot(): CourseAudioOutputSnapshot {
     if (this.snapshotCache === null) {
       this.snapshotCache = {
@@ -195,6 +202,7 @@ export class CourseAudioOutput {
    * @param sampleRate - server-declared sample rate in Hz.
    * @param durationMs - estimated fallback duration in milliseconds.
    * @param signal - cancellation signal.
+   * @param speechRate - playback speed multiplier applied during output (defaults to `1`).
    * @returns pausable, cancellable {@link TtsPlaybackHandle}.
    */
   playPcmBuffer(

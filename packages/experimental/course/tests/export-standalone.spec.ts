@@ -41,8 +41,9 @@ describe('export-standalone.ts CLI', () => {
     expect(manifest.version).toBe('0.3.0-test.1')
     expect(manifest.engines.dsh).toBe(`^${cliManifest.version}`)
     expect(manifest.dsh.manifestVersion).toBe(1)
-    expect(manifest.peerDependencies['@deepseek-ai/dsh-scope']).toBe(`^${cliManifest.version}`)
-    expect(manifest.peerDependencies['@deepseek-ai/dsh-util-values']).toBeUndefined()
+    expect(manifest.peerDependencies['@deepseek-ai/dsh-user-questions']).toBe(`^${cliManifest.version}`)
+    expect(manifest.peerDependencies['@deepseek-ai/dsh-util-values']).toBe(`^${cliManifest.version}`)
+    expect(manifest.peerDependencies['@deepseek-ai/dsh-scope']).toBeUndefined()
 
     // Every split client chunk emitted in lib/ is copied and declared in files[]
     const sourceChunks = readdirSync(libDir).filter(name => /^client\.[A-Za-z0-9][A-Za-z0-9._-]*\.js$/.test(name))

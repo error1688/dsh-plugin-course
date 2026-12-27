@@ -19,7 +19,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
-import type {} from '@deepseek-ai/dsh-client-ui-commands/client'
+import type {} from '@deepseek-ai/dsh-client-commands/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
@@ -740,6 +740,18 @@ export async function mountCourse(
   }
 }
 
+function refreshRetainedSessionProjections(ctx: Context): void {
+  const { byId } = ctx.sessions.list.getSnapshot()
+  const retainedRows = Object.values(byId).filter(
+    row => Object.values(row.retainedBy).some(count => count > 0),
+  )
+  for (const { id } of retainedRows) {
+    void ctx.sessions.refreshProjections(id).catch((error: unknown) => {
+      ctx.logger.warn(`course: reading the projections of "${id}" failed: ${String(error)}`)
+    })
+  }
+}
+
 function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'dsh-course: dictionaries')
   const t = ctx.locale.bind(NS)
@@ -1121,10 +1133,5 @@ function registerUi(ctx: Context): void {
 
   // Sessions retained before this plugin hot-enabled received their baseline
   // without the `course` projection; refresh each retained Session once.
-  for (const row of Object.values(ctx.sessions.list.getSnapshot().byId)) {
-    if (!Object.values(row.retainedBy).some(count => count > 0)) continue
-    void ctx.sessions.refreshProjections(row.id).catch((error: unknown) => {
-      ctx.logger.warn(`course: reading the projections of "${row.id}" failed: ${String(error)}`)
-    })
-  }
+  refreshRetainedSessionProjections(ctx)
 }

@@ -163,7 +163,11 @@ const fsrsCardSchema: z.ZodType<FsrsCard> = z.object({
   lastReviewedAt: z.string().max(64).optional(),
 })
 
-/** Default empty learner profile used before the first profile edit. */
+/**
+ * Default empty learner profile used before the first profile edit.
+ * @param nowIso - ISO-8601 timestamp recorded as `updatedAt`.
+ * @returns blank {@link LearnerProfile} initialized to lecture mode.
+ */
 export function createDefaultLearnerProfile(nowIso: string = new Date().toISOString()): LearnerProfile {
   return {
     displayName: '',
@@ -369,7 +373,10 @@ export class CourseBrainStore {
   private logger: Context['logger'] | null = null
   private lastPersistError: CourseError | null = null
 
-  /** Most recent durable write failure, or `null` when all writes succeeded. */
+  /**
+   * Most recent durable write failure, or `null` when all writes succeeded.
+   * @returns latest persisted {@link CourseError}, or `null`.
+   */
   getLastPersistError(): CourseError | null {
     return this.lastPersistError
   }
@@ -572,7 +579,11 @@ export class CourseBrainStore {
     this.listeners.clear()
   }
 
-  /** Subscribe to brain mutations (library, mastery, profile, or FSRS changes). */
+  /**
+   * Subscribe to brain mutations (library, mastery, profile, or FSRS changes).
+   * @param listener - callback invoked after each state change.
+   * @returns disposer that unregisters `listener`.
+   */
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener)
     return () => {
@@ -580,7 +591,11 @@ export class CourseBrainStore {
     }
   }
 
-  /** Produce a complete JSON-safe snapshot sorted for deterministic UI rendering. */
+  /**
+   * Produce a complete JSON-safe snapshot sorted for deterministic UI rendering.
+   * @param nowMs - epoch millisecond reference used to compute `dueCount`.
+   * @returns sorted {@link CourseBrainSnapshot}.
+   */
   getSnapshot(nowMs: number = Date.now()): CourseBrainSnapshot {
     const courses = [...this.courseLibrary.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     const masteryNodes = [...this.masteryNodes.values()].sort((a, b) => a.label.localeCompare(b.label))
@@ -598,12 +613,18 @@ export class CourseBrainStore {
     }
   }
 
-  /** Read the persisted Host schedule ID of the plugin-managed daily review reminder. */
+  /**
+   * Read the persisted Host schedule ID of the plugin-managed daily review reminder.
+   * @returns stored daily schedule ID, or `undefined` when unset.
+   */
   getReviewScheduleId(): string | undefined {
     return this.profile.reviewScheduleId
   }
 
-  /** Read all persisted Host schedule IDs created by this plugin. */
+  /**
+   * Read all persisted Host schedule IDs created by this plugin.
+   * @returns deduplicated list of tracked schedule IDs.
+   */
   getTrackedScheduleIds(): readonly string[] {
     const ids = new Set<string>()
     if (this.profile.reviewScheduleId !== undefined) {
@@ -615,12 +636,20 @@ export class CourseBrainStore {
     return [...ids]
   }
 
-  /** Whether `scheduleId` is a persisted plugin-managed review schedule. */
+  /**
+   * Whether `scheduleId` is a persisted plugin-managed review schedule.
+   * @param scheduleId - Host schedule identifier to check.
+   * @returns `true` when tracked by this plugin.
+   */
   hasTrackedScheduleId(scheduleId: string): boolean {
     return this.getTrackedScheduleIds().includes(scheduleId)
   }
 
-  /** Persist a newly created or updated plugin-managed review schedule ID in `global`. */
+  /**
+   * Persist a newly created or updated plugin-managed review schedule ID in `global`.
+   * @param scheduleId - Host schedule identifier to record.
+   * @param isDaily - when `true`, also updates the active daily reminder slot.
+   */
   async recordReviewScheduleId(scheduleId: string, isDaily: boolean): Promise<void> {
     const cleaned = sanitizeBrainText(scheduleId, BRAIN_LIMITS.maxScheduleIdChars)
     if (cleaned.length === 0) return
@@ -641,7 +670,10 @@ export class CourseBrainStore {
     })
   }
 
-  /** Remove a deleted or missing plugin-managed schedule ID from persisted `global` state. */
+  /**
+   * Remove a deleted or missing plugin-managed schedule ID from persisted `global` state.
+   * @param scheduleId - Host schedule identifier to drop.
+   */
   async removeReviewScheduleId(scheduleId: string): Promise<void> {
     const remainingIds = (this.profile.reviewScheduleIds ?? []).filter(id => id !== scheduleId)
     const clearedDaily = this.profile.reviewScheduleId === scheduleId
@@ -664,7 +696,11 @@ export class CourseBrainStore {
     })
   }
 
-  /** Update the persisted learner profile and personal analogy preferences. */
+  /**
+   * Update the persisted learner profile and personal analogy preferences.
+   * @param patch - partial profile fields to merge and persist.
+   * @returns updated {@link LearnerProfile}.
+   */
   async updateProfile(
     patch: Partial<Omit<LearnerProfile, 'updatedAt' | 'reviewScheduleId' | 'reviewScheduleIds'>>,
   ): Promise<LearnerProfile> {
@@ -699,7 +735,11 @@ export class CourseBrainStore {
     return next
   }
 
-  /** Add one personal analogy domain (e.g. `"music theory"`, `"cooking"`) if not already present. */
+  /**
+   * Add one personal analogy domain (e.g. `"music theory"`, `"cooking"`) if not already present.
+   * @param analogy - analogy domain label to sanitize and append.
+   * @returns updated {@link LearnerProfile} (or the current profile when empty after sanitization).
+   */
   async addAnalogy(analogy: string): Promise<LearnerProfile> {
     const cleaned = sanitizeBrainText(analogy, BRAIN_LIMITS.maxAnalogyChars)
     if (cleaned.length === 0) return this.profile
@@ -708,7 +748,11 @@ export class CourseBrainStore {
     })
   }
 
-  /** Upsert one mastery concept node into the cross-session knowledge star map. */
+  /**
+   * Upsert one mastery concept node into the cross-session knowledge star map.
+   * @param input - concept identity, label, score, optional metadata, and prerequisite IDs.
+   * @returns persisted {@link MasteryNode}.
+   */
   async upsertMasteryNode(input: {
     readonly conceptId?: string | undefined
     readonly label: string
@@ -795,7 +839,11 @@ export class CourseBrainStore {
     return node
   }
 
-  /** Upsert one directed edge connecting two concepts in the knowledge star map. */
+  /**
+   * Upsert one directed edge connecting two concepts in the knowledge star map.
+   * @param edge - directed concept edge to sanitize and store.
+   * @returns persisted {@link MasteryEdge}.
+   */
   async upsertMasteryEdge(edge: MasteryEdge): Promise<MasteryEdge> {
     const cleaned: MasteryEdge = {
       edgeId: sanitizeBrainText(edge.edgeId, BRAIN_LIMITS.maxConceptIdChars * 2 + 4),
@@ -817,7 +865,12 @@ export class CourseBrainStore {
     return cleaned
   }
 
-  /** Add or replace one FSRS flashcard in the learner's spaced-repetition deck. */
+  /**
+   * Add or replace one FSRS flashcard in the learner's spaced-repetition deck.
+   * @param input - flashcard content and optional source metadata.
+   * @param nowMs - epoch millisecond timestamp used when initializing a new card.
+   * @returns persisted {@link FsrsCard}.
+   */
   async upsertCard(input: CreateFsrsCardInput, nowMs: number = Date.now()): Promise<FsrsCard> {
     const cardId = sanitizeBrainText(input.cardId, 160)
     const front = sanitizeBrainText(input.front, BRAIN_LIMITS.maxFlashcardFrontChars, { allowNewlines: true })
@@ -872,7 +925,13 @@ export class CourseBrainStore {
     return card
   }
 
-  /** Apply an FSRS v4.5 review rating (`1..4`) to an existing flashcard and persist its next due date. */
+  /**
+   * Apply an FSRS v4.5 review rating (`1..4`) to an existing flashcard and persist its next due date.
+   * @param cardId - target flashcard identifier.
+   * @param rating - learner recall rating (`1..4`).
+   * @param nowMs - epoch millisecond review timestamp.
+   * @returns scheduled {@link FsrsReviewOutcome}.
+   */
   async reviewCard(cardId: string, rating: FsrsRating, nowMs: number = Date.now()): Promise<FsrsReviewOutcome> {
     const existing = this.fsrsCards.get(cardId)
     if (existing === undefined) {
@@ -887,7 +946,11 @@ export class CourseBrainStore {
     return outcome
   }
 
-  /** Record a stuck point / misconception note attached to the latest course entry in a session. */
+  /**
+   * Record a stuck point / misconception note attached to the latest course entry in a session.
+   * @param sessionId - course session identifier.
+   * @param note - raw misconception note to sanitize and append.
+   */
   async recordErrorNote(sessionId: SessionId, note: string): Promise<void> {
     const cleaned = sanitizeBrainText(note, BRAIN_LIMITS.maxErrorNoteChars)
     if (cleaned.length === 0) return
@@ -907,7 +970,11 @@ export class CourseBrainStore {
     })
   }
 
-  /** Persist a compact historical after-class snapshot for a completed or superseded course. */
+  /**
+   * Persist a compact historical after-class snapshot for a completed or superseded course.
+   * @param sessionId - owning session identifier.
+   * @param state - course state to compact and persist under `state.outline.courseId`.
+   */
   saveCourseSnapshot(sessionId: SessionId, state: CourseState): void {
     const courseId = state.outline?.courseId
     if (courseId === undefined || courseId.trim().length === 0) return
@@ -924,12 +991,22 @@ export class CourseBrainStore {
     })
   }
 
-  /** Read a persisted compact historical {@link CourseState} snapshot for `(sessionId, courseId)`. */
+  /**
+   * Read a persisted compact historical {@link CourseState} snapshot for `(sessionId, courseId)`.
+   * @param sessionId - owning session identifier.
+   * @param courseId - course identifier within the session.
+   * @returns stored snapshot state, or `undefined` if absent.
+   */
   getCourseSnapshot(sessionId: SessionId, courseId: string): CourseState | undefined {
     return this.courseSnapshots.get(courseLibraryKey(sessionId, courseId))?.state
   }
 
-  /** Read one indexed {@link CourseLibraryEntry} by `(sessionId, courseId)`. */
+  /**
+   * Read one indexed {@link CourseLibraryEntry} by `(sessionId, courseId)`.
+   * @param sessionId - owning session identifier.
+   * @param courseId - course identifier within the session.
+   * @returns library entry, or `undefined` if absent.
+   */
   getLibraryEntry(sessionId: SessionId, courseId: string): CourseLibraryEntry | undefined {
     return this.courseLibrary.get(courseLibraryKey(sessionId, courseId))
   }
@@ -1309,7 +1386,11 @@ export class CourseBrainStore {
     ].join('\n')
   }
 
-  /** Return study flashcards stored in `course-brain` associated with one Session. */
+  /**
+   * Return study flashcards stored in `course-brain` associated with one Session.
+   * @param sessionId - session identifier to match against card metadata.
+   * @returns flashcards belonging to `sessionId`.
+   */
   getCardsForSession(sessionId: SessionId): readonly CourseStudyCard[] {
     const cards: CourseStudyCard[] = []
     for (const card of this.fsrsCards.values()) {
@@ -1325,7 +1406,12 @@ export class CourseBrainStore {
     return cards
   }
 
-  /** Return study flashcards stored in `course-brain` associated with one specific `(sessionId, courseId)`. */
+  /**
+   * Return study flashcards stored in `course-brain` associated with one specific `(sessionId, courseId)`.
+   * @param sessionId - owning session identifier.
+   * @param courseId - course identifier within the session.
+   * @returns flashcards matching the course ID prefix or library title.
+   */
   getCardsForCourse(sessionId: SessionId, courseId: string): readonly CourseSnapshotFlashcard[] {
     const entry = this.getLibraryEntry(sessionId, courseId)
     const prefix = `${courseId}:`
@@ -1348,14 +1434,22 @@ export class CourseBrainStore {
     return cards
   }
 
-  /** Return all currently due FSRS cards sorted earliest-due first. */
+  /**
+   * Return all currently due FSRS cards sorted earliest-due first.
+   * @param nowMs - epoch millisecond reference instant.
+   * @returns due {@link FsrsCard} entries in ascending `dueAt` order.
+   */
   getDueCards(nowMs: number = Date.now()): readonly FsrsCard[] {
     return [...this.fsrsCards.values()]
       .filter(card => isFsrsCardDue(card, nowMs))
       .sort((a, b) => a.dueAt.localeCompare(b.dueAt))
   }
 
-  /** Return recent error/stuck notes across the learner's course library (or one session). */
+  /**
+   * Return recent error/stuck notes across the learner's course library (or one session).
+   * @param sessionId - optional session filter; omit to collect notes across all courses.
+   * @returns up to the 8 most recent notes.
+   */
   getErrorNotes(sessionId?: SessionId): readonly string[] {
     const notes: string[] = []
     for (const entry of this.courseLibrary.values()) {

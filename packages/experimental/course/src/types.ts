@@ -18,14 +18,21 @@ export type CoursePhase = 'IDLE' | 'PLANNING' | 'TEACHING' | 'PAUSED_QA' | 'CHEC
 /** Sub-panes of the three-in-one course blackboard stage. */
 export type CoursePane = 'math' | 'code' | 'sim'
 
-/** Branded cross-boundary course domain identifiers. */
+/** Branded identifier for a course instance. */
 export type CourseId = Branded<'CourseId'>
+/** Branded identifier for a narrated course beat. */
 export type BeatId = Branded<'BeatId'>
+/** Branded identifier for a course stage module. */
 export type ModuleId = Branded<'ModuleId'>
+/** Branded identifier for a course comprehension checkpoint. */
 export type CheckpointId = Branded<'CheckpointId'>
+/** Branded identifier for a Math Board derivation step. */
 export type MathStepId = Branded<'MathStepId'>
+/** Branded identifier for an interactive simulation bundle. */
 export type SimId = Branded<'SimId'>
+/** Branded identifier for an FSRS spaced-repetition flashcard. */
 export type CardId = Branded<'CardId'>
+/** Branded identifier for a knowledge-graph mastery concept. */
 export type ConceptId = Branded<'ConceptId'>
 
 /** Configurable runtime bounds for course tools and state payloads. */

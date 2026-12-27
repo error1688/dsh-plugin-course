@@ -60,8 +60,7 @@
 
 ### 1.4 `ctx.sessions`、`ctx.sessionData`、`ctx.agents` 与 Fork / 分支 API 核实
 
-> **重要核实结论**：**`ctx.sessions.fork` / `SessionStore.fork`：未找到。**
-> 源码核实 `ctx.sessions`（接口 `SessionStore`，`packages/core/session/src/store.ts:16-90`；实现 `packages/core/session-store/src/index.ts:593-773`）仅提供 `messageProjections`、`registerMessageProjection`、`enter`、`announce`、`flush`、`get`、`list`（以及实现类的 `prepare`），不包含任何 `fork` 或 `branch` 方法。仓库的实际 Fork 能力分布在 **四层协作 API** 中，全部核实如下：
+> **重要核实结论**：**`ctx.sessions.fork` / `SessionStore.fork`：未找到。**源码核实 `ctx.sessions`（接口 `SessionStore`，`packages/core/session/src/store.ts:16-90`；实现 `packages/core/session-store/src/index.ts:593-773`）仅提供 `messageProjections`、`registerMessageProjection`、`enter`、`announce`、`flush`、`get`、`list`（以及实现类的 `prepare`），不包含任何 `fork` 或 `branch` 方法。仓库的实际 Fork 能力分布在 **四层协作 API** 中，全部核实如下：
 
 | 层级 | 真实 import 路径 | 核实符号与签名 | 来源文件与行号 |
 |---|---|---|---|
@@ -267,8 +266,7 @@ stateDiagram-v2
 
 ## 4. 核心工具 JSON Schema 定义
 
-> **合规说明**：以下全部 5 个工具的输入参数 `parameters` 与输出 `output.schema` 均严格遵守已核实的 `packages/core/tools/src/json-schema.ts:76-87` 与 `packages/core/tools/src/schema.ts:69-73` 强制子集（**仅使用** `type`、`oneOf`、`properties`、`required`、`additionalProperties`、`items`、`enum`、`const`、`description`、`title`、`default`、`examples`；所有嵌套/输出 `object` 均显式写明 `additionalProperties`）。数值范围、字符串长度、数组非空等细粒度约束在 `execute()` 中做运行时校验并抛出 `ToolArgsError`。
-> 全部 5 个工具均设置 `host: 'independent'`（不绑定宿主机本地文件系统/环境目标，参见 `packages/core/tools/src/contracts.ts:114-119`），且 `isConcurrencySafe: () => false`（涉及同一 Session 舞台/状态机有序变更，强制串行执行）。
+> **合规说明**：以下全部 5 个工具的输入参数 `parameters` 与输出 `output.schema` 均严格遵守已核实的 `packages/core/tools/src/json-schema.ts:76-87` 与 `packages/core/tools/src/schema.ts:69-73` 强制子集（**仅使用** `type`、`oneOf`、`properties`、`required`、`additionalProperties`、`items`、`enum`、`const`、`description`、`title`、`default`、`examples`；所有嵌套/输出 `object` 均显式写明 `additionalProperties`）。数值范围、字符串长度、数组非空等细粒度约束在 `execute()` 中做运行时校验并抛出 `ToolArgsError`。全部 5 个工具均设置 `host: 'independent'`（不绑定宿主机本地文件系统/环境目标，参见 `packages/core/tools/src/contracts.ts:114-119`），且 `isConcurrencySafe: () => false`（涉及同一 Session 舞台/状态机有序变更，强制串行执行）。
 
 ### 4.1 `math_append_step`
 

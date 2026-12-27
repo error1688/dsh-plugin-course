@@ -126,7 +126,7 @@ dsh plugin --profile web remove @deepseek-ai/dsh-course
 
 - 还在实验阶段，界面和行为之后可能会改。
 - 网页端的自动化测试都在真实浏览器里跑过，但真实的云端语音播放和麦克风提问还没在真机上试过。遇到问题欢迎提 Issue。
-- TikZ 矢量图和 PDF 讲义需要你电脑上装了 TeX Live（LuaLaTeX、ctex、pgfplots、txfonts，以及 `pdftocairo` 或 `dvisvgm`）；没装时图会退回显示方程和 TikZ 源码，`.tex` 导出不受影响。
+- TikZ 矢量图和 PDF 讲义需要你电脑上装了 TeX Live（LuaLaTeX、ctex 及其依赖的 luatexja、pgfplots、txfonts，以及 `pdftocairo` 或 `dvisvgm`）；没装时图会退回显示方程和 TikZ 源码，`.tex` 导出不受影响。
 - 代码实操里 Rust、Go、C/C++ 需要你电脑上装了对应的编译器；出于安全限制，代码实操不支持直接运行 `bash`/`sh`，默认以只读沙箱执行（遵循当前会话的权限设置），仅允许运行当前舞台已挂载的代码实验。
 - "一起学"（把课堂分享给别人）需要另外安装 DSH 的 LiveShare 插件；观看者仅可查看和听讲，宿主执行与学习大脑写入均限房主本人。
 

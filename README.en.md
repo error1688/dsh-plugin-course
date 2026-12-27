@@ -126,7 +126,7 @@ dsh plugin --profile web remove @deepseek-ai/dsh-course
 
 - Still experimental; the UI and behaviour may change.
 - All web tests run in a real browser, but real cloud voice playback and microphone questions haven't been tried on a real device yet. Please open an issue if something breaks.
-- TikZ vector figures and PDF handouts need TeX Live on your machine (LuaLaTeX, ctex, pgfplots, txfonts, plus `pdftocairo` or `dvisvgm`); without it figures fall back to the equations and TikZ source, and `.tex` export still works.
+- TikZ vector figures and PDF handouts need TeX Live on your machine (LuaLaTeX, ctex with its luatexja dependency, pgfplots, txfonts, plus `pdftocairo` or `dvisvgm`); without it figures fall back to the equations and TikZ source, and `.tex` export still works.
 - Rust, Go and C/C++ labs need the compiler installed on your machine. For security, host `bash`/`sh` execution is disabled in code labs; labs validate against the mounted stage file/language and clamp default `workspace-write` sessions to `read-only` unless you explicitly grant session permissions.
 - "Study together" (sharing a lesson) needs DSH's separate LiveShare plugin; privileged host execution and Personal Learning Brain mutations are restricted to the host owner.
 

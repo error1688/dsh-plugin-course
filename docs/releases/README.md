@@ -6,7 +6,8 @@
 
 | 版本 | Tag / 提交 | 适用 DSH 版本 | Release 说明 |
 | --- | --- | --- | --- |
-| `0.8.0-alpha.1`（预发布） | `v0.8.0-alpha.1` | `^0.4.0-alpha.2` | [v0.8.0-alpha.1.md](v0.8.0-alpha.1.md) |
+| `0.8.0-alpha.2`（预发布） | `v0.8.0-alpha.2` | `^0.4.0-rc.1` | [v0.8.0-alpha.2.md](v0.8.0-alpha.2.md) |
+| `0.8.0-alpha.1`（预发布） | `v0.8.0-alpha.1` (`41eec4d`) | `^0.4.0-alpha.2` | [v0.8.0-alpha.1.md](v0.8.0-alpha.1.md) |
 | `0.7.0-alpha.3`（预发布） | `v0.7.0-alpha.3` (`dbb61f7`) | `^0.4.0-alpha.2` | [v0.7.0-alpha.3.md](v0.7.0-alpha.3.md) |
 | `0.7.0-alpha.2`（预发布） | `v0.7.0-alpha.2` (`5bd76f1`) | `^0.4.0-alpha.1` | [v0.7.0-alpha.2.md](v0.7.0-alpha.2.md) |
 | `0.7.0-alpha.1`（预发布） | `v0.7.0-alpha.1` (`c549857`) | `^0.4.0-alpha.1` | [v0.7.0-alpha.1.md](v0.7.0-alpha.1.md) |

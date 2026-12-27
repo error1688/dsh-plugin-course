@@ -8,7 +8,7 @@ import { en, type NS } from '../src/client/locales.ts'
 import { WidgetRegistry } from '../src/client/widgets/WidgetRegistry.tsx'
 import type { QaAnchor, WidgetStageModule } from '../src/types.ts'
 import type { WidgetActionEvent } from '../src/widget-protocol.ts'
-import { installJsdomResizeObserverFallback } from './dom-test-helpers.ts'
+import { installJsdomResizeObserverFallback } from './dom-test-helpers.client.ts'
 
 installJsdomResizeObserverFallback()
 

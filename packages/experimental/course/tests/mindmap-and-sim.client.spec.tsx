@@ -30,7 +30,7 @@ import { SimStage } from '../src/client/stage/SimStage.tsx'
 import MindmapWidget from '../src/client/widgets/MindmapWidget.tsx'
 import { createInitialCourseState } from '../src/state-machine.ts'
 import type { CourseState, SimAspectRatio, SimStageState, WidgetStageModule } from '../src/types.ts'
-import { installJsdomResizeObserverFallback } from './dom-test-helpers.ts'
+import { installJsdomResizeObserverFallback } from './dom-test-helpers.client.ts'
 
 installJsdomResizeObserverFallback()
 

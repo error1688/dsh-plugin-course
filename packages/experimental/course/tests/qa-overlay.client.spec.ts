@@ -18,7 +18,7 @@ import type { TtsPlaybackEngine, TtsPlaybackHandle } from '../src/client/audio/t
 import { buildMockQaAnswerChunks } from '../src/qa-context.ts'
 import type { TtsBackend, TtsPreparedAudio, TtsSynthesizeRequest } from '../src/tts-types.ts'
 import type { CourseState } from '../src/types.ts'
-import { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session/types'
 
 async function flushMicrotasks(): Promise<void> {
   for (let i = 0; i < 8; i += 1) {

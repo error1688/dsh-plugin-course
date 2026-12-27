@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-course/export
  */
 import type { JsonValue } from '@deepseek-ai/dsh-util-values';
-import type { CourseExportFormat, CourseExportValue, CourseState } from './types.ts';
+import type { CourseExportFormat, CourseExportValue, CourseState, StageModuleKind } from './types.ts';
 export { convertMarkdownToLatex, escapeLatexText, exportCourseLatex, type CourseLatexExportOptions, } from './latex-export.ts';
 /** One study flashcard extracted from a course session for review or Anki export. */
 export interface CourseStudyCard {
@@ -15,6 +15,58 @@ export interface CourseStudyCard {
     readonly reading?: string | undefined;
     readonly tags: readonly string[];
 }
+/** Shared localized label functions reused by Markdown/HTML and LaTeX course exporters. */
+export interface CourseExportSharedCopy {
+    readonly deckLabel: (title: string, count: number) => string;
+    readonly widgetFallback: (widgetType: string) => string;
+    readonly moduleKindLabel: (kind: StageModuleKind) => string;
+    readonly speakerLabel: (speaker: string) => string;
+    readonly pedagogyModeValueLabel: (mode: string) => string;
+}
+/**
+ * Format a source module kind label in Chinese.
+ * @param kind - source category string.
+ * @returns localized Chinese label, or `kind` when unrecognized.
+ */
+export declare function formatCourseSourceLabelZh(kind: string): string;
+/**
+ * Format a flashcard deck summary label in Chinese.
+ * @param title - deck title.
+ * @param count - number of cards in the deck.
+ * @returns localized Chinese deck summary.
+ */
+export declare function formatCourseDeckLabelZh(title: string, count: number): string;
+/**
+ * Format a flashcard deck summary label in English.
+ * @param title - deck title.
+ * @param count - number of cards in the deck.
+ * @returns localized English deck summary.
+ */
+export declare function formatCourseDeckLabelEn(title: string, count: number): string;
+/**
+ * Format a universal stage module kind label in Chinese.
+ * @param kind - stage module kind.
+ * @returns localized Chinese module kind label.
+ */
+export declare function formatCourseModuleKindLabelZh(kind: StageModuleKind): string;
+/**
+ * Format a narrated beat speaker label in Chinese.
+ * @param speaker - beat speaker identifier.
+ * @returns localized Chinese speaker label, or `speaker` when unrecognized.
+ */
+export declare function formatCourseSpeakerLabelZh(speaker: string): string;
+/**
+ * Format a pedagogy mode value label in Chinese.
+ * @param mode - pedagogy mode identifier.
+ * @returns localized Chinese pedagogy mode label, or `mode` when unrecognized.
+ */
+export declare function formatCoursePedagogyModeLabelZh(mode: string): string;
+/**
+ * Format a pedagogy mode value label in English.
+ * @param mode - pedagogy mode identifier.
+ * @returns localized English pedagogy mode label, or `mode` when unrecognized.
+ */
+export declare function formatCoursePedagogyModeLabelEn(mode: string): string;
 /**
  * Render a LaTeX expression into self-contained, escaped native MathML markup.
  * @param latex - raw LaTeX expression.
@@ -22,6 +74,30 @@ export interface CourseStudyCard {
  * @returns XSS-safe `<math>` HTML string.
  */
 export declare function renderLatexToSafeMathMl(latex: string, displayMode: boolean): string;
+/**
+ * Strip one matching pair of outer LaTeX math delimiters (`$$...$$`, `\[...\]`, `\(...\)`, or `$...$`).
+ * @param latex - raw math expression string.
+ * @returns inner trimmed LaTeX expression.
+ */
+export declare function stripOuterMathDelimiters(latex: string): string;
+/**
+ * Find the closing `$` index for an inline math span starting at `start`, ignoring currency amounts and escaped characters.
+ * @param raw - source text being scanned.
+ * @param start - index of the opening `$`.
+ * @returns index of the closing `$`, or `-1` when no inline math span closes on the same line.
+ */
+export declare function findInlineDollarEnd(raw: string, start: number): number;
+/**
+ * Parse a Markdown inline image token `![alt](target)` starting at `start`.
+ * @param raw - source text being scanned.
+ * @param start - index to inspect for `![`.
+ * @returns raw `alt`, raw `target`, and the index immediately past `)`, or `null` when absent.
+ */
+export declare function parseMarkdownImageAt(raw: string, start: number): {
+    readonly alt: string;
+    readonly target: string;
+    readonly nextIndex: number;
+} | null;
 /**
  * Extract a deduplicated deck of review flashcards from all course state surfaces
  * (Annotated Canvas terms, Math steps, Practice Cards, Timeline milestones, Roleplay

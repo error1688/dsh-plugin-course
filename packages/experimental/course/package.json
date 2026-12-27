@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-course",
   "description": "Interactive course plugin with explicit teaching state machine, universal multi-module stage tools, Personal Learning Brain, and browser interactive studio",
-  "version": "0.4.0-alpha.2",
+  "version": "0.4.0-rc.1",
   "license": "MIT",
   "publishConfig": {
     "access": "public"

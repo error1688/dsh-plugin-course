@@ -28,7 +28,7 @@ import { CourseStageView } from '../src/client/stage/CourseStage.tsx'
 import { createInitialCourseState, transitionCourseState } from '../src/state-machine.ts'
 import type { TtsBackend, TtsPreparedAudio, TtsSynthesizeRequest } from '../src/tts-types.ts'
 import type { CourseState } from '../src/types.ts'
-import { installJsdomResizeObserverFallback } from './dom-test-helpers.ts'
+import { installJsdomResizeObserverFallback } from './dom-test-helpers.client.ts'
 
 installJsdomResizeObserverFallback()
 

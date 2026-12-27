@@ -15,8 +15,9 @@ import type { SessionReference } from '@deepseek-ai/dsh-api-session-controller/c
 import type { TranslateNS } from '@deepseek-ai/dsh-client-locale/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
-import { MessageId } from '@deepseek-ai/dsh-llm'
-import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { MessageId } from '@deepseek-ai/dsh-llm/types'
+import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { createFsrsCard } from '../src/fsrs.ts'
 import { createInitialCourseState } from '../src/state-machine.ts'
@@ -73,7 +74,7 @@ import {
   triggerBrowserDownload,
 } from '../src/client/stage/stage-helpers.ts'
 import { formatSimAskExcerpt, useStageMarkdownAndLightboxLabels } from '../src/client/stage/stage-shared.ts'
-import { installJsdomResizeObserverFallback } from './dom-test-helpers.ts'
+import { installJsdomResizeObserverFallback } from './dom-test-helpers.client.ts'
 
 function dueBadgeProps(props: object): ComponentProps<typeof LearningHubDueBadge> {
   return props as never
@@ -716,7 +717,7 @@ describe('QaOverlay full live/mock branch coverage', () => {
                 turn: 1,
                 step: 1,
                 message: {
-                  id: MessageId('m-qa'),
+                  id: brandString<MessageId>('m-qa'),
                   role: 'assistant',
                   source: { kind: 'model', provider: 'deepseek', model: 'deepseek-chat' },
                   content: [{ type: 'text', text: 'Mass cancels on both sides.' }],

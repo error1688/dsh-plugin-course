@@ -5,9 +5,21 @@
  * @module @deepseek-ai/dsh-course/latex-export
  */
 
-import type { CourseStudyCard } from './export.ts'
-import { extractCourseFlashcards } from './export.ts'
-import type { AnnotatedBlock, CourseState, StageModuleKind } from './types.ts'
+import type { CourseExportSharedCopy, CourseStudyCard } from './export.ts'
+import {
+  extractCourseFlashcards,
+  findInlineDollarEnd,
+  formatCourseDeckLabelEn,
+  formatCourseDeckLabelZh,
+  formatCourseModuleKindLabelZh,
+  formatCoursePedagogyModeLabelEn,
+  formatCoursePedagogyModeLabelZh,
+  formatCourseSourceLabelZh,
+  formatCourseSpeakerLabelZh,
+  parseMarkdownImageAt,
+  stripOuterMathDelimiters,
+} from './export.ts'
+import type { AnnotatedBlock, CourseState } from './types.ts'
 import {
   TIKZ_ALLOWED_LIBRARIES,
   parseMindmapSpec,
@@ -35,7 +47,7 @@ export interface CourseLatexExportOptions {
   readonly includeTranscript?: boolean | undefined
 }
 
-interface LatexCopy {
+interface LatexCopy extends CourseExportSharedCopy {
   readonly isChinese: boolean
   readonly defaultTitle: string
   readonly pedagogyModeLabel: string
@@ -56,11 +68,6 @@ interface LatexCopy {
   readonly sourceLabel: (kind: string) => string
   readonly pageLabel: (page: number, total?: number) => string
   readonly imageOmitted: (alt: string) => string
-  readonly deckLabel: (title: string, count: number) => string
-  readonly widgetFallback: (widgetType: string) => string
-  readonly moduleKindLabel: (kind: StageModuleKind) => string
-  readonly speakerLabel: (speaker: string) => string
-  readonly pedagogyModeValueLabel: (mode: string) => string
   readonly emptyCourseNote: string
   readonly objectivesLabel: string
   readonly phrasebookLabel: string
@@ -86,47 +93,14 @@ const LATEX_COPY_ZH: LatexCopy = {
   outputLabel: '运行输出',
   answerLabel: '参考答案',
   derivedFromLabel: refs => `由 ${refs} 推导`,
-  sourceLabel: (kind) => {
-    if (kind === 'document') return '文档资料'
-    if (kind === 'image') return '图片资料'
-    if (kind === 'web') return '网页资料'
-    return kind
-  },
+  sourceLabel: formatCourseSourceLabelZh,
   pageLabel: (page, total) => (total !== undefined ? `第 ${page} / ${total} 页` : `第 ${page} 页`),
   imageOmitted: alt => (alt.length > 0 ? `[图片略：${alt}]` : '[外部图片略]'),
-  deckLabel: (title, count) => `牌组：${title}（${count} 张）`,
+  deckLabel: formatCourseDeckLabelZh,
   widgetFallback: widgetType => `互动组件：${widgetType}`,
-  moduleKindLabel: (kind) => {
-    switch (kind) {
-      case 'canvas': return '板书'
-      case 'lab': return '实验'
-      case 'studio': return '互动演示'
-      case 'source': return '资料'
-      case 'widget': return '互动组件'
-    }
-  },
-  speakerLabel: (speaker) => {
-    switch (speaker) {
-      case 'host': return '主讲'
-      case 'cohost': return '搭档'
-      case 'character_a': return '角色 A'
-      case 'character_b': return '角色 B'
-      default: return speaker
-    }
-  },
-  pedagogyModeValueLabel: (mode) => {
-    switch (mode) {
-      case 'lecture': return '精讲模式'
-      case 'socratic': return '苏格拉底追问'
-      case 'workshop': return '动手实战'
-      case 'feynman': return '费曼复述'
-      case 'roleplay': return '情景角色扮演'
-      case 'podcast': return '双人播客'
-      case 'deep_read': return '文本精读'
-      case 'drill': return '刷题特训'
-      default: return mode
-    }
-  },
+  moduleKindLabel: formatCourseModuleKindLabelZh,
+  speakerLabel: formatCourseSpeakerLabelZh,
+  pedagogyModeValueLabel: formatCoursePedagogyModeLabelZh,
   emptyCourseNote: '本课程暂无已记录的讲义内容。',
   objectivesLabel: '交际目标',
   phrasebookLabel: '常用表达',
@@ -155,23 +129,11 @@ const LATEX_COPY_EN: LatexCopy = {
   sourceLabel: kind => `Source (${kind})`,
   pageLabel: (page, total) => (total !== undefined ? `Page ${page} / ${total}` : `Page ${page}`),
   imageOmitted: alt => (alt.length > 0 ? `[Image omitted: ${alt}]` : '[External image omitted]'),
-  deckLabel: (title, count) => `Deck: ${title} (${count} ${count === 1 ? 'card' : 'cards'})`,
+  deckLabel: formatCourseDeckLabelEn,
   widgetFallback: widgetType => `Interactive widget: ${widgetType}`,
   moduleKindLabel: kind => kind,
   speakerLabel: speaker => speaker,
-  pedagogyModeValueLabel: (mode) => {
-    switch (mode) {
-      case 'lecture': return 'Guided lecture'
-      case 'socratic': return 'Socratic'
-      case 'workshop': return 'Hands-on workshop'
-      case 'feynman': return 'Feynman teach-back'
-      case 'roleplay': return 'Roleplay theater'
-      case 'podcast': return 'Dual-host podcast'
-      case 'deep_read': return 'Close reading'
-      case 'drill': return 'Exam drill'
-      default: return mode
-    }
-  },
+  pedagogyModeValueLabel: formatCoursePedagogyModeLabelEn,
   emptyCourseNote: 'No course content has been recorded yet.',
   objectivesLabel: 'Objectives',
   phrasebookLabel: 'Phrasebook',
@@ -320,23 +282,6 @@ function resolveListingsOption(language: string | undefined): string {
   return mapped === undefined ? '' : `[language=${mapped}]`
 }
 
-function unwrapMathDelimiters(raw: string): string {
-  const trimmed = raw.trim()
-  if (trimmed.startsWith('$$') && trimmed.endsWith('$$') && trimmed.length > 4) {
-    return trimmed.slice(2, -2).trim()
-  }
-  if (trimmed.startsWith('\\[') && trimmed.endsWith('\\]') && trimmed.length > 4) {
-    return trimmed.slice(2, -2).trim()
-  }
-  if (trimmed.startsWith('\\(') && trimmed.endsWith('\\)') && trimmed.length > 4) {
-    return trimmed.slice(2, -2).trim()
-  }
-  if (trimmed.startsWith('$') && trimmed.endsWith('$') && trimmed.length > 2) {
-    return trimmed.slice(1, -1).trim()
-  }
-  return trimmed
-}
-
 function sanitizeLabelId(rawId: string, used: Set<string>): string {
   const base = rawId.replace(/[^a-zA-Z0-9_:-]+/g, '-').replace(/^-+|-+$/g, '') || 'step'
   let candidate = base
@@ -353,29 +298,6 @@ function truncateCodePoints(text: string, maxChars: number): string {
   const chars = Array.from(text.replace(/\s+/g, ' ').trim())
   if (chars.length <= maxChars) return chars.join('')
   return `${chars.slice(0, Math.max(1, maxChars - 1)).join('')}...`
-}
-
-function findInlineDollarEnd(raw: string, start: number): number {
-  let end = start + 1
-  while (end < raw.length) {
-    if (raw[end] === '\\' && end + 1 < raw.length) {
-      end += 2
-      continue
-    }
-    if (raw[end] === '$') {
-      const prev = raw[end - 1] ?? ' '
-      const next = raw[end + 1]
-      if (!/\s/.test(prev) && (next === undefined || !/[0-9a-zA-Z]/.test(next))) {
-        const inner = raw.slice(start + 1, end)
-        const looksCurrency = /^\d+(?:[.,]\d+)?$/.test(inner) && !/[\\^_{}]/.test(inner)
-        if (!looksCurrency) return end
-      }
-      return -1
-    }
-    if (raw[end] === '\n') return -1
-    end += 1
-  }
-  return -1
 }
 
 function findClosingDelimiter(raw: string, start: number, close: string): number {
@@ -453,17 +375,11 @@ function convertInlineMarkdownToLatex(raw: string, copy: LatexCopy = LATEX_COPY_
     }
 
     // Images are converted to safe text notes; never emit `\includegraphics`.
-    if (cur === '!' && raw[i + 1] === '[') {
-      const closeBracket = raw.indexOf(']', i + 2)
-      if (closeBracket > i + 1 && raw[closeBracket + 1] === '(') {
-        const closeParen = raw.indexOf(')', closeBracket + 2)
-        if (closeParen > closeBracket + 2) {
-          const alt = raw.slice(i + 2, closeBracket).trim()
-          parts.push(escapeLatexText(copy.imageOmitted(alt)))
-          i = closeParen + 1
-          continue
-        }
-      }
+    const parsedImage = parseMarkdownImageAt(raw, i)
+    if (parsedImage !== null) {
+      parts.push(escapeLatexText(copy.imageOmitted(parsedImage.alt.trim())))
+      i = parsedImage.nextIndex
+      continue
     }
 
     // Markdown links `[label](url)` emit the formatted label without unsafe URL injection.
@@ -1205,7 +1121,7 @@ export function exportCourseLatex(state: CourseState, options?: CourseLatexExpor
             inner.push(`% TikZ render notice (${td.renderStatus}): ${td.renderNotice.replace(/\r?\n/g, ' ')}`)
           }
           if (td.equations.length > 0) {
-            const eqBlocks = td.equations.map(eq => `\\[\n${unwrapMathDelimiters(eq)}\n\\]`)
+            const eqBlocks = td.equations.map(eq => `\\[\n${stripOuterMathDelimiters(eq)}\n\\]`)
             inner.push(`\\subsubsection*{${escapeLatexText(copy.equationsLabel)}}\n${eqBlocks.join('\n')}`)
           }
           if (td.annotations.length > 0) {
@@ -1215,7 +1131,7 @@ export function exportCourseLatex(state: CourseState, options?: CourseLatexExpor
                 ? (rawCoord.startsWith('(') && rawCoord.endsWith(')') ? rawCoord : `(${rawCoord})`)
                 : undefined
               const coord = coordDisplay !== undefined ? ` \\texttt{${escapeLatexText(coordDisplay)}}` : ''
-              const eq = ann.equation ? ` --- $${unwrapMathDelimiters(ann.equation)}$` : ''
+              const eq = ann.equation ? ` --- $${stripOuterMathDelimiters(ann.equation)}$` : ''
               const note = ann.note ? `: ${convertInlineMarkdownToLatex(ann.note, copy)}` : ''
               return `\\item \\textbf{${escapeLatexText(ann.label)}}${coord}${eq}${note}`
             })
@@ -1338,7 +1254,7 @@ export function exportCourseLatex(state: CourseState, options?: CourseLatexExpor
         headParts.push(`{\\small\\color{dshMuted}(${copy.derivedFromLabel(refText)})}`)
       }
       const headerLine = headParts.length > 0 ? `\\noindent ${headParts.join(' ')}\n` : ''
-      const eqBody = unwrapMathDelimiters(step.latex)
+      const eqBody = stripOuterMathDelimiters(step.latex)
       return `${headerLine}\\begin{equation}\\label{step:${safeLabel}}\n${eqBody}\n\\end{equation}`
     })
     bodySections.push('', `\\section{${escapeLatexText(copy.mathHeading)}}`, '', stepBlocks.join('\n\n'))

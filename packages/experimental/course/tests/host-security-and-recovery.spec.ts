@@ -55,7 +55,10 @@ function makeMinimalWavBase64(sampleRate = 16_000, samples = 160): string {
   return buf.toString('base64')
 }
 
-async function setupHost(configOverrides: Partial<CourseConfig> = {}) {
+async function setupHost(
+  configOverrides: Partial<CourseConfig> = {},
+  onChildDispose?: (childSessionId: SessionId) => Promise<void>,
+) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
 
@@ -82,8 +85,12 @@ async function setupHost(configOverrides: Partial<CourseConfig> = {}) {
       return {
         agent: child.agent,
         async dispose() {
-          leaveAgent()
-          leaveSession()
+          try {
+            await onChildDispose?.(childSession.id)
+          } finally {
+            leaveAgent()
+            leaveSession()
+          }
         },
       }
     },
@@ -774,5 +781,154 @@ describe('STT sliding-window rate limiting (L5)', () => {
       'course/rate-limited',
     )
     expect((limited.details as { retryAfterMs?: number })?.retryAfterMs).toBeGreaterThan(0)
+  })
+})
+
+describe('workspace/session-stop and session/disposed lifecycle release', () => {
+  it('awaits Q&A handle disposal and clears in-flight stage_present tracking on workspace/session-stop', async () => {
+    const disposedIds: string[] = []
+    const slowGate = Promise.withResolvers<undefined>()
+    let qa1Id: SessionId | undefined
+    let failNextDispose = false
+    const { ctx, sessionId, session } = await setupHost({}, async (childSessionId) => {
+      if (childSessionId === qa1Id) {
+        await slowGate.promise
+      }
+      disposedIds.push(childSessionId)
+      if (failNextDispose) {
+        failNextDispose = false
+        throw new Error('qa dispose failed')
+      }
+    })
+
+    // Raise Q&A on main session 1 and verify stop waits for handle disposal
+    ctx.course.startInstantTeaching(session, { topic: 'Waves' })
+    const raised1 = await ctx.course.raiseHand(session, {
+      anchor: { pane: 'math' },
+      question: 'Why phase?',
+      audioOffsetMs: 0,
+    })
+    qa1Id = raised1.state.activeQa!.qaSessionId
+
+    // Record an in-flight stage_present module on main session 1
+    session.append('tool/call', {
+      turn: 1,
+      step: 1,
+      callId: brandString<ToolCallId>('tc-stop-present'),
+      name: 'stage_present',
+      arguments: JSON.stringify({ beat_id: 'b2', module_id: 'stale-mod', kind: 'canvas', title: 'Stale' }),
+    })
+
+    // Second independent session with its own active Q&A handle
+    const otherId = SessionId('sec-main-2')
+    const otherData = await ctx.sessionData.create(otherId)
+    const otherSession = (ctx.sessions as SessionStore).prepare(otherData, { mode: 'create' })
+    ctx.sessions.enter(otherSession)
+    ctx.sessions.announce(otherSession)
+    const otherStub = makeStubAgent(ctx, otherSession, 'idle')
+    ctx.agents.enter(otherStub.agent)
+    ctx.course.startInstantTeaching(otherSession, { topic: 'Thermodynamics' })
+    const raisedOther = await ctx.course.raiseHand(otherSession, {
+      anchor: { pane: 'math' },
+      question: 'Entropy?',
+      audioOffsetMs: 0,
+    })
+    const otherQaId = raisedOther.state.activeQa!.qaSessionId
+
+    // Stop main session 1: listener must not resolve until qa1 handle finishes disposing
+    let stopResolved = false
+    const stopping = ctx.events.parallel('workspace/session-stop', { sessionIds: [sessionId] }).then(() => {
+      stopResolved = true
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(stopResolved).toBe(false)
+    expect(disposedIds).toEqual([])
+
+    slowGate.resolve(undefined)
+    await stopping
+    expect(stopResolved).toBe(true)
+    expect(disposedIds).toEqual([qa1Id])
+
+    // In-flight module tracking for session 1 was cleared by workspace/session-stop
+    ctx.course.dispatch(session, { type: 'RESUME_FROM_QA', qaSessionId: qa1Id })
+    const reRaised = await ctx.course.raiseHand(session, {
+      qaSessionId: SessionId('qa-after-stop'),
+      anchor: { pane: 'math' },
+      question: 'Follow-up',
+      audioOffsetMs: 0,
+    })
+    expect(reRaised.state.activeQa?.interruptedPresentModuleId).toBeUndefined()
+
+    // Stopping by child qaSessionId only disposes the matching entry (and swallows dispose rejections with a warning)
+    ctx.course.dispatch(otherSession, { type: 'RESUME_FROM_QA', qaSessionId: otherQaId })
+    await ctx.events.parallel('workspace/session-stop', { sessionIds: [otherQaId] })
+    expect(disposedIds).toEqual([qa1Id, otherQaId])
+
+    // Dispose failure inside workspace/session-stop does not reject the dispatch
+    const warnSpy = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    failNextDispose = true
+    const raisedFail = await ctx.course.raiseHand(otherSession, {
+      anchor: { pane: 'math' },
+      question: 'Fail dispose?',
+      audioOffsetMs: 0,
+    })
+    const failQaId = raisedFail.state.activeQa!.qaSessionId
+    await expect(
+      ctx.events.parallel('workspace/session-stop', { sessionIds: [otherId] }),
+    ).resolves.toBeUndefined()
+    expect(disposedIds).toEqual([qa1Id, otherQaId, failQaId])
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining(failQaId))
+    warnSpy.mockRestore()
+  })
+
+  it('releases active Q&A handles and clears in-flight stage_present tracking on session/disposed', async () => {
+    const disposedIds: string[] = []
+    const { ctx, session } = await setupHost({}, async (childSessionId) => {
+      disposedIds.push(childSessionId)
+    })
+
+    // Case 1: main session disposed releases its active Q&A handle and clears in-flight module
+    ctx.course.startInstantTeaching(session, { topic: 'Optics' })
+    const raised1 = await ctx.course.raiseHand(session, {
+      anchor: { pane: 'math' },
+      question: 'Snell law?',
+      audioOffsetMs: 0,
+    })
+    const qa1Id = raised1.state.activeQa!.qaSessionId
+    session.append('tool/call', {
+      turn: 1,
+      step: 1,
+      callId: brandString<ToolCallId>('tc-dispose-present'),
+      name: 'stage_present',
+      arguments: JSON.stringify({ beat_id: 'b2', module_id: 'disposed-mod', kind: 'canvas', title: 'Disposed' }),
+    })
+
+    ctx.emit('session/disposed', session)
+    await vi.waitFor(() => {
+      expect(disposedIds).toEqual([qa1Id])
+    })
+    ctx.course.dispatch(session, { type: 'RESUME_FROM_QA', qaSessionId: qa1Id })
+    const reRaised = await ctx.course.raiseHand(session, {
+      qaSessionId: SessionId('qa-after-dispose'),
+      anchor: { pane: 'math' },
+      question: 'After dispose',
+      audioOffsetMs: 0,
+    })
+    expect(reRaised.state.activeQa?.interruptedPresentModuleId).toBeUndefined()
+
+    // Case 2: child Q&A session disposed releases the matching entry keyed under its main session
+    ctx.course.dispatch(session, { type: 'RESUME_FROM_QA', qaSessionId: SessionId('qa-after-dispose') })
+    const raised2 = await ctx.course.raiseHand(session, {
+      anchor: { pane: 'math' },
+      question: 'Second fork?',
+      audioOffsetMs: 0,
+    })
+    const qa2Id = raised2.state.activeQa!.qaSessionId
+    const qa2Session = ctx.sessions.get(qa2Id)!
+    ctx.emit('session/disposed', qa2Session)
+    await vi.waitFor(() => {
+      expect(disposedIds).toEqual([qa1Id, qa2Id])
+    })
   })
 })

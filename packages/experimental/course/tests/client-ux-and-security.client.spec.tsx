@@ -55,7 +55,7 @@ import {
   type CourseSelectionActionProps,
 } from '../src/client/stage/CourseWorkspaceViews.tsx'
 import { isCourseStageTabParams } from '../src/client/stage/stage-helpers.ts'
-import { installJsdomResizeObserverFallback } from './dom-test-helpers.ts'
+import { installJsdomResizeObserverFallback } from './dom-test-helpers.client.ts'
 
 installJsdomResizeObserverFallback()
 
@@ -309,6 +309,107 @@ describe('Fix 2: Selection overlay guard', () => {
     expect(stageView.getByTestId('course-quick-start')).toBeTruthy()
     expect(stageView.getByTestId('course-selection-predates-notice')).toBeTruthy()
     expect((stageView.getByRole('textbox') as HTMLInputElement).value).toBe('Snell law')
+  })
+
+  it('disambiguates duplicate text using data-chat-node-key DOM ancestry and ignores legacy data-seq/data-node-key', () => {
+    const sid = SessionId('sel-dom-anchor')
+    const teach = vi.fn()
+    const clearSelection = vi.fn()
+    const dismiss = vi.fn()
+    const sharedText = 'Repeated theorem statement.'
+    const nodes = new Map([
+      [
+        'n-old',
+        {
+          key: 'n-old',
+          kind: 'assistant',
+          target: 'chat',
+          anchorSeq: 4,
+          visibility: 'visible',
+          data: { blocks: [{ kind: 'text', text: sharedText }] },
+        },
+      ],
+      [
+        'n-new',
+        {
+          key: 'n-new',
+          kind: 'assistant',
+          target: 'chat',
+          anchorSeq: 12,
+          visibility: 'visible',
+          data: { blocks: [{ kind: 'text', text: sharedText }] },
+        },
+      ],
+    ])
+    const chatSnapshot = {
+      order: ['n-old', 'n-new'],
+      nodes,
+    } as never as ChatSnapshot
+
+    const activeCourse: CourseState = {
+      ...transitionCourseState(createInitialCourseState(), {
+        type: 'START_INSTANT_TEACHING',
+        topic: 'Eigenvalues',
+        startedAtSeq: 10,
+      }).state,
+    }
+
+    const view = render(
+      <div>
+        <div data-chat-node-key="n-old">
+          <span data-testid="old-text">{sharedText}</span>
+        </div>
+        <div data-chat-node-key="n-new">
+          <span data-testid="new-text">{sharedText}</span>
+        </div>
+        <div data-seq="4" data-node-key="n-old">
+          <span data-testid="legacy-text">{sharedText}</span>
+        </div>
+        <CourseSelectionAction
+          {...({
+            sessionId: sid,
+            readText: () => sharedText,
+            clearSelection,
+            dismiss,
+            useSessions: (sel: (l: { byId: Record<string, { origin?: string }> }) => boolean) =>
+              sel({ byId: { [sid]: { origin: 'user' } } }),
+            useProjection: () => activeCourse,
+            useChat: (sel: (s: ChatSnapshot) => ChatSnapshot) => sel(chatSnapshot),
+            teachSelectionOnStage: teach,
+            t: tEn,
+          } as never as CourseSelectionActionProps)}
+        />
+      </div>,
+    )
+
+    const selectTextNode = (testId: string): void => {
+      const textNode = view.getByTestId(testId).firstChild
+      if (textNode === null) throw new Error(`Missing text node for ${testId}`)
+      const range = document.createRange()
+      range.selectNodeContents(textNode)
+      const selection = globalThis.getSelection()
+      if (selection === null) throw new Error('Expected global getSelection()')
+      selection.removeAllRanges()
+      selection.addRange(range)
+    }
+
+    try {
+      // Text fallback picks the latest node (anchorSeq 12 >= 10), so matching n-old proves DOM ancestry wins.
+      selectTextNode('old-text')
+      fireEvent.click(view.getByTestId('course-selection-action'))
+      expect(teach).toHaveBeenLastCalledWith(sid, sharedText, { predatesCourse: true })
+
+      selectTextNode('new-text')
+      fireEvent.click(view.getByTestId('course-selection-action'))
+      expect(teach).toHaveBeenLastCalledWith(sid, sharedText)
+
+      // Legacy attributes are ignored, falling back to latest matching node (anchorSeq 12 >= 10).
+      selectTextNode('legacy-text')
+      fireEvent.click(view.getByTestId('course-selection-action'))
+      expect(teach).toHaveBeenLastCalledWith(sid, sharedText)
+    } finally {
+      globalThis.getSelection()?.removeAllRanges()
+    }
   })
 })
 

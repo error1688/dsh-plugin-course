@@ -7,6 +7,18 @@
 
 ## [Unreleased]
 
+## [0.8.0-alpha.2] - 2026-12-27
+
+> 预发布 · 兼容 DSH `^0.4.0-rc.1`（Node `^24.22.3 || >=26.13.1`）· 独立包安装：Tag `v0.8.0-alpha.2` · DSH 0.4.0-alpha.2/alpha.3 用户请使用 `v0.8.0-alpha.1`，DSH 0.4.0-alpha.1 用户请使用 `v0.7.0-alpha.2`，DSH 0.3.x 用户请继续使用 `v0.6.2` · [Release 说明](docs/releases/v0.8.0-alpha.2.md)
+
+### 适配
+
+- 对齐 DSH `0.4.0-rc.1`：`dsh-llm/types` 迁移、`data-chat-node-key` 选区定位、`workspace/session-stop` 释放提问句柄、`dom-test-helpers.client.ts` 改名；仓库补丁与 CI 改为 rc.1。
+
+### 测试
+
+- 单元测试 373/373；无 key Web E2E 9/9。
+
 ## [0.8.0-alpha.1] - 2026-12-27
 
 > 预发布 · 兼容 DSH `^0.4.0-alpha.2`（Node `^24.22.3 || >=26.13.1`）· 独立包安装：Tag `v0.8.0-alpha.1` · DSH 0.4.0-alpha.1 用户请使用 `v0.7.0-alpha.2`，DSH 0.3.x 用户请继续使用 `v0.6.2` · [Release 说明](docs/releases/v0.8.0-alpha.1.md)
@@ -277,7 +289,8 @@
 - **实时 RPC、举手答疑与流式语音**：接入 Typert `@Remote`（`CourseRemoteController`）、`/course` 命令、独立侧栏子会话 Q&A Fork、N+1 节拍预取、流式 PCM 播放与三层语音回退（DeepSeek 云端语音 → 浏览器朗读 → 静音字幕节奏）。
 - **多语言、隔离 Bundle 与独立分发包**：内置 8 种界面语言（`zh`/`en`/`ja`/`es`/`fr`/`de`/`ru`/`pt`）、隔离 `textToSpeech` 的 `course-bundle`（`cordis.patch.yml`）、预构建独立包 `dist-standalone/` 及导出脚本 `export-standalone.ts`，并补齐单元测试与 Web E2E 测试脚本。
 
-[Unreleased]: https://github.com/error1688/dsh-plugin-course/compare/v0.8.0-alpha.1...HEAD
+[Unreleased]: https://github.com/error1688/dsh-plugin-course/compare/v0.8.0-alpha.2...HEAD
+[0.8.0-alpha.2]: https://github.com/error1688/dsh-plugin-course/compare/v0.8.0-alpha.1...v0.8.0-alpha.2
 [0.8.0-alpha.1]: https://github.com/error1688/dsh-plugin-course/compare/v0.7.0-alpha.3...v0.8.0-alpha.1
 [0.7.0-alpha.3]: https://github.com/error1688/dsh-plugin-course/compare/v0.7.0-alpha.2...v0.7.0-alpha.3
 [0.7.0-alpha.2]: https://github.com/error1688/dsh-plugin-course/compare/v0.7.0-alpha.1...v0.7.0-alpha.2

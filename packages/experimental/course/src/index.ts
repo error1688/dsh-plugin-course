@@ -484,6 +484,30 @@ export class CourseService extends Service {
     })
     const offSessionDisposed = this.ctx.on('session/disposed', (session) => {
       this.inFlightPresentModules.delete(session.id)
+      const detached = this.detachMatchingQaHandles(
+        (mainSessionId, qaSessionId) => mainSessionId === session.id || qaSessionId === session.id,
+      )
+      for (const entry of detached) {
+        void this.scheduleHandleDispose(entry.qaSessionId, entry.handle)
+      }
+    })
+    const offSessionStop = this.ctx.events.on('workspace/session-stop', async (request: unknown) => {
+      if (typeof request !== 'object' || request === null || !('sessionIds' in request)) return
+      const { sessionIds } = request
+      if (!Array.isArray(sessionIds) || sessionIds.length === 0) return
+      const stopped = new Set<string>(sessionIds.filter((id): id is string => typeof id === 'string'))
+      for (const mainSessionId of [...this.inFlightPresentModules.keys()]) {
+        if (stopped.has(mainSessionId)) {
+          this.inFlightPresentModules.delete(mainSessionId)
+        }
+      }
+      const detached = this.detachMatchingQaHandles(
+        (mainSessionId, qaSessionId) => stopped.has(mainSessionId) || stopped.has(qaSessionId),
+      )
+      if (detached.length === 0) return
+      await Promise.allSettled(
+        detached.map(entry => this.scheduleHandleDispose(entry.qaSessionId, entry.handle)),
+      )
     })
     this.ctx.inject(['systemPrompt'], (scope) => {
       registerCoursePrompts(scope, this)
@@ -522,6 +546,7 @@ export class CourseService extends Service {
         }
       }
       yield () => {
+        offSessionStop()
         offSessionDisposed()
         offSessionEvent()
         this.inFlightPresentModules.clear()
@@ -2170,7 +2195,7 @@ export class CourseService extends Service {
     return this.ttsBackend.synthesize(request, signal)
   }
 
-  private scheduleHandleDispose(qaSessionId: SessionId, handle: { dispose(): Promise<void> }): void {
+  private scheduleHandleDispose(qaSessionId: SessionId, handle: { dispose(): Promise<void> }): Promise<void> {
     const task = Promise.resolve()
       .then(() => handle.dispose())
       .catch((error: unknown) => {
@@ -2180,13 +2205,27 @@ export class CourseService extends Service {
         this.pendingCleanups.delete(task)
       })
     this.pendingCleanups.add(task)
+    return task
+  }
+
+  private detachMatchingQaHandles(
+    predicate: (mainSessionId: SessionId, qaSessionId: SessionId) => boolean,
+  ): Array<{ readonly qaSessionId: SessionId; readonly handle: { dispose(): Promise<void> } }> {
+    const detached: Array<{ readonly qaSessionId: SessionId; readonly handle: { dispose(): Promise<void> } }> = []
+    for (const [mainSessionId, entry] of this.activeQaHandles.entries()) {
+      if (predicate(mainSessionId, entry.qaSessionId)) {
+        this.activeQaHandles.delete(mainSessionId)
+        detached.push(entry)
+      }
+    }
+    return detached
   }
 
   private detachAndDisposeActiveQaHandle(sessionId: SessionId): void {
     const entry = this.activeQaHandles.get(sessionId)
     if (entry === undefined) return
     this.activeQaHandles.delete(sessionId)
-    this.scheduleHandleDispose(entry.qaSessionId, entry.handle)
+    void this.scheduleHandleDispose(entry.qaSessionId, entry.handle)
   }
 
   private async disposeActiveQaHandle(sessionId: SessionId, qaSessionId?: SessionId): Promise<void> {

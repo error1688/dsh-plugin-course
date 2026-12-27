@@ -13,10 +13,11 @@ import { MutableSessionEventSource } from '@deepseek-ai/dsh-api-session-controll
 import type { SessionEventLikeEntry, SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-locale/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { MessageId } from '@deepseek-ai/dsh-llm'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
 import { en, type NS } from '../src/client/locales.ts'
-import { installJsdomResizeObserverFallback } from './dom-test-helpers.ts'
+import { installJsdomResizeObserverFallback } from './dom-test-helpers.client.ts'
 
 installJsdomResizeObserverFallback()
 import {
@@ -56,7 +57,7 @@ function assistantEntry(turn: number, seq: number, text: string): SessionEventLi
         turn,
         step: 1,
         message: {
-          id: MessageId(`msg-${seq}`),
+          id: brandString<MessageId>(`msg-${seq}`),
           role: 'assistant',
           source: { kind: 'model', provider: 'deepseek', model: 'deepseek-chat' },
           content: [{ type: 'text', text }],

@@ -526,12 +526,7 @@ function resolveSelectionSeq(chat: ChatSnapshot | null | undefined, excerpt: str
       ? anchorNode
       : (anchorNode?.parentElement ?? null)
     while (el !== null) {
-      const seqAttr = el.getAttribute('data-seq')
-      if (seqAttr !== null) {
-        const parsed = Number(seqAttr)
-        if (Number.isFinite(parsed)) return parsed
-      }
-      const keyAttr = el.getAttribute('data-node-key')
+      const keyAttr = el.getAttribute('data-chat-node-key')
       if (keyAttr !== null) {
         const found = chat.nodes.get(keyAttr)
         if (found !== undefined) return found.anchorSeq

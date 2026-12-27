@@ -6,7 +6,7 @@ This package combines the course runtime plugin (`@deepseek-ai/dsh-course`), its
 
 ## Compatibility
 
-- `engines.dsh`: `^0.4.0-alpha.2`
+- `engines.dsh`: `^0.4.0-rc.1`
 - Host services supplied by the running DSH installation via `peerDependencies`: `@deepseek-ai/cordis`, `@deepseek-ai/dsh-*`, `@deepseek-ai/dsh-text-to-speech`, `@deepseek-ai/dsh-text-to-speech-deepseek`, `@deepseek-ai/schemastery`, and `zod`.
 
 ## Install or update in DSH

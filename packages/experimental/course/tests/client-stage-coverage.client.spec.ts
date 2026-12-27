@@ -27,7 +27,7 @@ import { QaOverlay } from '../src/client/stage/QaOverlay.tsx'
 import { SimStage } from '../src/client/stage/SimStage.tsx'
 import type { CourseStageRemoteActions } from '../src/client/qa-live-session.ts'
 import type { CodeFileState, CourseState, CourseTtsStatus, MathStep, SimStageState } from '../src/types.ts'
-import { installJsdomResizeObserverFallback } from './dom-test-helpers.ts'
+import { installJsdomResizeObserverFallback } from './dom-test-helpers.client.ts'
 
 installJsdomResizeObserverFallback()
 

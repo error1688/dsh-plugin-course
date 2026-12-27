@@ -80,13 +80,13 @@ A **Learning Hub** appears in the left sidebar:
 
 ## Install
 
-**DSH `0.4.0-alpha.2` or later 0.4 releases** (current pre-release `v0.8.0-alpha.1`):
+**DSH `0.4.0-rc.1` or later 0.4 releases** (current pre-release `v0.8.0-alpha.2`):
 
 ```sh
-dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.8.0-alpha.1&path:dist-standalone"
+dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.8.0-alpha.2&path:dist-standalone"
 ```
 
-**DSH `0.4.0-alpha.1` users: use `v0.7.0-alpha.2`; DSH `0.3.0-rc.3` – `0.3.x` users: keep using `v0.6.2`** (DSH 0.4 automatically rejects and rolls back incompatible plugin versions):
+**DSH `0.4.0-alpha.2` / `0.4.0-alpha.3` users: use `v0.8.0-alpha.1`; DSH `0.4.0-alpha.1` users: use `v0.7.0-alpha.2`; DSH `0.3.0-rc.3` – `0.3.x` users: keep using `v0.6.2`** (DSH 0.4 automatically rejects and rolls back incompatible plugin versions):
 
 ```sh
 dsh plugin --profile web add "github:error1688/dsh-plugin-course#v0.6.2&path:dist-standalone"
@@ -98,7 +98,8 @@ It is enabled right away; nothing else to configure. In DSH 0.4+, pin a full 40-
 
 | Your DSH version | Recommended plugin | Install ref |
 |---|---|---|
-| `0.4.0-alpha.2` and later `0.4.x` | `v0.8.0-alpha.1` (pre-release) | `#v0.8.0-alpha.1&path:dist-standalone` |
+| `0.4.0-rc.1` and later `0.4.x` | `v0.8.0-alpha.2` (pre-release) | `#v0.8.0-alpha.2&path:dist-standalone` |
+| `0.4.0-alpha.2` – `0.4.0-alpha.3` | `v0.8.0-alpha.1` (pre-release) | `#v0.8.0-alpha.1&path:dist-standalone` |
 | `0.4.0-alpha.1` | `v0.7.0-alpha.2` (pre-release) | `#v0.7.0-alpha.2&path:dist-standalone` |
 | `0.3.0-rc.3` – `0.3.x` | `v0.6.2` | `#v0.6.2&path:dist-standalone` |
 | `0.3.0-alpha.1` | `v0.5.1` | `#v0.5.1&path:dist-standalone` |
@@ -144,9 +145,9 @@ Developing inside the DSH source:
 
 ```bash
 git clone https://github.com/deepseek-ai/deepseek-harness
-cd deepseek-harness && git checkout dsh-v0.4.0-alpha.2
+cd deepseek-harness && git checkout dsh-v0.4.0-rc.1
 cp -r <this repo>/packages/experimental/course <this repo>/packages/experimental/course-bundle packages/experimental/
-git apply <this repo>/repo-patches/deepseek-harness-dsh-v0.4.0-alpha.2.patch
+git apply <this repo>/repo-patches/deepseek-harness-dsh-v0.4.0-rc.1.patch
 pnpm install
 ```
 
@@ -155,7 +156,7 @@ After changes, regenerate `dist-standalone/` with `packages/experimental/course/
 ## Changelog
 
 - [CHANGELOG.md](CHANGELOG.md)
-- Release notes: [docs/releases/](docs/releases/README.md) (latest pre-release: [v0.8.0-alpha.1](docs/releases/v0.8.0-alpha.1.md) · DSH 0.3 stable: [v0.6.2](docs/releases/v0.6.2.md))
+- Release notes: [docs/releases/](docs/releases/README.md) (latest pre-release: [v0.8.0-alpha.2](docs/releases/v0.8.0-alpha.2.md) · DSH 0.3 stable: [v0.6.2](docs/releases/v0.6.2.md))
 
 ## License
 

@@ -7,8 +7,9 @@ import type {
   SessionEventLikeEntry,
   SessionReference,
 } from '@deepseek-ai/dsh-api-session-controller/client'
-import { MessageId } from '@deepseek-ai/dsh-llm'
-import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { MessageId } from '@deepseek-ai/dsh-llm/types'
+import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type { CourseState, SimControl } from '../src/types.ts'
 import { createInitialCourseState, transitionCourseState } from '../src/state-machine.ts'
 import {
@@ -387,7 +388,7 @@ describe('Client pure-logic coverage: course-tab-definition, code-patch, project
             turn: 1,
             step: 1,
             message: {
-              id: MessageId('m1'),
+              id: brandString<MessageId>('m1'),
               role: 'assistant',
               source: { kind: 'model', provider: 'deepseek', model: 'deepseek-chat' },
               content: [{ type: 'text', text: 'Fallback answer from turn 1 that is quite long.' }],
@@ -407,7 +408,7 @@ describe('Client pure-logic coverage: course-tab-definition, code-patch, project
             turn: 2,
             step: 1,
             message: {
-              id: MessageId('m2'),
+              id: brandString<MessageId>('m2'),
               role: 'assistant',
               source: { kind: 'model', provider: 'deepseek', model: 'deepseek-chat' },
               content: [{ type: 'text', text: '   ' }],

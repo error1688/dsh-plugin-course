@@ -10,7 +10,8 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { ISessions, SessionEventLikeEntry } from '@deepseek-ai/dsh-api-session-controller/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { MessageId } from '@deepseek-ai/dsh-llm'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import {
@@ -670,7 +671,7 @@ describe('projection-stage.ts, beat-player.ts, and qa-live-session.ts remaining 
           turn,
           step: 1,
           message: {
-            id: MessageId(`m-${seq}`),
+            id: brandString<MessageId>(`m-${seq}`),
             role: 'assistant',
             source: { kind: 'model', provider: 'deepseek', model: 'deepseek-chat' },
             content: [{ type: 'text', text }],

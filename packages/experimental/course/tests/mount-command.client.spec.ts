@@ -34,7 +34,7 @@ import {
   type CourseToolCardInjected,
 } from '../src/client/stage/CourseWorkspaceViews.tsx'
 import type { CourseState } from '../src/types.ts'
-import { installJsdomResizeObserverFallback } from './dom-test-helpers.ts'
+import { installJsdomResizeObserverFallback } from './dom-test-helpers.client.ts'
 
 installJsdomResizeObserverFallback()
 

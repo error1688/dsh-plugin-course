@@ -9604,47 +9604,14 @@ const LATEX_COPY_ZH = {
 	outputLabel: "运行输出",
 	answerLabel: "参考答案",
 	derivedFromLabel: (refs) => `由 ${refs} 推导`,
-	sourceLabel: (kind) => {
-		if (kind === "document") return "文档资料";
-		if (kind === "image") return "图片资料";
-		if (kind === "web") return "网页资料";
-		return kind;
-	},
+	sourceLabel: formatCourseSourceLabelZh,
 	pageLabel: (page, total) => total !== void 0 ? `第 ${page} / ${total} 页` : `第 ${page} 页`,
 	imageOmitted: (alt) => alt.length > 0 ? `[图片略：${alt}]` : "[外部图片略]",
-	deckLabel: (title, count) => `牌组：${title}（${count} 张）`,
+	deckLabel: formatCourseDeckLabelZh,
 	widgetFallback: (widgetType) => `互动组件：${widgetType}`,
-	moduleKindLabel: (kind) => {
-		switch (kind) {
-			case "canvas": return "板书";
-			case "lab": return "实验";
-			case "studio": return "互动演示";
-			case "source": return "资料";
-			case "widget": return "互动组件";
-		}
-	},
-	speakerLabel: (speaker) => {
-		switch (speaker) {
-			case "host": return "主讲";
-			case "cohost": return "搭档";
-			case "character_a": return "角色 A";
-			case "character_b": return "角色 B";
-			default: return speaker;
-		}
-	},
-	pedagogyModeValueLabel: (mode) => {
-		switch (mode) {
-			case "lecture": return "精讲模式";
-			case "socratic": return "苏格拉底追问";
-			case "workshop": return "动手实战";
-			case "feynman": return "费曼复述";
-			case "roleplay": return "情景角色扮演";
-			case "podcast": return "双人播客";
-			case "deep_read": return "文本精读";
-			case "drill": return "刷题特训";
-			default: return mode;
-		}
-	},
+	moduleKindLabel: formatCourseModuleKindLabelZh,
+	speakerLabel: formatCourseSpeakerLabelZh,
+	pedagogyModeValueLabel: formatCoursePedagogyModeLabelZh,
 	emptyCourseNote: "本课程暂无已记录的讲义内容。",
 	objectivesLabel: "交际目标",
 	phrasebookLabel: "常用表达",
@@ -9672,23 +9639,11 @@ const LATEX_COPY_EN = {
 	sourceLabel: (kind) => `Source (${kind})`,
 	pageLabel: (page, total) => total !== void 0 ? `Page ${page} / ${total}` : `Page ${page}`,
 	imageOmitted: (alt) => alt.length > 0 ? `[Image omitted: ${alt}]` : "[External image omitted]",
-	deckLabel: (title, count) => `Deck: ${title} (${count} ${count === 1 ? "card" : "cards"})`,
+	deckLabel: formatCourseDeckLabelEn,
 	widgetFallback: (widgetType) => `Interactive widget: ${widgetType}`,
 	moduleKindLabel: (kind) => kind,
 	speakerLabel: (speaker) => speaker,
-	pedagogyModeValueLabel: (mode) => {
-		switch (mode) {
-			case "lecture": return "Guided lecture";
-			case "socratic": return "Socratic";
-			case "workshop": return "Hands-on workshop";
-			case "feynman": return "Feynman teach-back";
-			case "roleplay": return "Roleplay theater";
-			case "podcast": return "Dual-host podcast";
-			case "deep_read": return "Close reading";
-			case "drill": return "Exam drill";
-			default: return mode;
-		}
-	},
+	pedagogyModeValueLabel: formatCoursePedagogyModeLabelEn,
 	emptyCourseNote: "No course content has been recorded yet.",
 	objectivesLabel: "Objectives",
 	phrasebookLabel: "Phrasebook",
@@ -9813,14 +9768,6 @@ function resolveListingsOption(language) {
 	const mapped = LISTINGS_LANGUAGE_MAP[language.trim().toLowerCase()];
 	return mapped === void 0 ? "" : `[language=${mapped}]`;
 }
-function unwrapMathDelimiters(raw) {
-	const trimmed = raw.trim();
-	if (trimmed.startsWith("$$") && trimmed.endsWith("$$") && trimmed.length > 4) return trimmed.slice(2, -2).trim();
-	if (trimmed.startsWith("\\[") && trimmed.endsWith("\\]") && trimmed.length > 4) return trimmed.slice(2, -2).trim();
-	if (trimmed.startsWith("\\(") && trimmed.endsWith("\\)") && trimmed.length > 4) return trimmed.slice(2, -2).trim();
-	if (trimmed.startsWith("$") && trimmed.endsWith("$") && trimmed.length > 2) return trimmed.slice(1, -1).trim();
-	return trimmed;
-}
 function sanitizeLabelId(rawId, used) {
 	const base = rawId.replace(/[^a-zA-Z0-9_:-]+/g, "-").replace(/^-+|-+$/g, "") || "step";
 	let candidate = base;
@@ -9836,27 +9783,6 @@ function truncateCodePoints(text, maxChars) {
 	const chars = Array.from(text.replace(/\s+/g, " ").trim());
 	if (chars.length <= maxChars) return chars.join("");
 	return `${chars.slice(0, Math.max(1, maxChars - 1)).join("")}...`;
-}
-function findInlineDollarEnd(raw, start) {
-	let end = start + 1;
-	while (end < raw.length) {
-		if (raw[end] === "\\" && end + 1 < raw.length) {
-			end += 2;
-			continue;
-		}
-		if (raw[end] === "$") {
-			const prev = raw[end - 1] ?? " ";
-			const next = raw[end + 1];
-			if (!/\s/.test(prev) && (next === void 0 || !/[0-9a-zA-Z]/.test(next))) {
-				const inner = raw.slice(start + 1, end);
-				if (!(/^\d+(?:[.,]\d+)?$/.test(inner) && !/[\\^_{}]/.test(inner))) return end;
-			}
-			return -1;
-		}
-		if (raw[end] === "\n") return -1;
-		end += 1;
-	}
-	return -1;
 }
 function findClosingDelimiter(raw, start, close) {
 	let i = start;
@@ -9922,17 +9848,11 @@ function convertInlineMarkdownToLatex(raw, copy = LATEX_COPY_EN) {
 				continue;
 			}
 		}
-		if (cur === "!" && raw[i + 1] === "[") {
-			const closeBracket = raw.indexOf("]", i + 2);
-			if (closeBracket > i + 1 && raw[closeBracket + 1] === "(") {
-				const closeParen = raw.indexOf(")", closeBracket + 2);
-				if (closeParen > closeBracket + 2) {
-					const alt = raw.slice(i + 2, closeBracket).trim();
-					parts.push(escapeLatexText(copy.imageOmitted(alt)));
-					i = closeParen + 1;
-					continue;
-				}
-			}
+		const parsedImage = parseMarkdownImageAt(raw, i);
+		if (parsedImage !== null) {
+			parts.push(escapeLatexText(copy.imageOmitted(parsedImage.alt.trim())));
+			i = parsedImage.nextIndex;
+			continue;
 		}
 		if (cur === "[") {
 			const closeBracket = raw.indexOf("]", i + 1);
@@ -10461,7 +10381,7 @@ function exportCourseLatex(state, options) {
 				].join("\n"));
 				if (td.renderNotice !== void 0 && td.renderNotice.trim().length > 0) inner.push(`% TikZ render notice (${td.renderStatus}): ${td.renderNotice.replace(/\r?\n/g, " ")}`);
 				if (td.equations.length > 0) {
-					const eqBlocks = td.equations.map((eq) => `\\[\n${unwrapMathDelimiters(eq)}\n\\]`);
+					const eqBlocks = td.equations.map((eq) => `\\[\n${stripOuterMathDelimiters(eq)}\n\\]`);
 					inner.push(`\\subsubsection*{${escapeLatexText(copy.equationsLabel)}}\n${eqBlocks.join("\n")}`);
 				}
 				if (td.annotations.length > 0) {
@@ -10469,7 +10389,7 @@ function exportCourseLatex(state, options) {
 						const rawCoord = ann.coordinate?.trim();
 						const coordDisplay = rawCoord !== void 0 && rawCoord.length > 0 ? rawCoord.startsWith("(") && rawCoord.endsWith(")") ? rawCoord : `(${rawCoord})` : void 0;
 						const coord = coordDisplay !== void 0 ? ` \\texttt{${escapeLatexText(coordDisplay)}}` : "";
-						const eq = ann.equation ? ` --- $${unwrapMathDelimiters(ann.equation)}$` : "";
+						const eq = ann.equation ? ` --- $${stripOuterMathDelimiters(ann.equation)}$` : "";
 						const note = ann.note ? `: ${convertInlineMarkdownToLatex(ann.note, copy)}` : "";
 						return `\\item \\textbf{${escapeLatexText(ann.label)}}${coord}${eq}${note}`;
 					});
@@ -10561,7 +10481,7 @@ function exportCourseLatex(state, options) {
 				const refText = validRefs.map((ref) => `\\eqref{step:${ref}}`).join(", ");
 				headParts.push(`{\\small\\color{dshMuted}(${copy.derivedFromLabel(refText)})}`);
 			}
-			return `${headParts.length > 0 ? `\\noindent ${headParts.join(" ")}\n` : ""}\\begin{equation}\\label{step:${safeLabel}}\n${unwrapMathDelimiters(step.latex)}\n\\end{equation}`;
+			return `${headParts.length > 0 ? `\\noindent ${headParts.join(" ")}\n` : ""}\\begin{equation}\\label{step:${safeLabel}}\n${stripOuterMathDelimiters(step.latex)}\n\\end{equation}`;
 		});
 		bodySections.push("", `\\section{${escapeLatexText(copy.mathHeading)}}`, "", stepBlocks.join("\n\n"));
 	}
@@ -10602,6 +10522,99 @@ function exportCourseLatex(state, options) {
 * Zero Node or DOM dependencies so Host exports and Client multi-view tabs share one truth.
 * @module @deepseek-ai/dsh-course/export
 */
+/**
+* Format a source module kind label in Chinese.
+* @param kind - source category string.
+* @returns localized Chinese label, or `kind` when unrecognized.
+*/
+function formatCourseSourceLabelZh(kind) {
+	if (kind === "document") return "文档资料";
+	if (kind === "image") return "图片资料";
+	if (kind === "web") return "网页资料";
+	return kind;
+}
+/**
+* Format a flashcard deck summary label in Chinese.
+* @param title - deck title.
+* @param count - number of cards in the deck.
+* @returns localized Chinese deck summary.
+*/
+function formatCourseDeckLabelZh(title, count) {
+	return `牌组：${title}（${count} 张）`;
+}
+/**
+* Format a flashcard deck summary label in English.
+* @param title - deck title.
+* @param count - number of cards in the deck.
+* @returns localized English deck summary.
+*/
+function formatCourseDeckLabelEn(title, count) {
+	return `Deck: ${title} (${count} ${count === 1 ? "card" : "cards"})`;
+}
+/**
+* Format a universal stage module kind label in Chinese.
+* @param kind - stage module kind.
+* @returns localized Chinese module kind label.
+*/
+function formatCourseModuleKindLabelZh(kind) {
+	switch (kind) {
+		case "canvas": return "板书";
+		case "lab": return "实验";
+		case "studio": return "互动演示";
+		case "source": return "资料";
+		case "widget": return "互动组件";
+	}
+}
+/**
+* Format a narrated beat speaker label in Chinese.
+* @param speaker - beat speaker identifier.
+* @returns localized Chinese speaker label, or `speaker` when unrecognized.
+*/
+function formatCourseSpeakerLabelZh(speaker) {
+	switch (speaker) {
+		case "host": return "主讲";
+		case "cohost": return "搭档";
+		case "character_a": return "角色 A";
+		case "character_b": return "角色 B";
+		default: return speaker;
+	}
+}
+/**
+* Format a pedagogy mode value label in Chinese.
+* @param mode - pedagogy mode identifier.
+* @returns localized Chinese pedagogy mode label, or `mode` when unrecognized.
+*/
+function formatCoursePedagogyModeLabelZh(mode) {
+	switch (mode) {
+		case "lecture": return "精讲模式";
+		case "socratic": return "苏格拉底追问";
+		case "workshop": return "动手实战";
+		case "feynman": return "费曼复述";
+		case "roleplay": return "情景角色扮演";
+		case "podcast": return "双人播客";
+		case "deep_read": return "文本精读";
+		case "drill": return "刷题特训";
+		default: return mode;
+	}
+}
+/**
+* Format a pedagogy mode value label in English.
+* @param mode - pedagogy mode identifier.
+* @returns localized English pedagogy mode label, or `mode` when unrecognized.
+*/
+function formatCoursePedagogyModeLabelEn(mode) {
+	switch (mode) {
+		case "lecture": return "Guided lecture";
+		case "socratic": return "Socratic";
+		case "workshop": return "Hands-on workshop";
+		case "feynman": return "Feynman teach-back";
+		case "roleplay": return "Roleplay theater";
+		case "podcast": return "Dual-host podcast";
+		case "deep_read": return "Close reading";
+		case "drill": return "Exam drill";
+		default: return mode;
+	}
+}
 const EXPORT_COPY_ZH = {
 	lang: "zh",
 	defaultTitle: "互动课程笔记",
@@ -10615,45 +10628,12 @@ const EXPORT_COPY_ZH = {
 	transcriptHeading: "课程逐字稿",
 	translationFallback: "译文",
 	pageLabel: (page) => `第 ${page} 页`,
-	sourceLabel: (kind) => {
-		if (kind === "document") return "文档资料";
-		if (kind === "image") return "图片资料";
-		if (kind === "web") return "网页资料";
-		return kind;
-	},
-	deckLabel: (title, count) => `牌组：${title}（${count} 张）`,
+	sourceLabel: formatCourseSourceLabelZh,
+	deckLabel: formatCourseDeckLabelZh,
 	widgetFallback: (widgetType) => `互动组件：\`${widgetType}\``,
-	moduleKindLabel: (kind) => {
-		switch (kind) {
-			case "canvas": return "板书";
-			case "lab": return "实验";
-			case "studio": return "互动演示";
-			case "source": return "资料";
-			case "widget": return "互动组件";
-		}
-	},
-	speakerLabel: (speaker) => {
-		switch (speaker) {
-			case "host": return "主讲";
-			case "cohost": return "搭档";
-			case "character_a": return "角色 A";
-			case "character_b": return "角色 B";
-			default: return speaker;
-		}
-	},
-	pedagogyModeValueLabel: (mode) => {
-		switch (mode) {
-			case "lecture": return "精讲模式";
-			case "socratic": return "苏格拉底追问";
-			case "workshop": return "动手实战";
-			case "feynman": return "费曼复述";
-			case "roleplay": return "情景角色扮演";
-			case "podcast": return "双人播客";
-			case "deep_read": return "文本精读";
-			case "drill": return "刷题特训";
-			default: return mode;
-		}
-	},
+	moduleKindLabel: formatCourseModuleKindLabelZh,
+	speakerLabel: formatCourseSpeakerLabelZh,
+	pedagogyModeValueLabel: formatCoursePedagogyModeLabelZh,
 	notesTab: "课程笔记",
 	transcriptTab: "逐字稿",
 	flashcardsTab: "互动闪卡",
@@ -10684,23 +10664,11 @@ const EXPORT_COPY_EN = {
 	translationFallback: "Translation",
 	pageLabel: (page) => `Page ${page}`,
 	sourceLabel: (kind) => `Source (${kind})`,
-	deckLabel: (title, count) => `Deck: ${title} (${count} ${count === 1 ? "card" : "cards"})`,
+	deckLabel: formatCourseDeckLabelEn,
 	widgetFallback: (widgetType) => `Interactive widget: \`${widgetType}\``,
 	moduleKindLabel: (kind) => kind,
 	speakerLabel: (speaker) => speaker,
-	pedagogyModeValueLabel: (mode) => {
-		switch (mode) {
-			case "lecture": return "Guided lecture";
-			case "socratic": return "Socratic";
-			case "workshop": return "Hands-on workshop";
-			case "feynman": return "Feynman teach-back";
-			case "roleplay": return "Roleplay theater";
-			case "podcast": return "Dual-host podcast";
-			case "deep_read": return "Close reading";
-			case "drill": return "Exam drill";
-			default: return mode;
-		}
-	},
+	pedagogyModeValueLabel: formatCoursePedagogyModeLabelEn,
 	notesTab: "Notes",
 	transcriptTab: "Transcript",
 	flashcardsTab: "Flashcards",
@@ -10958,25 +10926,7 @@ function convertDollarMathToMathJax(text) {
 		}
 		const cur = text[i] ?? "";
 		if (cur === "$" && i + 1 < text.length && !/\s/.test(text[i + 1] ?? " ")) {
-			let end = i + 1;
-			let found = -1;
-			while (end < text.length) {
-				if (text[end] === "\\" && end + 1 < text.length) {
-					end += 2;
-					continue;
-				}
-				if (text[end] === "$") {
-					const prev = text[end - 1] ?? " ";
-					const next = text[end + 1];
-					if (!/\s/.test(prev) && (next === void 0 || !/[0-9a-zA-Z]/.test(next))) {
-						const inner = text.slice(i + 1, end);
-						if (!(/^\d+(?:[.,]\d+)?$/.test(inner) && !/[\\^_{}]/.test(inner))) found = end;
-					}
-					break;
-				}
-				if (text[end] === "\n") break;
-				end += 1;
-			}
+			const found = findInlineDollarEnd(text, i);
 			if (found > i + 1) {
 				out += `\\(${text.slice(i + 1, found)}\\)`;
 				i = found + 1;
@@ -11351,6 +11301,11 @@ function formatMathLatexForCard(latex) {
 	if (trimmed.length === 0 || trimmed.startsWith("$") || trimmed.startsWith("\\(") || trimmed.startsWith("\\[")) return trimmed;
 	return `$${trimmed}$`;
 }
+/**
+* Strip one matching pair of outer LaTeX math delimiters (`$$...$$`, `\[...\]`, `\(...\)`, or `$...$`).
+* @param latex - raw math expression string.
+* @returns inner trimmed LaTeX expression.
+*/
 function stripOuterMathDelimiters(latex) {
 	const trimmed = latex.trim();
 	if (trimmed.startsWith("$$") && trimmed.endsWith("$$") && trimmed.length > 4) return trimmed.slice(2, -2).trim();
@@ -11358,6 +11313,51 @@ function stripOuterMathDelimiters(latex) {
 	if (trimmed.startsWith("\\(") && trimmed.endsWith("\\)") && trimmed.length > 4) return trimmed.slice(2, -2).trim();
 	if (trimmed.startsWith("$") && trimmed.endsWith("$") && trimmed.length > 2) return trimmed.slice(1, -1).trim();
 	return trimmed;
+}
+/**
+* Find the closing `$` index for an inline math span starting at `start`, ignoring currency amounts and escaped characters.
+* @param raw - source text being scanned.
+* @param start - index of the opening `$`.
+* @returns index of the closing `$`, or `-1` when no inline math span closes on the same line.
+*/
+function findInlineDollarEnd(raw, start) {
+	let end = start + 1;
+	while (end < raw.length) {
+		if (raw[end] === "\\" && end + 1 < raw.length) {
+			end += 2;
+			continue;
+		}
+		if (raw[end] === "$") {
+			const prev = raw[end - 1] ?? " ";
+			const next = raw[end + 1];
+			if (!/\s/.test(prev) && (next === void 0 || !/[0-9a-zA-Z]/.test(next))) {
+				const inner = raw.slice(start + 1, end);
+				if (!(/^\d+(?:[.,]\d+)?$/.test(inner) && !/[\\^_{}]/.test(inner))) return end;
+			}
+			return -1;
+		}
+		if (raw[end] === "\n") return -1;
+		end += 1;
+	}
+	return -1;
+}
+/**
+* Parse a Markdown inline image token `![alt](target)` starting at `start`.
+* @param raw - source text being scanned.
+* @param start - index to inspect for `![`.
+* @returns raw `alt`, raw `target`, and the index immediately past `)`, or `null` when absent.
+*/
+function parseMarkdownImageAt(raw, start) {
+	if (raw[start] !== "!" || raw[start + 1] !== "[") return null;
+	const closeBracket = raw.indexOf("]", start + 2);
+	if (closeBracket <= start + 1 || raw[closeBracket + 1] !== "(") return null;
+	const closeParen = raw.indexOf(")", closeBracket + 2);
+	if (closeParen <= closeBracket + 2) return null;
+	return {
+		alt: raw.slice(start + 2, closeBracket),
+		target: raw.slice(closeBracket + 2, closeParen),
+		nextIndex: closeParen + 1
+	};
 }
 function shiftMarkdownHeadings(markdown, minLevel) {
 	const lines = markdown.replace(/\r\n/g, "\n").split("\n");
@@ -11398,20 +11398,14 @@ function renderInlineRichHtml(raw, copy) {
 			i = end + 1;
 			continue;
 		}
-		if (raw[i] === "!" && raw[i + 1] === "[") {
-			const closeBracket = raw.indexOf("]", i + 2);
-			if (closeBracket > i + 1 && raw[closeBracket + 1] === "(") {
-				const closeParen = raw.indexOf(")", closeBracket + 2);
-				if (closeParen > closeBracket + 2) {
-					const alt = raw.slice(i + 2, closeBracket);
-					const src = extractMarkdownImageTarget(raw.slice(closeBracket + 2, closeParen));
-					if (isOfflineDataImageSrc(src)) parts.push(`<img class="note-img" src="${escapeHtml(src)}" alt="${escapeHtml(alt)}">`);
-					else if (isRemoteHttpImageSrc(src)) parts.push(renderOfflineRemoteImagePlaceholder(alt, src, copy));
-					else parts.push(escapeHtml(alt));
-					i = closeParen + 1;
-					continue;
-				}
-			}
+		const parsedImage = parseMarkdownImageAt(raw, i);
+		if (parsedImage !== null) {
+			const src = extractMarkdownImageTarget(parsedImage.target);
+			if (isOfflineDataImageSrc(src)) parts.push(`<img class="note-img" src="${escapeHtml(src)}" alt="${escapeHtml(parsedImage.alt)}">`);
+			else if (isRemoteHttpImageSrc(src)) parts.push(renderOfflineRemoteImagePlaceholder(parsedImage.alt, src, copy));
+			else parts.push(escapeHtml(parsedImage.alt));
+			i = parsedImage.nextIndex;
+			continue;
 		}
 		if (raw[i] === "$" && raw[i + 1] === "$") {
 			const end = raw.indexOf("$$", i + 2);
@@ -11423,25 +11417,7 @@ function renderInlineRichHtml(raw, copy) {
 		}
 		const cur = raw[i] ?? "";
 		if (cur === "$" && i + 1 < raw.length && !/\s/.test(raw[i + 1] ?? " ")) {
-			let end = i + 1;
-			let found = -1;
-			while (end < raw.length) {
-				if (raw[end] === "\\" && end + 1 < raw.length) {
-					end += 2;
-					continue;
-				}
-				if (raw[end] === "$") {
-					const prev = raw[end - 1] ?? " ";
-					const next = raw[end + 1];
-					if (!/\s/.test(prev) && (next === void 0 || !/[0-9a-zA-Z]/.test(next))) {
-						const inner = raw.slice(i + 1, end);
-						if (!(/^\d+(?:[.,]\d+)?$/.test(inner) && !/[\\^_{}]/.test(inner))) found = end;
-					}
-					break;
-				}
-				if (raw[end] === "\n") break;
-				end += 1;
-			}
+			const found = findInlineDollarEnd(raw, i);
 			if (found > i + 1) {
 				const mathHtml = renderLatexToSafeMathMl(raw.slice(i + 1, found), false);
 				const trailing = raw[found + 1];
@@ -14408,6 +14384,18 @@ var CourseService = class extends Service {
 		});
 		const offSessionDisposed = this.ctx.on("session/disposed", (session) => {
 			this.inFlightPresentModules.delete(session.id);
+			const detached = this.detachMatchingQaHandles((mainSessionId, qaSessionId) => mainSessionId === session.id || qaSessionId === session.id);
+			for (const entry of detached) this.scheduleHandleDispose(entry.qaSessionId, entry.handle);
+		});
+		const offSessionStop = this.ctx.events.on("workspace/session-stop", async (request) => {
+			if (typeof request !== "object" || request === null || !("sessionIds" in request)) return;
+			const { sessionIds } = request;
+			if (!Array.isArray(sessionIds) || sessionIds.length === 0) return;
+			const stopped = new Set(sessionIds.filter((id) => typeof id === "string"));
+			for (const mainSessionId of [...this.inFlightPresentModules.keys()]) if (stopped.has(mainSessionId)) this.inFlightPresentModules.delete(mainSessionId);
+			const detached = this.detachMatchingQaHandles((mainSessionId, qaSessionId) => stopped.has(mainSessionId) || stopped.has(qaSessionId));
+			if (detached.length === 0) return;
+			await Promise.allSettled(detached.map((entry) => this.scheduleHandleDispose(entry.qaSessionId, entry.handle)));
 		});
 		this.ctx.inject(["systemPrompt"], (scope) => {
 			registerCoursePrompts(scope, this);
@@ -14434,6 +14422,7 @@ var CourseService = class extends Service {
 				while (this.sessionLocks.size > 0) await Promise.allSettled([...this.sessionLocks.values()]);
 			};
 			yield () => {
+				offSessionStop();
 				offSessionDisposed();
 				offSessionEvent();
 				this.inFlightPresentModules.clear();
@@ -15781,6 +15770,15 @@ var CourseService = class extends Service {
 			this.pendingCleanups.delete(task);
 		});
 		this.pendingCleanups.add(task);
+		return task;
+	}
+	detachMatchingQaHandles(predicate) {
+		const detached = [];
+		for (const [mainSessionId, entry] of this.activeQaHandles.entries()) if (predicate(mainSessionId, entry.qaSessionId)) {
+			this.activeQaHandles.delete(mainSessionId);
+			detached.push(entry);
+		}
+		return detached;
 	}
 	detachAndDisposeActiveQaHandle(sessionId) {
 		const entry = this.activeQaHandles.get(sessionId);

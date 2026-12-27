@@ -30,7 +30,7 @@ import type {
   StageModule,
   StageSceneState,
 } from '../src/types.ts'
-import { installJsdomResizeObserverFallback } from './dom-test-helpers.ts'
+import { installJsdomResizeObserverFallback } from './dom-test-helpers.client.ts'
 
 installJsdomResizeObserverFallback()
 

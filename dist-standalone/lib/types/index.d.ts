@@ -552,6 +552,7 @@ export declare class CourseService extends Service {
      */
     synthesizeBeatAudio(request: TtsSynthesizeRequest, signal: AbortSignal): Promise<TtsPreparedAudio>;
     private scheduleHandleDispose;
+    private detachMatchingQaHandles;
     private detachAndDisposeActiveQaHandle;
     private disposeActiveQaHandle;
     /** Serialize asynchronous Session mutations so concurrent UI clicks cannot race and unload drains them. */

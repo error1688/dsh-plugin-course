@@ -34,7 +34,116 @@ export interface CourseStudyCard {
   readonly tags: readonly string[]
 }
 
-interface ExportCopy {
+/** Shared localized label functions reused by Markdown/HTML and LaTeX course exporters. */
+export interface CourseExportSharedCopy {
+  readonly deckLabel: (title: string, count: number) => string
+  readonly widgetFallback: (widgetType: string) => string
+  readonly moduleKindLabel: (kind: StageModuleKind) => string
+  readonly speakerLabel: (speaker: string) => string
+  readonly pedagogyModeValueLabel: (mode: string) => string
+}
+
+/**
+ * Format a source module kind label in Chinese.
+ * @param kind - source category string.
+ * @returns localized Chinese label, or `kind` when unrecognized.
+ */
+export function formatCourseSourceLabelZh(kind: string): string {
+  if (kind === 'document') return '文档资料'
+  if (kind === 'image') return '图片资料'
+  if (kind === 'web') return '网页资料'
+  return kind
+}
+
+/**
+ * Format a flashcard deck summary label in Chinese.
+ * @param title - deck title.
+ * @param count - number of cards in the deck.
+ * @returns localized Chinese deck summary.
+ */
+export function formatCourseDeckLabelZh(title: string, count: number): string {
+  return `牌组：${title}（${count} 张）`
+}
+
+/**
+ * Format a flashcard deck summary label in English.
+ * @param title - deck title.
+ * @param count - number of cards in the deck.
+ * @returns localized English deck summary.
+ */
+export function formatCourseDeckLabelEn(title: string, count: number): string {
+  return `Deck: ${title} (${count} ${count === 1 ? 'card' : 'cards'})`
+}
+
+/**
+ * Format a universal stage module kind label in Chinese.
+ * @param kind - stage module kind.
+ * @returns localized Chinese module kind label.
+ */
+export function formatCourseModuleKindLabelZh(kind: StageModuleKind): string {
+  switch (kind) {
+    case 'canvas': return '板书'
+    case 'lab': return '实验'
+    case 'studio': return '互动演示'
+    case 'source': return '资料'
+    case 'widget': return '互动组件'
+  }
+}
+
+/**
+ * Format a narrated beat speaker label in Chinese.
+ * @param speaker - beat speaker identifier.
+ * @returns localized Chinese speaker label, or `speaker` when unrecognized.
+ */
+export function formatCourseSpeakerLabelZh(speaker: string): string {
+  switch (speaker) {
+    case 'host': return '主讲'
+    case 'cohost': return '搭档'
+    case 'character_a': return '角色 A'
+    case 'character_b': return '角色 B'
+    default: return speaker
+  }
+}
+
+/**
+ * Format a pedagogy mode value label in Chinese.
+ * @param mode - pedagogy mode identifier.
+ * @returns localized Chinese pedagogy mode label, or `mode` when unrecognized.
+ */
+export function formatCoursePedagogyModeLabelZh(mode: string): string {
+  switch (mode) {
+    case 'lecture': return '精讲模式'
+    case 'socratic': return '苏格拉底追问'
+    case 'workshop': return '动手实战'
+    case 'feynman': return '费曼复述'
+    case 'roleplay': return '情景角色扮演'
+    case 'podcast': return '双人播客'
+    case 'deep_read': return '文本精读'
+    case 'drill': return '刷题特训'
+    default: return mode
+  }
+}
+
+/**
+ * Format a pedagogy mode value label in English.
+ * @param mode - pedagogy mode identifier.
+ * @returns localized English pedagogy mode label, or `mode` when unrecognized.
+ */
+export function formatCoursePedagogyModeLabelEn(mode: string): string {
+  switch (mode) {
+    case 'lecture': return 'Guided lecture'
+    case 'socratic': return 'Socratic'
+    case 'workshop': return 'Hands-on workshop'
+    case 'feynman': return 'Feynman teach-back'
+    case 'roleplay': return 'Roleplay theater'
+    case 'podcast': return 'Dual-host podcast'
+    case 'deep_read': return 'Close reading'
+    case 'drill': return 'Exam drill'
+    default: return mode
+  }
+}
+
+interface ExportCopy extends CourseExportSharedCopy {
   readonly lang: string
   readonly defaultTitle: string
   readonly notesTitle: string
@@ -48,11 +157,6 @@ interface ExportCopy {
   readonly translationFallback: string
   readonly pageLabel: (page: number) => string
   readonly sourceLabel: (kind: string) => string
-  readonly deckLabel: (title: string, count: number) => string
-  readonly widgetFallback: (widgetType: string) => string
-  readonly moduleKindLabel: (kind: StageModuleKind) => string
-  readonly speakerLabel: (speaker: string) => string
-  readonly pedagogyModeValueLabel: (mode: string) => string
   readonly notesTab: string
   readonly transcriptTab: string
   readonly flashcardsTab: string
@@ -83,45 +187,12 @@ const EXPORT_COPY_ZH: ExportCopy = {
   transcriptHeading: '课程逐字稿',
   translationFallback: '译文',
   pageLabel: page => `第 ${page} 页`,
-  sourceLabel: (kind) => {
-    if (kind === 'document') return '文档资料'
-    if (kind === 'image') return '图片资料'
-    if (kind === 'web') return '网页资料'
-    return kind
-  },
-  deckLabel: (title, count) => `牌组：${title}（${count} 张）`,
+  sourceLabel: formatCourseSourceLabelZh,
+  deckLabel: formatCourseDeckLabelZh,
   widgetFallback: widgetType => `互动组件：\`${widgetType}\``,
-  moduleKindLabel: (kind) => {
-    switch (kind) {
-      case 'canvas': return '板书'
-      case 'lab': return '实验'
-      case 'studio': return '互动演示'
-      case 'source': return '资料'
-      case 'widget': return '互动组件'
-    }
-  },
-  speakerLabel: (speaker) => {
-    switch (speaker) {
-      case 'host': return '主讲'
-      case 'cohost': return '搭档'
-      case 'character_a': return '角色 A'
-      case 'character_b': return '角色 B'
-      default: return speaker
-    }
-  },
-  pedagogyModeValueLabel: (mode) => {
-    switch (mode) {
-      case 'lecture': return '精讲模式'
-      case 'socratic': return '苏格拉底追问'
-      case 'workshop': return '动手实战'
-      case 'feynman': return '费曼复述'
-      case 'roleplay': return '情景角色扮演'
-      case 'podcast': return '双人播客'
-      case 'deep_read': return '文本精读'
-      case 'drill': return '刷题特训'
-      default: return mode
-    }
-  },
+  moduleKindLabel: formatCourseModuleKindLabelZh,
+  speakerLabel: formatCourseSpeakerLabelZh,
+  pedagogyModeValueLabel: formatCoursePedagogyModeLabelZh,
   notesTab: '课程笔记',
   transcriptTab: '逐字稿',
   flashcardsTab: '互动闪卡',
@@ -157,23 +228,11 @@ const EXPORT_COPY_EN: ExportCopy = {
   translationFallback: 'Translation',
   pageLabel: page => `Page ${page}`,
   sourceLabel: kind => `Source (${kind})`,
-  deckLabel: (title, count) => `Deck: ${title} (${count} ${count === 1 ? 'card' : 'cards'})`,
+  deckLabel: formatCourseDeckLabelEn,
   widgetFallback: widgetType => `Interactive widget: \`${widgetType}\``,
   moduleKindLabel: kind => kind,
   speakerLabel: speaker => speaker,
-  pedagogyModeValueLabel: (mode) => {
-    switch (mode) {
-      case 'lecture': return 'Guided lecture'
-      case 'socratic': return 'Socratic'
-      case 'workshop': return 'Hands-on workshop'
-      case 'feynman': return 'Feynman teach-back'
-      case 'roleplay': return 'Roleplay theater'
-      case 'podcast': return 'Dual-host podcast'
-      case 'deep_read': return 'Close reading'
-      case 'drill': return 'Exam drill'
-      default: return mode
-    }
-  },
+  pedagogyModeValueLabel: formatCoursePedagogyModeLabelEn,
   notesTab: 'Notes',
   transcriptTab: 'Transcript',
   flashcardsTab: 'Flashcards',
@@ -419,28 +478,7 @@ function convertDollarMathToMathJax(text: string): string {
     }
     const cur = text[i] ?? ''
     if (cur === '$' && i + 1 < text.length && !/\s/.test(text[i + 1] ?? ' ')) {
-      let end = i + 1
-      let found = -1
-      while (end < text.length) {
-        if (text[end] === '\\' && end + 1 < text.length) {
-          end += 2
-          continue
-        }
-        if (text[end] === '$') {
-          const prev = text[end - 1] ?? ' '
-          const next = text[end + 1]
-          if (!/\s/.test(prev) && (next === undefined || !/[0-9a-zA-Z]/.test(next))) {
-            const inner = text.slice(i + 1, end)
-            const looksCurrency = /^\d+(?:[.,]\d+)?$/.test(inner) && !/[\\^_{}]/.test(inner)
-            if (!looksCurrency) {
-              found = end
-            }
-          }
-          break
-        }
-        if (text[end] === '\n') break
-        end += 1
-      }
+      const found = findInlineDollarEnd(text, i)
       if (found > i + 1) {
         out += `\\(${text.slice(i + 1, found)}\\)`
         i = found + 1
@@ -739,7 +777,12 @@ function formatMathLatexForCard(latex: string): string {
   return `$${trimmed}$`
 }
 
-function stripOuterMathDelimiters(latex: string): string {
+/**
+ * Strip one matching pair of outer LaTeX math delimiters (`$$...$$`, `\[...\]`, `\(...\)`, or `$...$`).
+ * @param latex - raw math expression string.
+ * @returns inner trimmed LaTeX expression.
+ */
+export function stripOuterMathDelimiters(latex: string): string {
   const trimmed = latex.trim()
   if (trimmed.startsWith('$$') && trimmed.endsWith('$$') && trimmed.length > 4) {
     return trimmed.slice(2, -2).trim()
@@ -754,6 +797,57 @@ function stripOuterMathDelimiters(latex: string): string {
     return trimmed.slice(1, -1).trim()
   }
   return trimmed
+}
+
+/**
+ * Find the closing `$` index for an inline math span starting at `start`, ignoring currency amounts and escaped characters.
+ * @param raw - source text being scanned.
+ * @param start - index of the opening `$`.
+ * @returns index of the closing `$`, or `-1` when no inline math span closes on the same line.
+ */
+export function findInlineDollarEnd(raw: string, start: number): number {
+  let end = start + 1
+  while (end < raw.length) {
+    if (raw[end] === '\\' && end + 1 < raw.length) {
+      end += 2
+      continue
+    }
+    if (raw[end] === '$') {
+      const prev = raw[end - 1] ?? ' '
+      const next = raw[end + 1]
+      if (!/\s/.test(prev) && (next === undefined || !/[0-9a-zA-Z]/.test(next))) {
+        const inner = raw.slice(start + 1, end)
+        const looksCurrency = /^\d+(?:[.,]\d+)?$/.test(inner) && !/[\\^_{}]/.test(inner)
+        if (!looksCurrency) return end
+      }
+      return -1
+    }
+    if (raw[end] === '\n') return -1
+    end += 1
+  }
+  return -1
+}
+
+/**
+ * Parse a Markdown inline image token `![alt](target)` starting at `start`.
+ * @param raw - source text being scanned.
+ * @param start - index to inspect for `![`.
+ * @returns raw `alt`, raw `target`, and the index immediately past `)`, or `null` when absent.
+ */
+export function parseMarkdownImageAt(
+  raw: string,
+  start: number,
+): { readonly alt: string; readonly target: string; readonly nextIndex: number } | null {
+  if (raw[start] !== '!' || raw[start + 1] !== '[') return null
+  const closeBracket = raw.indexOf(']', start + 2)
+  if (closeBracket <= start + 1 || raw[closeBracket + 1] !== '(') return null
+  const closeParen = raw.indexOf(')', closeBracket + 2)
+  if (closeParen <= closeBracket + 2) return null
+  return {
+    alt: raw.slice(start + 2, closeBracket),
+    target: raw.slice(closeBracket + 2, closeParen),
+    nextIndex: closeParen + 1,
+  }
 }
 
 function shiftMarkdownHeadings(markdown: string, minLevel: number): string {
@@ -799,24 +893,18 @@ function renderInlineRichHtml(raw: string, copy: ExportCopy): string {
       i = end + 1
       continue
     }
-    if (raw[i] === '!' && raw[i + 1] === '[') {
-      const closeBracket = raw.indexOf(']', i + 2)
-      if (closeBracket > i + 1 && raw[closeBracket + 1] === '(') {
-        const closeParen = raw.indexOf(')', closeBracket + 2)
-        if (closeParen > closeBracket + 2) {
-          const alt = raw.slice(i + 2, closeBracket)
-          const src = extractMarkdownImageTarget(raw.slice(closeBracket + 2, closeParen))
-          if (isOfflineDataImageSrc(src)) {
-            parts.push(`<img class="note-img" src="${escapeHtml(src)}" alt="${escapeHtml(alt)}">`)
-          } else if (isRemoteHttpImageSrc(src)) {
-            parts.push(renderOfflineRemoteImagePlaceholder(alt, src, copy))
-          } else {
-            parts.push(escapeHtml(alt))
-          }
-          i = closeParen + 1
-          continue
-        }
+    const parsedImage = parseMarkdownImageAt(raw, i)
+    if (parsedImage !== null) {
+      const src = extractMarkdownImageTarget(parsedImage.target)
+      if (isOfflineDataImageSrc(src)) {
+        parts.push(`<img class="note-img" src="${escapeHtml(src)}" alt="${escapeHtml(parsedImage.alt)}">`)
+      } else if (isRemoteHttpImageSrc(src)) {
+        parts.push(renderOfflineRemoteImagePlaceholder(parsedImage.alt, src, copy))
+      } else {
+        parts.push(escapeHtml(parsedImage.alt))
       }
+      i = parsedImage.nextIndex
+      continue
     }
     if (raw[i] === '$' && raw[i + 1] === '$') {
       const end = raw.indexOf('$$', i + 2)
@@ -828,26 +916,7 @@ function renderInlineRichHtml(raw: string, copy: ExportCopy): string {
     }
     const cur = raw[i] ?? ''
     if (cur === '$' && i + 1 < raw.length && !/\s/.test(raw[i + 1] ?? ' ')) {
-      let end = i + 1
-      let found = -1
-      while (end < raw.length) {
-        if (raw[end] === '\\' && end + 1 < raw.length) {
-          end += 2
-          continue
-        }
-        if (raw[end] === '$') {
-          const prev = raw[end - 1] ?? ' '
-          const next = raw[end + 1]
-          if (!/\s/.test(prev) && (next === undefined || !/[0-9a-zA-Z]/.test(next))) {
-            const inner = raw.slice(i + 1, end)
-            const looksCurrency = /^\d+(?:[.,]\d+)?$/.test(inner) && !/[\\^_{}]/.test(inner)
-            if (!looksCurrency) found = end
-          }
-          break
-        }
-        if (raw[end] === '\n') break
-        end += 1
-      }
+      const found = findInlineDollarEnd(raw, i)
       if (found > i + 1) {
         const mathHtml = renderLatexToSafeMathMl(raw.slice(i + 1, found), false)
         const trailing = raw[found + 1]

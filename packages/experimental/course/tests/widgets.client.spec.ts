@@ -14,7 +14,7 @@ import PracticeCardsWidget from '../src/client/widgets/PracticeCardsWidget.tsx'
 import RoleplayStageWidget from '../src/client/widgets/RoleplayStageWidget.tsx'
 import type { StageSceneState, WidgetStageModule } from '../src/types.ts'
 import type { WidgetActionEvent } from '../src/widget-protocol.ts'
-import { installJsdomResizeObserverFallback } from './dom-test-helpers.ts'
+import { installJsdomResizeObserverFallback } from './dom-test-helpers.client.ts'
 
 installJsdomResizeObserverFallback()
 
